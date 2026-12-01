@@ -1,8 +1,18 @@
-# dsh-chat-smooth
+<div align="center">
 
-DeepSeekRuntime Web GUI 的会话区动效插件：滚动、文字出现、折叠与跟随都按同一条缓动曲线走完，不再一帧到位。
+# Chat Smooth 动效
 
-零运行时依赖。React 与宿主包由宿主在运行时提供，插件只接管宿主已渲染的 DOM 与样式，不改宿主的排版算法。
+**为 DeepSeekRuntime 会话区补上缓动滚动、文字淡入、折叠动画与长会话排版的动效插件。**
+
+> **同样的界面，动作慢半拍就顺了。**
+
+[![简体中文](https://img.shields.io/badge/lang-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-red.svg)](README.zh.md)
+[![English](https://img.shields.io/badge/lang-English-blue.svg)](README.md)
+[![version](https://img.shields.io/npm/v/dsh-chat-smooth?style=flat&label=version&color=8A94A6)](https://www.npmjs.com/package/dsh-chat-smooth)
+[![downloads](https://img.shields.io/npm/dm/dsh-chat-smooth?style=flat&label=downloads&color=8A94A6)](https://www.npmjs.com/package/dsh-chat-smooth)
+[![GitHub stars](https://img.shields.io/github/stars/ybtou/dsh-chat-smooth?style=flat&label=%E2%98%85&color=08C)](https://github.com/ybtou/dsh-chat-smooth)
+
+</div>
 
 ## 特性
 
@@ -16,11 +26,11 @@ DeepSeekRuntime Web GUI 的会话区动效插件：滚动、文字出现、折�
 
 折叠的三条细节值得单独说：收起时先让高度走完再交给宿主卸载正文，展开时先让宿主插入正文再从 0 滚开；时长跟着行程走，短行程约 330ms，长行程按 0.85px/ms 计算、460ms 封顶，60Hz 上大致 20–28 帧；起手用缓曲线，掉帧时不会一帧吃掉半程。
 
+零运行时依赖。React 与宿主包由宿主在运行时提供，插件只接管宿主已渲染的 DOM 与样式，不改宿主的排版算法。
+
 ## 安装
 
 插件由 DSH 的 profile 加载。包出现在 `dependencies` 里还不够，必须同时在 `dsh.profile.bundles` 里登记。
-
-### 从 npm 安装
 
 在 profile 的 `package.json` 里：
 
@@ -36,6 +46,8 @@ DeepSeekRuntime Web GUI 的会话区动效插件：滚动、文字出现、折�
   }
 }
 ```
+
+装完重启 DeepSeekRuntime，插件在侧栏的插件页里出现。需要 DSH ≥ 0.2.2-rc.3。
 
 ### 用本地目录开发
 
@@ -69,7 +81,15 @@ DeepSeekRuntime Web GUI 的会话区动效插件：滚动、文字出现、折�
 
 选择器集中在 [src/contracts/dom.ts](src/contracts/dom.ts)，各特性在自己的 manifest 里声明用到哪些。宿主换版去掉某个标记时，对应特性自动降级为「不接管」：页面不报错，也不留下半截样式。插件在页面上留 `data-chat-motion` 戳记，把样式作用域、设置命名空间和样式表 `data-plugin` 与主题包分开。
 
-## 目录结构
+## 开发
+
+```bash
+npm install
+npm run typecheck   # tsc --noEmit
+npm run build       # 生成 lib/client.js 与 lib/host/index.js
+```
+
+验证视觉改动走真机：重载窗口后逐帧读元素高度，确认曲线与终态。只在浏览器里看「有没有动」判断不出问题，短行程的毛病恰恰是动了却没看清。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -83,34 +103,31 @@ DeepSeekRuntime Web GUI 的会话区动效插件：滚动、文字出现、折�
 
 `src/features/sheets.ts` 是样式表顺序的唯一来源，`src/core/handles.ts` 是 handle 契约的唯一来源；`scripts/build.mjs` 生成 `lib/client.js` 与 `lib/host/index.js`。
 
-## 开发
+## 文档
 
-```bash
-npm install
-npm run typecheck   # tsc --noEmit
-npm run build       # 生成 lib/client.js 与 lib/host/index.js
-```
-
-验证视觉改动走真机：重载窗口后逐帧读元素高度，确认曲线与终态；只在浏览器里看「有没有动」不足以判断，短行程的问题恰恰是动了但没看清。
+| 文档 | 说明 |
+| --- | --- |
+| [插件详情](docs/DETAIL.zh.md) | 每个特性在界面上怎么表现、时长与帧数、设置项与降级 |
+| [变更记录](CHANGELOG.zh.md) | 版本历史，从 0.1.3 起逐版记录 |
+| [第三方声明](NOTICE.md) | 上游项目、运行时依赖与美术资源各自的许可 |
+| [许可](LICENSE) | MIT 全文 |
 
 ## 已知边界
 
 - 正文特别高的行，宿主渲染正文的那一帧会阻塞主线程，首帧仍可能一次画到四成高。这是宿主的渲染成本。
 - 折叠只作用在已渲染的节点上。列表是虚拟化的，滚出视口的行不参与动画。
-- 与 `dsh-claude-style` 主题包同一套作用域约定，两个包同装互不认领样式与设置，但不要同时开启两边的动效：一条滚动位置只能有一个接管者。
-
-## 上游与鸣谢
-
-本插件的会话区六个特性最初从 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 0.22.6 独立出来，成为单独的插件：新文字淡入、流式跟随、折叠与推理窗口、回答锚点、长会话排版、轮次导航。上游作者 Nwflower 的设计与实现是这一切的起点。
-
-独立之后补齐的部分：折叠改成真正的逐帧动画（短行程单独定曲线与时长、展开方向一并处理内边距）、长会话的行跳过排版、宿主选择器收进单一契约层、零引用导出清理与模块拆分、插件图标与元信息。轮次导航在 0.2.2 移除，回到底部由跟随自己负责。
-
-上游与本插件均为 MIT 许可。第三方声明见 [NOTICE.md](NOTICE.md)。
+- 与 `dsh-claude-style` 主题包同一套作用域约定，两个包同装互不认领样式与设置，不要同时开启两边的动效：一条滚动位置只能有一个接管者。
 
 ## 许可
 
-[MIT](LICENSE)。
+除特别说明，本仓库以 MIT 授权（见 [LICENSE](LICENSE)）。第三方代码与资源的许可见 [NOTICE.md](NOTICE.md)。
 
-## 变更记录
+## 鸣谢
 
-[CHANGELOG.zh.md](CHANGELOG.zh.md)。
+- 本插件的会话区特性最初从 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 0.22.6 独立出来：新文字淡入、流式跟随、折叠与推理窗口、回答锚点、长会话排版、轮次导航。上游作者 Nwflower 的设计与实现是这一切的起点，上游同为 MIT。
+- 独立之后补齐的部分：折叠改成逐帧动画（短行程单独定曲线与时长、展开方向一并处理内边距）、长会话的行跳过排版、宿主选择器收进单一契约层、零引用导出清理与模块拆分、插件图标与元信息。轮次导航在 0.2.2 移除，回到底部由跟随自己负责。
+- 宿主 DeepSeekRuntime 提供 React、ReactDOM 与页面骨架，本插件随包只带自绘图标。
+
+## Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=ybtou/dsh-chat-smooth&type=Date)](https://star-history.com/#ybtou/dsh-chat-smooth&Date)
