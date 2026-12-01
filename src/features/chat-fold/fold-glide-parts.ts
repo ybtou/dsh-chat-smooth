@@ -2,13 +2,19 @@ import { requestFrame } from '@dsh-chat-smooth/engine/frame'
 import { CHAT_ROLLING_ATTR } from '../../constants'
 import { CONVERSATION_SCROLL_SELECTOR, DISCLOSURE_HEADER_SELECTOR, DISCLOSURE_ROW_SELECTOR, FOLD_TOGGLE_SELECTOR, FOLLOW_THRESHOLD_PX, PROCESS_BODY_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
 import { handBackFollow, readerMovedSince } from '@dsh-chat-smooth/engine/scroll-owner'
-import { motionMs } from '../../shared/motion'
+import { motionEase, motionMs } from '../../shared/motion'
 import { inPagePixels } from '../../shared/page-zoom'
 
-/** Movement token shared with the sliding highlight (D9). */
+/** The stretch a roll without an animation is counted with; a running roll is counted with its own duration. */
 export const FOLD_ROLL_MS = motionMs('--dsh-claude-duration-move')
-/** Reserve time for offscreen height so the visible and offscreen stretches meet without a jump. */
-export const FOLD_VISIBLE_SHARE = 0.9
+/** Speed the visible stretch travels at: the duration follows the distance covered, not a fixed figure. */
+export const FOLD_ROLL_PX_PER_MS = 1.2
+/** Shortest roll: below this a small fold reads as a snap. */
+export const FOLD_ROLL_MIN_MS = 160
+/** Longest roll: past this the press feels stuck. */
+export const FOLD_ROLL_MAX_MS = 320
+/** Share of the duration the offscreen stretch is squeezed into: nobody watches it move. */
+export const FOLD_OFFSCREEN_SHARE = 0.1
 /** An intent older than this is no longer trustworthy (no layout change followed, or it came from elsewhere). */
 export const FOLD_INTENT_TTL_MS = 500
 export { FOLD_SKIPPED_CONTROL_SELECTOR, FOLD_TOGGLE_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
@@ -18,11 +24,6 @@ export const FOLD_POPUP_SELECTOR = '[aria-haspopup]'
 export const FOLD_SHUT_CONFIRM_FRAMES = 3
 /** After the door lands, "the position belongs to the animation" is counted this much longer, so the settle frame does not meet the follow guard. */
 export const FOLD_BUSY_GRACE_MS = 50
-/** A post-stall frame carries its pre-stall timestamp, so the gap appears on the following frame. */
-export const FOLD_FRAME_GAP_LIMIT_MS = 25
-/** Before this screen's own frame interval has been measured, one frame at 60 Hz. */
-export const FOLD_NOMINAL_FRAME_MS = 16.7
-
 /** Until when the position belongs to the animation. */
 export let chatFoldBusyUntil = 0
 
@@ -31,9 +32,9 @@ export function isChatFoldBusy() {
   return performance.now() < chatFoldBusyUntil
 }
 
-/** Reserve a stretch in which the position belongs to the animation. */
-export function markChatFoldBusy() {
-  chatFoldBusyUntil = performance.now() + FOLD_ROLL_MS + FOLD_BUSY_GRACE_MS
+/** Reserve the stretch this roll takes, so the follow stands down for exactly as long as the door moves. */
+export function markChatFoldBusy(duration: number) {
+  chatFoldBusyUntil = performance.now() + duration + FOLD_BUSY_GRACE_MS
 }
 
 /** Measure visible travel through every clipping ancestor so tall content does not animate at full-height speed. */
@@ -52,6 +53,88 @@ export function foldVisibleReach(element: Element) {
   return inPagePixels(Math.max(0, Math.min(rect.height, bottom - rect.top)))
 }
 
+/** How long the visible stretch of this roll takes: a distance, at the speed an eye follows. */
+export function foldRollDuration(visible: number) {
+  const span = visible / FOLD_ROLL_PX_PER_MS
+  return Math.round(Math.max(FOLD_ROLL_MIN_MS, Math.min(FOLD_ROLL_MAX_MS, span)))
+}
+
+/** The target's own vertical padding: a border-box height cannot take it away, so the roll animates it too. */
+function foldOwnPadding(target: HTMLElement) {
+  const style = window.getComputedStyle(target)
+  const top = Number.parseFloat(style.paddingTop)
+  const bottom = Number.parseFloat(style.paddingBottom)
+  return { top: Number.isFinite(top) ? top : 0, bottom: Number.isFinite(bottom) ? bottom : 0 }
+}
+
+const round2 = (value: number) => Math.round(value * 100) / 100
+
+/* One roll's keyframes. The stretch that sits outside the viewport is squeezed into the first
+   (closing) or last (opening) tenth, so the visible stretch gets the whole curve for itself. Each
+   segment carries its own easing and the animation stays linear: two curves over one movement read
+   as a stall near the end. A collapse to zero height also gives up the target's own padding —
+   otherwise four pixels of it survive the animation and leave only when React unmounts, which looks
+   like the fold stopping short, waiting, and moving once more. */
+export function foldRollKeys(target: HTMLElement, from: number, to: number, visible: number): Keyframe[] {
+  const glide = motionEase('--dsh-claude-ease-glide')
+  const padding = to <= 0.5 ? foldOwnPadding(target) : null
+  const span = to - from
+  // Where the visible stretch begins: the height at which the part still on
+  // screen starts to give way. Content below the fold disappears first, and the
+  // visible reach is measured from the element's own top.
+  const travel = to > from
+    ? Math.min(to, Math.max(from, visible))
+    : Math.max(to, Math.min(from, visible))
+  const keys: Keyframe[] = []
+  const push = (height: number, offset: number | null, easing?: string) => {
+    const frame: Keyframe = { height: `${round2(height)}px` }
+    if (padding !== null && span !== 0) {
+      const progress = (height - from) / span
+      const share = to <= 0.5 ? 1 - progress : progress
+      frame.paddingTop = `${round2(padding.top * share)}px`
+      frame.paddingBottom = `${round2(padding.bottom * share)}px`
+    }
+    if (offset !== null) frame.offset = offset
+    if (easing !== undefined) frame.easing = easing
+    keys.push(frame)
+  }
+  if (Math.abs(travel - from) < 0.5 || Math.abs(travel - to) < 0.5) {
+    push(from, 0, glide)
+    push(to, 1)
+    return keys
+  }
+  if (to < from) {
+    push(from, 0, 'linear')
+    push(travel, FOLD_OFFSCREEN_SHARE, glide)
+  } else {
+    push(from, 0, glide)
+    push(travel, 1 - FOLD_OFFSCREEN_SHARE, 'linear')
+  }
+  push(to, 1)
+  return keys
+}
+
+/**
+ * Whether the host owns this element's height: a body it ceilings (a capped
+ * process body, a message fold) is laid out to that ceiling, and rolling it to
+ * its content height would end at a height the host changes straight after —
+ * the stretch between the two readings is the blank the reader sees, and the
+ * correction that follows is the jump.
+ */
+export function foldHeightCapped(target: HTMLElement) {
+  const ceiling = Number.parseFloat(window.getComputedStyle(target).maxHeight)
+  if (!Number.isFinite(ceiling)) return false
+  return target.scrollHeight > ceiling + 0.5
+}
+
+/** Run one roll and report the duration the busy window and the click's backstop are sized from. */
+export function foldRoll(target: HTMLElement, from: number, to: number) {
+  const visible = foldVisibleReach(target)
+  const duration = foldRollDuration(visible)
+  markChatFoldBusy(duration)
+  const roll = target.animate(foldRollKeys(target, from, to, visible), { duration, easing: 'linear', fill: 'forwards' })
+  return { roll, duration }
+}
 /**
  * The fold control a press on `target` works: a DisclosureRow, or any other
  * button carrying aria-expanded (a process group's header among them).
@@ -132,36 +215,19 @@ export function foldSettleAfter(watch: FoldWatch, roll?: Animation | null) {
   return () => { stopped = true }
 }
 
-/* WAAPI advances through main-thread stalls that paint nothing. Rewind long gaps by the measured
-   frame interval and extend the busy window so animation and follow resume together. */
-export function foldHoldThroughStalls(roll: Animation) {
-  let lastFrameAt = 0
-  let lastTime = 0
-  let frameInterval = FOLD_NOMINAL_FRAME_MS
+/* WAAPI advances through a main-thread stall that paints nothing, so the stretch the roll reserved can
+   run out while the door is still moving. The window is extended for as long as the roll reports
+   running; its clock is never touched — winding it back turns a frame that was merely late into a
+   visible stop and restart. */
+export function foldKeepBusy(roll: Animation) {
   /** Set by the returned stop: the look in flight does not book another. */
   let stopped = false
   /** Cancels the frame the next look waits on. */
   let cancelLook: (() => void) | null = null
-  const timeOf = () => {
-    const time = roll.currentTime
-    return typeof time === 'number' ? time : 0
-  }
-  const look = (now: number) => {
+  const look = () => {
     cancelLook = null
     if (stopped || roll.playState !== 'running') return
-    const gap = lastFrameAt === 0 ? 0 : now - lastFrameAt
-    if (gap > FOLD_FRAME_GAP_LIMIT_MS) {
-      const resumeAt = lastTime + frameInterval
-      const skipped = timeOf() - resumeAt
-      if (skipped > 0) {
-        roll.currentTime = resumeAt
-        chatFoldBusyUntil += skipped
-      }
-    } else if (gap > 0) {
-      frameInterval = gap
-    }
-    lastFrameAt = now
-    lastTime = timeOf()
+    chatFoldBusyUntil = Math.max(chatFoldBusyUntil, performance.now() + FOLD_BUSY_GRACE_MS)
     cancelLook = requestFrame({ write: look })
   }
   cancelLook = requestFrame({ write: look })
