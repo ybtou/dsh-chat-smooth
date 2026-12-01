@@ -8,8 +8,7 @@
 
 [![English](https://img.shields.io/badge/lang-English-blue.svg)](README.md)
 [![简体中文](https://img.shields.io/badge/lang-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-red.svg)](README.zh.md)
-[![version](https://img.shields.io/npm/v/dsh-chat-smooth?style=flat&label=version&color=8A94A6)](https://www.npmjs.com/package/dsh-chat-smooth)
-[![downloads](https://img.shields.io/npm/dm/dsh-chat-smooth?style=flat&label=downloads&color=8A94A6)](https://www.npmjs.com/package/dsh-chat-smooth)
+[![license](https://img.shields.io/badge/license-MIT-8A94A6.svg)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/ybtou/dsh-chat-smooth?style=flat&label=%E2%98%85&color=08C)](https://github.com/ybtou/dsh-chat-smooth)
 
 </div>
@@ -32,12 +31,16 @@ The package has no runtime dependencies. React and the host packages come from t
 
 DSH loads the plugin through a profile. Listing the package under `dependencies` is not enough: it also has to appear in `dsh.profile.bundles`.
 
-In the profile `package.json`:
+Clone the repository, then point the profile `package.json` at that directory:
+
+```bash
+git clone https://github.com/ybtou/dsh-chat-smooth.git
+```
 
 ```json
 {
   "dependencies": {
-    "dsh-chat-smooth": "^0.2.9"
+    "dsh-chat-smooth": "link:/path/to/dsh-chat-smooth"
   },
   "dsh": {
     "profile": {
@@ -47,17 +50,11 @@ In the profile `package.json`:
 }
 ```
 
-Restart DeepSeekRuntime afterwards and the plugin appears on the plugins page in the sidebar. It needs DSH >= 0.2.2-rc.3.
+A fresh clone has no build output yet: run `npm install && npm run build` once to produce `lib/`. Restart DeepSeekRuntime afterwards and the plugin appears on the plugins page in the sidebar. It needs DSH >= 0.2.2-rc.3.
 
-### From a local directory
+### Working from your checkout
 
-Replace the version with a directory link pointing at your checkout (on Windows, something like `E:/code/dsh-chat-smooth`), build once after each change, then reload the window:
-
-```json
-"dsh-chat-smooth": "link:/path/to/dsh-chat-smooth"
-```
-
-`lib/` is build output and is not shipped in the repository, so a link from a source directory needs `npm install && npm run build` first; otherwise the file `main` points at does not exist.
+`lib/` is build output and is not shipped in the repository, and `main` points at it. After each source change run `npm run build` and reload the window; no reinstall is needed and the `link:` entry stays as it is.
 
 ## Settings
 
