@@ -7,7 +7,7 @@ const FOLD_OFFSCREEN_SHARE = 0.1
 /** Below this stretch a roll carries too few frames for the glide curve: its first fifth covers half the distance. */
 export const FOLD_SHORT_SPAN_PX = 64
 /** Shortest roll the glide curve may start: a lost frame is 33ms, and under this length that is more than a tenth of the roll. */
-const FOLD_GLIDE_MIN_MS = 280
+const FOLD_GLIDE_MIN_MS = 380
 
 /** The target's own vertical padding: a border-box height cannot take it away, so the roll animates it too. */
 function foldOwnPadding(target: HTMLElement) {

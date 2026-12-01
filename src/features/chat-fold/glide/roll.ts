@@ -4,8 +4,8 @@ import { markChatFoldBusy } from './busy'
 import { foldRollDuration, foldVisibleReach } from './geometry'
 import { FOLD_SHORT_SPAN_PX, foldRollKeys } from './keys'
 
-/** Shortest roll over a short stretch: one frame lost to layout there would eat a fifth of a 160ms roll and land half way out. */
-const FOLD_ROLL_SHORT_MS = 240
+/** Shortest roll over a short stretch: one frame lost to layout there would eat a fifth of a short roll and land half way out. */
+const FOLD_ROLL_SHORT_MS = 330
 
 /** Run one roll and report the duration the busy window and the click's backstop are sized from. */
 export function foldRoll(target: HTMLElement, from: number, to: number, reach = () => foldVisibleReach(target)) {
