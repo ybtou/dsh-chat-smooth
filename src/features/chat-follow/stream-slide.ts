@@ -4,21 +4,39 @@ import { conversationColumn } from '@dsh-chat-smooth/engine/chat-dom'
 import { readerScrollPosition, readerScrollRevision, writeScroll } from '@dsh-chat-smooth/engine/scroll-owner'
 import { FOLLOW_HOLD_ATTR } from '../../constants'
 import { motionReduced } from '../../core/prefs'
-import { motionMs } from '../../shared/motion'
+import { motionEase, motionEaseAt, motionMs } from '../../shared/motion'
 
 /** Content is streaming: the host writes both marks, and only then is there a follow to lose. */
 const FOLLOW_RUNNING_SELECTOR = STREAMING_SELECTOR + ', ' + SHIMMER_SELECTOR
 
-/** The growth the slide token is timed for: a piece this wide settles in `--dsh-claude-duration-slide`. */
-const GLIDE_NOMINAL_PX = 96
-/** How far the column travels while it settles, in page pixels a millisecond: the token's own pace for that piece, held whatever the distance (D95). */
-const GLIDE_SPEED_PX_PER_MS = GLIDE_NOMINAL_PX / motionMs('--dsh-claude-duration-slide')
-/** The shortest slide, so a piece too small to time still reads as motion rather than as a cut. */
-const GLIDE_MIN_MS = 96
-/** The longest slide, so a burst's offset is paid back while the tail is still in sight. */
-const GLIDE_MAX_MS = 520
+/**
+ * The curve the slide travels on: its own reading of the distance left has to
+ * be the same curve. A curve that starts gently and lands gently, so a burst
+ * does not begin with a step: the token set carries both, and this is the one
+ * knob the reading of the motion hangs on.
+ */
+const GLIDE_EASE_TOKEN = '--dsh-claude-ease-roll'
+/** The longest a slide may run: the token the motion is defined against. */
+const GLIDE_LONGEST_MS = motionMs('--dsh-claude-duration-slide')
+/** How much of a new arrival gap the smoothing takes: a faster arrival bounds the slide at once. */
+const GLIDE_GAP_SHARE = 0.4
+/** The shortest slide: less than a few frames reads as the write itself. */
+const GLIDE_MIN_MS = 90
+/** The longest: a slide still running when the next piece lands carries its distance into the next. */
+const GLIDE_MAX_MS = 320
+/** The fastest the column travels, in pixels a millisecond: past this one frame jumps the eye. */
+const GLIDE_PACE_CEILING_PX_PER_MS = 0.5
 /** The most the column is ever drawn below its place; the rest of a wider burst lands with the host's own write. */
 const GLIDE_MAX_CARRY_PX = 320
+/**
+ * The widest position write a slide answers. A wider write belongs to a mount,
+ * not to the answer: opening a session lays a whole transcript out at once and
+ * writes the end in one step, a panel opening rewraps it, a restored position
+ * lands in one step. Sliding such a write drags the column hundreds of pixels
+ * for a growth that never happened, and the clamp then turns a three-thousand
+ * pixel restore into a 320px lurch that has to be paid back on screen.
+ */
+const GLIDE_MAX_WRITE_PX = GLIDE_MAX_CARRY_PX
 /**
  * How long a write still counts as the answer's own after its streaming mark
  * goes. The host settles a finished table two seconds past the last burst with
@@ -68,11 +86,29 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
   /** The held position's revision at that batch: new travel alone may use the owner's absolute position. */
   let lastReaderRevision = 0
   /** The slide running now: the column's, the counter-slides on stuck chrome, the distance they started from, and their duration. */
-  let glide: { column: Animation, counters: Animation[], from: number, duration: number } | null = null
+  let glide: { column: Animation, counters: Animation[], from: number, duration: number, madeAt: number } | null = null
   /** The column the hold mark (FOLLOW_HOLD_ATTR) is on, or null while no door holds it. */
   let heldColumn: HTMLElement | null = null
   /** When the streaming mark last went, -Infinity while it stands: the settle window's clock. */
   let streamEndedAt = Number.NEGATIVE_INFINITY
+  /**
+   * Whether this column's position has not been taken yet: a column that
+   * replaced another one lays its whole transcript out at once, and the write
+   * that follows is the host's own baseline for it rather than a growth.
+   */
+  let resyncPending = false
+  /** When the last growth arrived, and the smoothed gap before it: the pulse a slide is timed to. */
+  let grewAt = 0
+  let grewEvery = 0
+  /**
+   * The column drawn at its slide's starting offset before that slide exists.
+   * An animation made in a frame is not sampled in it: the host's write would
+   * paint in that frame and the offset would arrive one frame later, which is
+   * the write itself visible as a step. The offset is written inline for that
+   * one frame; the animation overrides it from the next frame on, and every
+   * path that ends a slide takes it off.
+   */
+  let inlineOffset: HTMLElement | null = null
 
   /**
    * The live turn's own row and thinking rows, kept current by the bus (D40):
@@ -132,39 +168,60 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
   }
 
   /** End the running slide where it is: the column and its counter-slid elements land at rest together. */
+  const clearInlineOffset = () => {
+    if (inlineOffset === null) return
+    inlineOffset.style.removeProperty('transform')
+    inlineOffset = null
+  }
+
   const stopSlide = () => {
+    clearInlineOffset()
     if (glide === null) return
     glide.column.cancel()
     for (const counter of glide.counters) counter.cancel()
     glide = null
   }
 
-  /** The distance the running slide still carries, off its own clock: no style is read. */
+  /**
+   * The distance the running slide still carries, off the wall clock and its
+   * curve: no style is read.
+   *
+   * The animation's own clock is not asked. A page that is not being painted —
+   * another window in front, a session opened in the background — holds its
+   * animations: one made just before the page went away keeps `startTime`
+   * null, or keeps a start time the document's timeline no longer advances
+   * past. Read from that clock the slide has not begun, so it hands back its
+   * whole distance on every growth and the column restarts from the far end
+   * each frame: the transcript shakes in place until the stream ends. Time
+   * passing is what a held animation does not report and the wall clock does.
+   */
   const slideCarried = () => {
     if (glide === null) return 0
-    const startedAt = glide.column.startTime
-    // An animation that has not begun — the frame it was made in has not
-    // painted — still carries the whole distance; reading it as nothing would
-    // drop that distance on the next restart.
-    if (startedAt === null) return glide.from
-    const linear = (Number(document.timeline.currentTime) - Number(startedAt)) / glide.duration
+    const linear = (performance.now() - glide.madeAt) / glide.duration
     if (!(linear > 0)) return glide.from
     if (linear >= 1) return 0
-    // The slide travels evenly (startSlide), so the share of the distance left
-    // is the share of its time left.
-    return glide.from * (1 - linear)
+    // The curve the animation paints with, not the linear share of its
+    // duration: with the two mixed up, every restart re-inflates the distance
+    // the frame before it had already travelled.
+    return glide.from * (1 - motionEaseAt(GLIDE_EASE_TOKEN, linear))
   }
 
   /**
    * How long this slide may run (D95). An eye reads a slide's speed, not its
-   * duration: a wide growth crossed inside the token's own time covers several
-   * pixels a frame and shows as a lurch — a table row arriving was measured at
-   * 172px, thirty pixels a frame. The token's pace is therefore held for every
-   * distance, a wider growth taking proportionally longer, within the bounds
-   * that keep a piece too small to time from reading as a cut and a burst from
-   * keeping the tail off its place.
+   * duration, and the speed that reads as stillness is the speed the answer
+   * arrives at: text trickles in a few pixels a write, a table lands a row at a
+   * time. A fixed pace therefore races the trickle — motion in bursts, each one
+   * a step — and bursts through the row, thirty pixels in a frame at 172px. The
+   * pace is read from the writes themselves, distance over the time since the
+   * previous one, so the column keeps up with the answer instead of outrunning
+   * it, within the bounds that keep a piece too small to time from reading as a
+   * cut and a burst from keeping the tail off its place.
    */
-  const slideDuration = (distance: number) => Math.max(GLIDE_MIN_MS, Math.min(GLIDE_MAX_MS, distance / GLIDE_SPEED_PX_PER_MS))
+  const slideDuration = (distance: number) => {
+    const byGap = grewEvery === 0 ? GLIDE_LONGEST_MS : grewEvery
+    const byPace = Math.abs(distance) / GLIDE_PACE_CEILING_PX_PER_MS
+    return Math.max(GLIDE_MIN_MS, Math.min(GLIDE_MAX_MS, Math.max(byGap, byPace)))
+  }
 
   /** Expanded thinking headers currently stuck against the outer scroller's top edge (D95). */
   const stuckThinkHeaders = (flow: HTMLElement, scroller: Element | null): HTMLElement[] => {
@@ -218,13 +275,24 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     if (pinned !== null) countersToAnimate.push(pinned)
     for (const header of stuckThinkHeaders(flow, scroller)) countersToAnimate.push(header)
     const duration = slideDuration(from)
-    const timing = { duration, easing: 'linear' }
+    const timing = { duration, easing: motionEase(GLIDE_EASE_TOKEN) }
+    // This frame's paint: the offset the write just took away, put back before
+    // the animation exists (see inlineOffset).
+    clearInlineOffset()
+    flow.style.transform = `translateY(${from}px)`
+    inlineOffset = flow
     const columnSlide = flow.animate([{ transform: `translateY(${from}px)` }, { transform: 'translateY(0px)' }], timing)
     const counterFrames = [{ transform: `translateY(${-from}px)` }, { transform: 'translateY(0px)' }]
     const counters = countersToAnimate.map((element) => element.animate(counterFrames, timing))
-    const running = { column: columnSlide, counters, from, duration }
+    const running = { column: columnSlide, counters, from, duration, madeAt: performance.now() }
     columnSlide.onfinish = () => {
-      if (glide === running) glide = null
+      if (glide !== running) return
+      glide = null
+      clearInlineOffset()
+      // A finished animation keeps its last keyframe while it is only filled:
+      // that fill outranks an inline transform, so the next slide's first frame
+      // would paint the host's write instead of its own offset.
+      columnSlide.cancel()
     }
     glide = running
   }
@@ -276,6 +344,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     if (stopSize !== null) stopSize()
     stopSize = null
     stopSlide()
+    resyncPending = column !== null && flow !== null
     column = flow
     lastScrollTop = null
     lastReaderRevision = 0
@@ -345,6 +414,11 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     lastReaderRevision = revision
     holdCheck()
     if (flow === null || scroller === null) return
+    // A column that has just taken another's place writes its position in the
+    // same burst that mounts it: that write answers no growth of an answer, so
+    // it is taken as this column's baseline and stands.
+    const baseline = resyncPending
+    if (baseline && moved !== 0) resyncPending = false
     if (readerAway()) {
       holdGrowth(flow, previousScrollTop, readerMoved)
       lastScrollTop = scroller.scrollTop
@@ -355,6 +429,27 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     // host had pinned this growth, and land the content away from the finger.
     if (readerMoved) return
     if (moved === 0) return
+    if (baseline) return
+    // A write wider than any slide carries is a reposition, not a growth: it
+    // stands, and the slide it interrupts is dropped with it.
+    if (Math.abs(moved) > GLIDE_MAX_WRITE_PX) {
+      stopSlide()
+      return
+    }
+    // The gap between arrivals is the pulse a slide is timed to: a slide that
+    // outlives that gap is still moving when the next piece lands, and starts
+    // its restart from a distance it had not paid back yet, so the column is
+    // drawn further below the tail with every piece. A faster arrival bounds
+    // the slide at once; a slower one eases toward its own pace. Only arrivals
+    // set it — a shrink is not a piece of the answer.
+    if (moved > 0) {
+      const at = performance.now()
+      if (grewAt > 0) {
+        const gap = at - grewAt
+        grewEvery = grewEvery === 0 ? gap : Math.min(gap, grewEvery * (1 - GLIDE_GAP_SHARE) + gap * GLIDE_GAP_SHARE)
+      }
+      grewAt = at
+    }
     if (!slideWanted(flow)) return
     startSlide(flow, scroller, moved)
   }
@@ -371,6 +466,9 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
       releaseHold()
       stopSlide()
       streamEndedAt = Number.NEGATIVE_INFINITY
+      resyncPending = false
+      grewAt = 0
+      grewEvery = 0
       runningRows.release()
       thinkRows.release()
       runningMarks.release()
