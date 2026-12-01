@@ -7,7 +7,7 @@
 
 import type { HostContext } from '@dsh-chat-smooth/engine/host'
 import { reportFeatureFailure } from '@dsh-chat-smooth/engine/scheduler'
-import { PACKAGE_NAME, STYLE_STAMP_ATTR } from '../constants'
+import { PACKAGE_NAME, STYLE_STAMP_ATTR, VERSION_ATTR } from '../constants'
 import { FEATURES } from '../features'
 import { MAIN_SHEETS } from '../features/sheets'
 import { peerPresent } from './peer-plugin'
@@ -40,6 +40,8 @@ function wanted(feature: Feature) {
 export function installChatMotion(ctx: HostContext) {
   parkForeignSheets()
   document.body.setAttribute(STYLE_STAMP_ATTR, PACKAGE_NAME)
+  const version = (globalThis as { __dshChatSmoothVersion?: string }).__dshChatSmoothVersion
+  if (version !== undefined) document.body.setAttribute(VERSION_ATTR, version)
   adoptPrefs(prefs)
   const stopSheet = mountMainStylesheet(MAIN_SHEETS)
   adoptSettingsForm(ctx)

@@ -2,6 +2,15 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.3.2 — 2026-12-02
+
+### 新增：页面上的构建版本
+
+`body` 上新增 `data-dsh-chat-smooth-version`，值取自构建时的 `package.json`。核对某个窗口跑的是哪一次构建，读这个属性即可，不必再靠某个 token 是否存在来推断。
+
+- `scripts/build.mjs` 在模块外层写 `window.__dshChatSmoothVersion`；`src/core/install.ts` 装配时把它写到 `body`。属性名在 `src/constants.ts` 的 `VERSION_ATTR`。
+
+实测：重载后该属性为 `0.3.2`。
 ## 0.3.1 — 2026-12-02
 
 ### 修复：忙碌页面上折叠看不出动画

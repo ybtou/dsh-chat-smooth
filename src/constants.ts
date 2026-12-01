@@ -24,6 +24,8 @@ export const SKIN_CLASS_PREFIX = 'dsh-chat-motion'
 
 /** The body stamp that marks this plugin's rules as live. */
 export const STYLE_STAMP_ATTR = 'data-dsh-chat-motion'
+/** The bundle's own version, written at install so a reader can tell one build from another. */
+export const VERSION_ATTR = 'data-dsh-chat-smooth-version'
 /** The resolved animation answer, written on the body: `reduced` or `full`. */
 export const MOTION_ATTR = 'data-dsh-chat-motion-animation'
 export const MOTION_REDUCED = 'reduced'
