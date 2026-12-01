@@ -15,7 +15,7 @@ import { handleName, setFeatureRegistry } from './feature'
 import type { Feature } from './feature'
 import { adoptPrefs, adoptSettingsForm, clearPrefsAttributes, disposePrefsBinding, prefs, subscribePrefs } from './prefs'
 import { installScheduler } from './scheduler'
-import type { HandleName, Ui } from './scheduler'
+import type { HandleName, Ui } from './handles'
 import { mountMainStylesheet, parkForeignSheets } from './stylesheet'
 
 /** Whether the preferences and the peers let this feature install right now. */

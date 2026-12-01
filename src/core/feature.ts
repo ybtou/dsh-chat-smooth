@@ -4,7 +4,7 @@ import { peerPresent } from './peer-plugin'
 import type { HostContext } from '@dsh-chat-smooth/engine/host'
 import type { CopyEntries } from './i18n'
 import type { SchedulerCalls } from '@dsh-chat-smooth/engine/scheduler'
-import type { HandleName, Handles, Ui } from './scheduler'
+import type { HandleName, Handles, Ui } from './handles'
 
 /** Data-only manifests are evaluated by the build and projected into the browser registry (D76). */
 export type FeatureManifest = FeatureIdentity & FeatureFields & FeatureSwitch

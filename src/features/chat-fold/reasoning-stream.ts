@@ -4,7 +4,7 @@ import { motionReduced, readPrefs, subscribePrefs } from '../../core/prefs'
 import { REASONING_DISPLAY_STEPPED } from '../../constants'
 import { motionMs } from '../../shared/motion'
 import { EXPANDED_ATTRIBUTE, PROCESS_BODY_SELECTOR, REASONING_TEXT_SELECTOR, ROW_PHASE_ATTRIBUTE, RUNNING_STATE, THINK_ROW_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
-import { isChatFoldBusy } from './fold-glide-parts'
+import { isChatFoldBusy } from './glide/busy'
 import { thinkRowControl } from './reasoning-fold'
 
 /* Adapted from transitions.dev's "Reasoning stream" (MIT) for live text. The nearest boxed ancestor

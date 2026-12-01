@@ -1,7 +1,7 @@
 import { subscribeMutations } from '@dsh-chat-smooth/engine/bus'
 import type { FoldPressReading } from '../../shared/fold-toggle'
 import { collectFoldRows, createFoldScheduler } from './fold-scheduler'
-import { foldControlAt, foldControlAtBottom, foldExpandedBody } from './fold-glide-parts'
+import { foldControlAt, foldControlAtBottom, foldExpandedBody } from './glide/targets'
 import { inPagePixels } from '../../shared/page-zoom'
 import { EXPANDED_ATTRIBUTE, ROW_PHASE_ATTRIBUTE, RUNNING_STATE, THINK_ROW_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
 import { REASONING_DISPLAY_COLLAPSED } from '../../constants'

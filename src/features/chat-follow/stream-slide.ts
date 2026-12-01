@@ -354,7 +354,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
 
   /**
    * Keep the door's hold mark on the column while a door rolls: the door takes
-   * the host's follow away until the fold hands it back (fold-glide-parts.ts),
+   * the host's follow away until the fold hands it back (chat-fold/glide/wait.ts),
    * and the tail is still followed, so the pin's mark stands through the door.
    */
   const holdCheck = () => {
