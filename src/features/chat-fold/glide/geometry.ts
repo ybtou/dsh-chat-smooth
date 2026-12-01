@@ -5,12 +5,14 @@ import { inPagePixels } from '../../../shared/page-zoom'
 /** Speed the visible stretch travels at: the duration follows the distance covered, not a fixed figure.
  *  Slower than the eye needs on purpose: a roll draws one frame per display refresh, so a
  *  longer duration buys more frames, and more frames is what makes a fold read as a move
- *  rather than a stack of steps. */
-const FOLD_ROLL_PX_PER_MS = 0.85
-/** Shortest roll: below this a small fold reads as a snap. */
-const FOLD_ROLL_MIN_MS = 220
+ *  rather than a stack of steps. A busy page paints at half the refresh rate, so the figure
+ *  is set for the slow case: the same stretch then still lands on ten frames there. */
+const FOLD_ROLL_PX_PER_MS = 0.55
+/** Shortest roll: below this a small fold reads as a snap. Held at the length a short roll needs
+ *  to survive one stalled frame, so no opening direction falls back to a snack. */
+const FOLD_ROLL_MIN_MS = 330
 /** Longest roll: past this the press feels stuck. */
-const FOLD_ROLL_MAX_MS = 460
+const FOLD_ROLL_MAX_MS = 560
 
 /**
  * Measure visible travel through every clipping ancestor so tall content does not animate at full-height speed.

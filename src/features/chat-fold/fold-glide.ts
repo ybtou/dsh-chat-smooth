@@ -4,7 +4,7 @@ import { FOLD_INTENT_TTL_MS, FOLD_POPUP_SELECTOR, FOLD_SKIPPED_CONTROL_SELECTOR 
 import { foldBeginHeightClip } from './glide/clip'
 import { foldHeightCapped, foldVisibleReach } from './glide/geometry'
 import { foldRoll } from './glide/roll'
-import { startRollWhenSteady } from './glide/start'
+import { requestFrame } from '@dsh-chat-smooth/engine/frame'
 import { foldControlAt, foldControlAtBottom, foldExpandedBody, foldProcessBody } from './glide/targets'
 import { foldConfirmCollapsed, foldKeepBusy, foldSettleAfter, foldWatchReader } from './glide/wait'
 import type { FoldWatch } from './glide/wait'
@@ -95,23 +95,33 @@ export function installChatFoldGlide() {
     // them would count the whole body as offscreen. The viewport is the bound.
     const { roll: growing } = foldRoll(target, from, height, () => foldVisibleReach(target, false))
     // This roll is created in the same frame the host lays the inserted body out
-    // in, and that work can hold the main thread for most of its duration: the
-    // first frame that reaches the screen then shows the body two thirds of its
-    // way up, and the reader sees it appear instead of grow. Held on its first
-    // keyframe until the next frame, the roll starts from a frame that is painted.
+    // in, and that work can hold the main thread for a hundred milliseconds or
+    // more: a running roll would paint its first visible frame already that far
+    // in, and the reader would see the body appear rather than grow. Stopped and
+    // rewound in this very task, it keeps no clock while that work runs — the
+    // rewind has to land here, since a later one would only undo part of a wait
+    // that has already been spent.
     growing.pause()
+    growing.currentTime = 0
     // Resume from the first keyframe, inside the write of a frame this roll can
     // paint in. A frame lost between this write and the next paint still counts
     // against the roll — the timeline does not wait — which is why a short
     // stretch is given a longer duration than its distance alone would.
     const startRoll = () => {
       if (growing.playState !== 'paused') return
-      growing.play()
+      // The rewind lands only across a frame: an animation played in the same
+      // task as its seek restores the clock that seek was meant to take back,
+      // and paints its first visible frame already mid-stretch.
       growing.currentTime = 0
+      requestFrame({ write: playRoll })
     }
-    // Held on its first keyframe until a frame arrives on time (glide/start): the first
-    // frame the roll paints is then the one it was meant to start from.
-    startRollWhenSteady(startRoll)
+    const playRoll = () => {
+      if (growing.playState !== 'paused') return
+      growing.play()
+    }
+    // Held on its first keyframe until the next frame's write, so the first frame the roll
+    // paints is the one it was meant to start from.
+    requestFrame({ write: startRoll })
     // A page that stops painting (a hidden tab) postpones that frame; the clip
     // this roll installed must not outlive the wait.
     window.setTimeout(startRoll, FOLD_ROLL_BACKSTOP_MS)

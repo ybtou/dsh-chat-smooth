@@ -4,10 +4,6 @@ import { motionEase } from '../../../shared/motion'
 
 /** Share of the duration the offscreen stretch is squeezed into: nobody watches it move. */
 const FOLD_OFFSCREEN_SHARE = 0.1
-/** Below this stretch a roll carries too few frames for the glide curve: its first fifth covers half the distance. */
-export const FOLD_SHORT_SPAN_PX = 64
-/** Shortest roll the glide curve may start: a lost frame is 33ms, and under this length that is more than a tenth of the roll. */
-const FOLD_GLIDE_MIN_MS = 380
 
 /** The target's own vertical padding: a border-box height cannot take it away, so the roll animates it too. */
 function foldOwnPadding(target: HTMLElement) {
@@ -25,13 +21,12 @@ const round2 = (value: number) => Math.round(value * 100) / 100
    as a stall near the end. A collapse to zero height also gives up the target's own padding —
    otherwise four pixels of it survive the animation and leave only when React unmounts, which
    looks like the fold stopping short, waiting, and moving once more. */
-export function foldRollKeys(target: HTMLElement, from: number, to: number, visible: number, duration: number): Keyframe[] {
+export function foldRollKeys(target: HTMLElement, from: number, to: number, visible: number): Keyframe[] {
   // The first frame that paints is not the frame the roll was created in: the host's layout
-  // after the press costs one frame (about 33ms), and the timeline runs through it. The glide
-  // curve puts half the distance into its first fifth, so a roll short enough for that frame to
-  // be a fifth of it opens half way out and reads as no opening at all. The roll curve starts
-  // gently; it is only worth its slower start while a lost frame stays a small share.
-  const glide = motionEase(duration < FOLD_GLIDE_MIN_MS ? '--dsh-claude-ease-roll' : '--dsh-claude-ease-glide')
+  // after the press costs one frame or three, and the timeline runs through them. A curve
+  // that puts half the distance into its first fifth paints the stretch already half open
+  // and reads as no opening at all, so every distance takes the curve that starts gently.
+  const glide = motionEase('--dsh-claude-ease-roll')
   // The same holds for the padding: a body that opens from nothing keeps its whole padding
   // on the first frame otherwise, and the opening starts from that height instead of from
   // nothing. Both directions animate it, each from the end it starts at.
