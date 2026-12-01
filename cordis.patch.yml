@@ -1,6 +1,6 @@
-# The one line this package adds to the web roster: the client half is what
-# carries every behaviour, and the host half only exists so the package has a
-# host fiber to attach the roster entry to.
+# The one row this package adds to the web roster. The client half carries every
+# behaviour; the host half exists so the package has a host fiber the roster
+# entry attaches to.
 - insert:
-    id: ui-skin-chat-motion
-    name: 'dsh-chat-smooth'
+    - id: ui-skin-chat-motion
+      name: 'dsh-chat-smooth'

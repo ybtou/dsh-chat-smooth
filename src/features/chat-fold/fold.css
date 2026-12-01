@@ -2,13 +2,13 @@
    stands in for — and hides that marked element alone, so anything else the host keeps
    inside the control stays visible. */
 
-body[data-dsh-claude-style][data-dsh-claude-chat-fold] [data-step-process][data-dsh-claude-summary] button[data-process-activity] > [data-dsh-claude-summary-replaced] {
+body[data-dsh-chat-motion][data-dsh-claude-chat-fold] [data-step-process][data-dsh-claude-summary] button[data-process-activity] > [data-dsh-claude-summary-replaced] {
   display: none;
 }
 
 /* The visible copy is decorative; the containing button owns the click and
    accessible name. Scroll anchoring should hit that button, not its digits. */
-body[data-dsh-claude-style] .dsh-claude-process-summary {
+body[data-dsh-chat-motion] .dsh-claude-process-summary {
   pointer-events: none;
   position: relative;
   display: inline-flex;
@@ -20,7 +20,7 @@ body[data-dsh-claude-style] .dsh-claude-process-summary {
 }
 
 /* Measure the sentence out of flow so it does not consume the room being tested. */
-body[data-dsh-claude-style] .dsh-claude-process-summary-fit {
+body[data-dsh-chat-motion] .dsh-claude-process-summary-fit {
   position: absolute;
   width: max-content;
   visibility: hidden;
@@ -28,7 +28,7 @@ body[data-dsh-claude-style] .dsh-claude-process-summary-fit {
   pointer-events: none;
 }
 
-body[data-dsh-claude-style] .dsh-claude-process-summary-part {
+body[data-dsh-chat-motion] .dsh-claude-process-summary-part {
   display: inline-flex;
   flex: none;
   align-items: baseline;
@@ -36,13 +36,13 @@ body[data-dsh-claude-style] .dsh-claude-process-summary-part {
 
 /* The figure's words keep their spaces: the separator in front of a later
    figure would collapse at the start of its own box. */
-body[data-dsh-claude-style] .dsh-claude-process-summary-words {
+body[data-dsh-chat-motion] .dsh-claude-process-summary-words {
   white-space: pre;
 }
 
 /* A count rolls in place: the sizer holds the width, the old digit leaves
    upward as the new one rises (160 ms). */
-body[data-dsh-claude-style] .dsh-claude-process-summary-roll {
+body[data-dsh-chat-motion] .dsh-claude-process-summary-roll {
   position: relative;
   display: inline-flex;
   flex-shrink: 0;
@@ -51,11 +51,11 @@ body[data-dsh-claude-style] .dsh-claude-process-summary-roll {
   font-variant-numeric: tabular-nums;
 }
 
-body[data-dsh-claude-style] .dsh-claude-process-summary-sizer {
+body[data-dsh-chat-motion] .dsh-claude-process-summary-sizer {
   visibility: hidden;
 }
 
-body[data-dsh-claude-style] .dsh-claude-process-summary-digit {
+body[data-dsh-chat-motion] .dsh-claude-process-summary-digit {
   position: absolute;
   inset: 0;
   display: flex;
@@ -63,11 +63,11 @@ body[data-dsh-claude-style] .dsh-claude-process-summary-digit {
   justify-content: center;
 }
 
-body[data-dsh-claude-style] .dsh-claude-process-summary-digit[data-dsh-claude-roll="exit"] {
+body[data-dsh-chat-motion] .dsh-claude-process-summary-digit[data-dsh-claude-roll="exit"] {
   animation: dsh-claude-summary-roll-out var(--dsh-claude-duration-roll) var(--dsh-claude-ease-roll) forwards;
 }
 
-body[data-dsh-claude-style] .dsh-claude-process-summary-digit[data-dsh-claude-roll="enter"] {
+body[data-dsh-chat-motion] .dsh-claude-process-summary-digit[data-dsh-claude-roll="enter"] {
   animation: dsh-claude-summary-roll-in var(--dsh-claude-duration-roll) var(--dsh-claude-ease-roll) forwards;
 }
 
@@ -82,21 +82,21 @@ body[data-dsh-claude-style] .dsh-claude-process-summary-digit[data-dsh-claude-ro
 }
 
 /* The sweep copy mirrors the summary layout with rolling digits settled. */
-body[data-dsh-claude-style] .dsh-claude-sweep-glyphs.dsh-claude-process-summary-glyphs {
+body[data-dsh-chat-motion] .dsh-claude-sweep-glyphs.dsh-claude-process-summary-glyphs {
   display: flex;
   align-items: baseline;
 }
 
 /* The resolved body attribute includes system reduced motion (D40). */
-body[data-dsh-claude-style][data-dsh-claude-motion="reduced"] .dsh-claude-process-summary-digit {
+body[data-dsh-chat-motion][data-dsh-claude-motion="reduced"] .dsh-claude-process-summary-digit {
   animation: none;
 }
 
 /* Move the host header's gap onto the body so it collapses with the body in both host and skin glides. */
-body[data-dsh-claude-style][data-dsh-claude-chat-fold] [data-step-process] button[data-process-activity][aria-expanded="true"] {
+body[data-dsh-chat-motion][data-dsh-claude-chat-fold] [data-step-process] button[data-process-activity][aria-expanded="true"] {
   padding-bottom: 0;
 }
 
-body[data-dsh-claude-style][data-dsh-claude-chat-fold] [data-step-process] > [data-step-process-body]:not([hidden]) {
+body[data-dsh-chat-motion][data-dsh-claude-chat-fold] [data-step-process] > [data-step-process-body]:not([hidden]) {
   margin-top: 8px;
 }

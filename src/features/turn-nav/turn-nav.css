@@ -7,7 +7,7 @@
    jump scrolls it and presses its marks, and both need its layout. The skin's
    own stamp is the whole anchor: the pass that sets it is the one place the
    host's rail is recognised (D3). */
-body[data-dsh-claude-style] [data-conversation-scroll] nav[data-dsh-claude-turn-nav-replaced] {
+body[data-dsh-chat-motion] [data-conversation-scroll] nav[data-dsh-claude-turn-nav-replaced] {
   visibility: hidden;
   pointer-events: none;
 }
@@ -15,7 +15,7 @@ body[data-dsh-claude-style] [data-conversation-scroll] nav[data-dsh-claude-turn-
 /* The skin's rail stands 12px in from the chosen conversation edge, pinned near
    the top by default or vertically centred in the band above the composer, at
    most the band less 64px — and at most ten turns. */
-body[data-dsh-claude-style] .dsh-claude-turn-rail {
+body[data-dsh-chat-motion] .dsh-claude-turn-rail {
   --dsh-claude-turn-rail-band: calc(var(--dsh-conversation-viewport-height, var(--dsh-claude-page-height, 100dvh)) - var(--dsh-composer-height, 152px));
   position: absolute;
   top: 16px;
@@ -27,11 +27,11 @@ body[data-dsh-claude-style] .dsh-claude-turn-rail {
   pointer-events: auto;
   cursor: pointer;
 }
-body[data-dsh-claude-style][data-dsh-claude-turn-nav-position="left-center"] .dsh-claude-turn-rail {
+body[data-dsh-chat-motion][data-dsh-claude-turn-nav-position="left-center"] .dsh-claude-turn-rail {
   top: calc(var(--dsh-claude-turn-rail-band) / 2);
   transform: translateY(-50%);
 }
-body[data-dsh-claude-style][data-dsh-claude-turn-nav-position="right-center"] .dsh-claude-turn-rail {
+body[data-dsh-chat-motion][data-dsh-claude-turn-nav-position="right-center"] .dsh-claude-turn-rail {
   top: calc(var(--dsh-claude-turn-rail-band) / 2);
   left: auto;
   right: 12px;
@@ -40,28 +40,28 @@ body[data-dsh-claude-style][data-dsh-claude-turn-nav-position="right-center"] .d
 /* The host hides its rail in a narrow conversation; the slot is the container
    its rule asks, so the same rule hides this one. */
 @container (width <= 900px) {
-  body[data-dsh-claude-style] .dsh-claude-turn-rail {
+  body[data-dsh-chat-motion] .dsh-claude-turn-rail {
     display: none;
   }
 }
-body[data-dsh-claude-style] .dsh-claude-turn-rail[data-fade-top] {
+body[data-dsh-chat-motion] .dsh-claude-turn-rail[data-fade-top] {
   mask-image: linear-gradient(transparent 0, #000 24px, #000 100%);
 }
-body[data-dsh-claude-style] .dsh-claude-turn-rail[data-fade-bottom] {
+body[data-dsh-chat-motion] .dsh-claude-turn-rail[data-fade-bottom] {
   mask-image: linear-gradient(#000 0, #000 calc(100% - 24px), transparent 100%);
 }
-body[data-dsh-claude-style] .dsh-claude-turn-rail[data-fade-top][data-fade-bottom] {
+body[data-dsh-chat-motion] .dsh-claude-turn-rail[data-fade-top][data-fade-bottom] {
   mask-image: linear-gradient(transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
 }
-body[data-dsh-claude-style] .dsh-claude-turn-rail-track {
+body[data-dsh-chat-motion] .dsh-claude-turn-rail-track {
   position: relative;
   transition: transform var(--dsh-claude-duration-surface) var(--dsh-claude-ease-standard), opacity var(--dsh-claude-timing-feedback);
 }
 /* The card covers the rail while it is open; the marks step back under it. */
-body[data-dsh-claude-style] .dsh-claude-turn-rail[data-dsh-claude-turn-nav-open] .dsh-claude-turn-rail-track {
+body[data-dsh-chat-motion] .dsh-claude-turn-rail[data-dsh-claude-turn-nav-open] .dsh-claude-turn-rail-track {
   opacity: 0;
 }
-body[data-dsh-claude-style] .dsh-claude-turn-rail-mark {
+body[data-dsh-chat-motion] .dsh-claude-turn-rail-mark {
   position: absolute;
   left: 0;
   right: 0;
@@ -71,8 +71,8 @@ body[data-dsh-claude-style] .dsh-claude-turn-rail-mark {
 /* One dash per turn, on the rail and in the card alike, in the host's three
    states: a 20px dash at 0.6 at rest (0.4 and fainter for a turn outside the
    loaded window), 0.9 under the pointer, whole for the turn being read. */
-body[data-dsh-claude-style] .dsh-claude-turn-rail-mark::before,
-body[data-dsh-claude-style] .dsh-claude-turn-nav-dash {
+body[data-dsh-chat-motion] .dsh-claude-turn-rail-mark::before,
+body[data-dsh-chat-motion] .dsh-claude-turn-nav-dash {
   width: 20px;
   height: 2px;
   border-radius: 2px;
@@ -81,32 +81,32 @@ body[data-dsh-claude-style] .dsh-claude-turn-nav-dash {
   transform-origin: 0% 50%;
   transition: transform var(--dsh-claude-timing-feedback), background-color var(--dsh-claude-timing-feedback);
 }
-body[data-dsh-claude-style] .dsh-claude-turn-rail-mark::before {
+body[data-dsh-chat-motion] .dsh-claude-turn-rail-mark::before {
   content: "";
   position: absolute;
   left: 0;
   top: 11px;
 }
-body[data-dsh-claude-style][data-dsh-claude-turn-nav-position="right-center"] .dsh-claude-turn-rail-mark::before,
-body[data-dsh-claude-style][data-dsh-claude-turn-nav-position="right-center"] .dsh-claude-turn-nav-dash {
+body[data-dsh-chat-motion][data-dsh-claude-turn-nav-position="right-center"] .dsh-claude-turn-rail-mark::before,
+body[data-dsh-chat-motion][data-dsh-claude-turn-nav-position="right-center"] .dsh-claude-turn-nav-dash {
   transform-origin: 100% 50%;
 }
-body[data-dsh-claude-style][data-dsh-claude-turn-nav-position="right-center"] .dsh-claude-turn-rail-mark::before {
+body[data-dsh-chat-motion][data-dsh-claude-turn-nav-position="right-center"] .dsh-claude-turn-rail-mark::before {
   left: auto;
   right: 0;
 }
-body[data-dsh-claude-style] .dsh-claude-turn-rail-mark[data-unloaded]::before,
-body[data-dsh-claude-style] .dsh-claude-turn-nav-row[data-unloaded] .dsh-claude-turn-nav-dash {
+body[data-dsh-chat-motion] .dsh-claude-turn-rail-mark[data-unloaded]::before,
+body[data-dsh-chat-motion] .dsh-claude-turn-nav-row[data-unloaded] .dsh-claude-turn-nav-dash {
   opacity: 0.6;
   transform: scaleX(0.4);
 }
-body[data-dsh-claude-style] .dsh-claude-turn-nav-row:hover .dsh-claude-turn-nav-dash {
+body[data-dsh-chat-motion] .dsh-claude-turn-nav-row:hover .dsh-claude-turn-nav-dash {
   background: var(--dsw-alias-label-tertiary);
   opacity: 1;
   transform: scaleX(0.9);
 }
-body[data-dsh-claude-style] .dsh-claude-turn-rail-mark[data-current]::before,
-body[data-dsh-claude-style] .dsh-claude-turn-nav-row[data-current] .dsh-claude-turn-nav-dash {
+body[data-dsh-chat-motion] .dsh-claude-turn-rail-mark[data-current]::before,
+body[data-dsh-chat-motion] .dsh-claude-turn-nav-row[data-current] .dsh-claude-turn-nav-dash {
   background: var(--dsw-alias-label-primary);
   opacity: 1;
   transform: none;
@@ -116,8 +116,8 @@ body[data-dsh-claude-style] .dsh-claude-turn-nav-row[data-current] .dsh-claude-t
    rail's slot, so it counts as the conversation pane under the pointer. It
    fades in and out in place — the shell's rise would carry the rows off their
    marks. */
-body[data-dsh-claude-style] .dsh-claude-turn-nav,
-body[data-dsh-claude-style] .dsh-claude-turn-nav[data-open="true"] {
+body[data-dsh-chat-motion] .dsh-claude-turn-nav,
+body[data-dsh-chat-motion] .dsh-claude-turn-nav[data-open="true"] {
   position: absolute;
   right: auto;
   width: 288px;
@@ -125,22 +125,22 @@ body[data-dsh-claude-style] .dsh-claude-turn-nav[data-open="true"] {
   transform: none;
   transition: opacity var(--dsh-claude-timing-feedback);
 }
-body[data-dsh-claude-style][data-dsh-claude-turn-nav-position="right-center"] .dsh-claude-turn-nav,
-body[data-dsh-claude-style][data-dsh-claude-turn-nav-position="right-center"] .dsh-claude-turn-nav[data-open="true"] {
+body[data-dsh-chat-motion][data-dsh-claude-turn-nav-position="right-center"] .dsh-claude-turn-nav,
+body[data-dsh-chat-motion][data-dsh-claude-turn-nav-position="right-center"] .dsh-claude-turn-nav[data-open="true"] {
   left: auto;
 }
 /* The rows scroll in step with the rail's track; the wheel never reaches the page. */
-body[data-dsh-claude-style] .dsh-claude-turn-nav-list {
+body[data-dsh-chat-motion] .dsh-claude-turn-nav-list {
   display: flex;
   flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
 }
-body[data-dsh-claude-style] .dsh-claude-turn-nav-list::-webkit-scrollbar {
+body[data-dsh-chat-motion] .dsh-claude-turn-nav-list::-webkit-scrollbar {
   display: none !important;
 }
-body[data-dsh-claude-style] .dsh-claude-turn-nav-row {
+body[data-dsh-chat-motion] .dsh-claude-turn-nav-row {
   flex: none;
   display: flex;
   align-items: center;
@@ -161,30 +161,30 @@ body[data-dsh-claude-style] .dsh-claude-turn-nav-row {
   cursor: pointer;
   transition: background-color var(--dsh-claude-timing-feedback), color var(--dsh-claude-timing-feedback);
 }
-body[data-dsh-claude-style][data-dsh-claude-turn-nav-position="right-center"] .dsh-claude-turn-nav-row {
+body[data-dsh-chat-motion][data-dsh-claude-turn-nav-position="right-center"] .dsh-claude-turn-nav-row {
   flex-direction: row-reverse;
   padding: 0 0 0 10px;
 }
-body[data-dsh-claude-style] .dsh-claude-turn-nav-row:hover {
+body[data-dsh-chat-motion] .dsh-claude-turn-nav-row:hover {
   background: var(--dsh-claude-hover-bg, rgba(0, 0, 0, 0.08));
   color: var(--dsw-alias-label-primary, #161616);
 }
-body[data-dsh-claude-style] .dsh-claude-turn-nav-row:focus-visible {
+body[data-dsh-chat-motion] .dsh-claude-turn-nav-row:focus-visible {
   outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary, #D97757)) !important;
   outline-offset: -1px !important;
 }
-body[data-dsh-claude-style] .dsh-claude-turn-nav-row[data-current] {
+body[data-dsh-chat-motion] .dsh-claude-turn-nav-row[data-current] {
   color: var(--dsw-alias-label-primary, #161616);
   font-weight: 500;
 }
-body[data-dsh-claude-style] .dsh-claude-turn-nav-text {
+body[data-dsh-chat-motion] .dsh-claude-turn-nav-text {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-body[data-dsh-claude-style] .dsh-claude-turn-nav-dash {
+body[data-dsh-chat-motion] .dsh-claude-turn-nav-dash {
   flex: none;
 }
 
@@ -198,10 +198,10 @@ body[data-dsh-claude-style] .dsh-claude-turn-nav-dash {
   70% { opacity: 1; transform: scaleX(1); }
   100% { opacity: 0; transform: scaleX(1); }
 }
-body[data-dsh-claude-style] [data-dsh-claude-turn-nav-landed] {
+body[data-dsh-chat-motion] [data-dsh-claude-turn-nav-landed] {
   position: relative !important;
 }
-body[data-dsh-claude-style] [data-dsh-claude-turn-nav-landed]::after {
+body[data-dsh-chat-motion] [data-dsh-claude-turn-nav-landed]::after {
   content: "" !important;
   position: absolute !important;
   left: 0 !important;
@@ -213,6 +213,6 @@ body[data-dsh-claude-style] [data-dsh-claude-turn-nav-landed]::after {
   pointer-events: none !important;
   animation: dsh-claude-turn-nav-landed var(--dsh-claude-period-landed) var(--dsh-claude-ease-out) forwards !important;
 }
-body[data-dsh-claude-style][data-dsh-claude-motion="reduced"] [data-dsh-claude-turn-nav-landed]::after {
+body[data-dsh-chat-motion][data-dsh-claude-motion="reduced"] [data-dsh-claude-turn-nav-landed]::after {
   animation: none !important;
 }
