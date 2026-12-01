@@ -52,15 +52,9 @@ git clone https://github.com/ybtou/dsh-chat-smooth.git
 
 克隆下来的目录还没有构建产物，先 `npm install && npm run build` 生成 `lib/`。装完重启 DeepSeekRuntime，插件在侧栏的插件页里出现。需要 DSH ≥ 0.2.2-rc.3。
 
-### 用本地目录开发
+### 改完源码之后
 
-把版本号换成目录联接，路径写本机源码目录（Windows 形如 `E:/code/dsh-chat-smooth`），改完代码跑一次构建、重载窗口即可：
-
-```json
-"dsh-chat-smooth": "link:/path/to/dsh-chat-smooth"
-```
-
-`lib/` 是构建产物、不随仓库分发，从源码目录链接时必须先构建，否则 `main` 指向的文件不存在。改完源码跑一次构建、重载窗口即可，不用重装。
+`lib/` 是构建产物、不随仓库分发，`main` 指向它。改一次源码跑一次 `npm run build`，再重载窗口即可，`link:` 那条不用动，也不用重装。
 
 ## 设置
 
