@@ -1,4 +1,4 @@
-import { FLOW_KIND_ATTRIBUTE, TURN_RAIL_SCROLLER_SELECTOR, TURN_RAIL_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
+import { TURN_RAIL_SCROLLER_SELECTOR, TURN_RAIL_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
 import { conversationScroller, findFollowTailButton } from '@dsh-chat-smooth/engine/chat-dom'
 import { createStamp } from '@dsh-chat-smooth/engine/dom'
 import { inPageBox, inPagePixels, pageViewport } from '../../shared/page-zoom'
@@ -9,18 +9,10 @@ const FOLLOW_TAIL_AIR_PX = 12
 const FOLLOW_TAIL_INSET_PX = 8
 /** Clearance kept beside the turn rail's own column when the two would overlap. */
 const FOLLOW_TAIL_RAIL_GAP_PX = 10
-/** Clearance kept under a strip the host lays in the band above the composer. */
+/** Clearance kept under the composer's own stack, which the host extends above the card. */
 const FOLLOW_TAIL_STRIP_GAP_PX = 8
-/**
- * Height below which an element in the band above the composer counts as a
- * strip laid there: the host's own controls, not the conversation's rows, which
- * reach further up than this.
- */
-const FOLLOW_TAIL_STRIP_MAX_PX = 96
-/** How far the button may climb to clear such a strip before it keeps its place. */
+/** How far above the card the composer's own stack may reach before the button keeps its place. */
 const FOLLOW_TAIL_STRIP_LIMIT_PX = 200
-/** Spacing between the probes that walk the band above the composer. */
-const FOLLOW_TAIL_PROBE_STEP_PX = 6
 /** The button's fixed placement, written as numbers because the column moves under it. */
 const FOLLOW_TAIL_LEFT = '--dsh-claude-follow-tail-left'
 const FOLLOW_TAIL_BOTTOM = '--dsh-claude-follow-tail-bottom'
@@ -60,62 +52,31 @@ function railColumnBox() {
 }
 
 /**
- * The top edge of whatever the host lays in the band directly above the
- * composer card, which is where its own dock strips stand.
+ * The top edge of the composer's own stack, which the host extends above the
+ * card for the controls it lays there — the timeline's dock is one.
  *
- * The probe is the pointer's own hit test at the band's right end, and the
- * strip answers with the furthest point it reaches upward: the outermost of the
- * elements hit there, not the label drawn inside it. Anything as tall as the
- * conversation column is passed over — a strip is a shallow thing — and the
- * composer's own card and this button are the ones being placed, not obstacles.
- *
- * @param card - the conversation's composer card.
- * @param button - the host's back-to-end button, whose width places the probe.
- * @returns the strip's top edge in viewport pixels, or null when the band is empty.
- */
-function stripTopAt(probeX: number, probeY: number, card: HTMLElement, button: HTMLElement) {
-  let top = Infinity
-  for (const element of document.elementsFromPoint(probeX, probeY)) {
-    if (element === card || card.contains(element) || element.contains(card)) continue
-    if (element === button || button.contains(element) || element.contains(button)) continue
-    // A conversation row is the column's own content, not a strip laid over it.
-    if (element.closest(`[${FLOW_KIND_ATTRIBUTE}]`) !== null) continue
-    const box = element.getBoundingClientRect()
-    if (box.height === 0 || box.height > FOLLOW_TAIL_STRIP_MAX_PX) continue
-    if (box.top > probeY) continue
-    top = Math.min(top, box.top)
-  }
-  return Number.isFinite(top) ? top : null
-}
-
-/**
- * The top edge of everything the host lays in the band above the composer card,
- * which is where its own dock strips stand.
- *
- * The probe is the pointer's own hit test at the band's right end, repeated up
- * the band: a hit answers with the furthest point it reaches upward, and the
- * topmost answer is where the button has to clear. Anything as tall as the
- * conversation column is passed over — a strip is a shallow thing — and the
- * composer's card and this button are the ones being placed, not obstacles.
+ * The stack is read off the card's ancestors, not off what happens to be drawn
+ * over the band above it: a hovered tooltip, a message's action bar or a
+ * timeline card passing through would otherwise pull the button up with it, and
+ * the button would sit somewhere different from one frame to the next. An
+ * ancestor answers only while its own box starts at most
+ * FOLLOW_TAIL_STRIP_LIMIT_PX above the card, so the conversation column the
+ * stack stands in ends the climb. Ancestors that draw no box of their own
+ * (`display: contents`) are passed through.
  *
  * @param card - the conversation's composer card.
- * @param button - the host's back-to-end button, whose width places the probe.
- * @returns the topmost strip's edge in viewport pixels, or null when the band is empty.
+ * @returns the stack's top edge in viewport pixels, or null when the card stands alone.
  */
-function bandStripTop(card: HTMLElement, button: HTMLElement) {
-  const cardRect = card.getBoundingClientRect()
-  const probeX = cardRect.right - FOLLOW_TAIL_INSET_PX - button.getBoundingClientRect().width / 2
-  let top = Infinity
-  // The band is walked probe by probe: a strip need not touch the card's own
-  // edge — the host's dock stands a few pixels above it — so a single probe at
-  // the card's top would look through the gap and see nothing.
-  for (let offset = FOLLOW_TAIL_PROBE_STEP_PX / 2; offset <= FOLLOW_TAIL_STRIP_LIMIT_PX; offset += FOLLOW_TAIL_PROBE_STEP_PX) {
-    const found = stripTopAt(probeX, cardRect.top - offset, card, button)
-    if (found !== null && found < top) top = found
+function composerStackTop(card: HTMLElement) {
+  const cardTop = card.getBoundingClientRect().top
+  let top = cardTop
+  for (let node = card.parentElement; node !== null; node = node.parentElement) {
+    const box = node.getBoundingClientRect()
+    if (box.height === 0 || box.width === 0) continue
+    if (cardTop - box.top > FOLLOW_TAIL_STRIP_LIMIT_PX) break
+    if (box.top < top) top = box.top
   }
-  if (!Number.isFinite(top)) return null
-  if (cardRect.top - top > FOLLOW_TAIL_STRIP_LIMIT_PX) return null
-  return top
+  return top < cardTop ? top : null
 }
 
 /** Where the host's back-to-end button stands this frame, as a frame's read phase found it. */
@@ -135,6 +96,10 @@ export interface FollowTailPlacement {
  * the button's own half width, and the card's top edge. The button is fixed and
  * the column moves with the sidebars and the window, so every pass places it
  * again.
+ *
+ * The composer's stack reaches above the card by the height of whatever the
+ * host lays there, and its controls sit at the stack's own top edge; the button
+ * clears the stack rather than sit in it.
  *
  * The turn rail stands in a strip of its own over the conversation, and a rail
  * on the right would lie across this corner. Its column is measured in the same
@@ -162,10 +127,10 @@ export function readFollowTail(cards: readonly HTMLElement[]): FollowTailPlaceme
   /** The band the button occupies, which the rail has to reach to cover it. */
   let bandBottom = cardBox.top - FOLLOW_TAIL_AIR_PX
   // The host lays its own strips — the timeline's dock is one — in the band
-  // directly above the composer card. The button climbs over the whole strip
-  // rather than sit in it: the strip's controls are what it would cover.
-  const strip = bandStripTop(card, button)
-  if (strip !== null) bandBottom = inPagePixels(strip) - FOLLOW_TAIL_STRIP_GAP_PX
+  // directly above the composer card. The button clears the whole stack the
+  // card stands in rather than sit in that band.
+  const stack = composerStackTop(card)
+  if (stack !== null) bandBottom = inPagePixels(stack) - FOLLOW_TAIL_STRIP_GAP_PX
   const bandTop = bandBottom - buttonBox.height
   const rail = railColumnBox()
   let centre = ceiling
