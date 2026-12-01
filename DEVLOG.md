@@ -2,6 +2,26 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.2.3 — 2026-12-01
+
+### 修复：展开进程组时先撑高再回缩，组内还留着大片空白
+
+现象：点开一个收起着的进程组，高度先冲过终态再落回（偶发超限），收起时组内成员行之间留着大段空白，两行还会互相压住。
+
+成因：`row-skip.css` 的三条跳过规则把进程正文里的成员行也算进去了。进程体本身是宿主的上限滚动盒（`[data-step-process-body] { max-height: min(400px, 50vh) }`），成员行都很短（真机 25px），却按 `contain-intrinsic-size: auto 240px` 的估值占位——五行就是一千二百像素的估值。展开与测量的那一刻读到的是估值，宿主的真实高度写进来之后才落回去，看上去就是先冲高再回缩；两条相邻的估值行还会叠在同一段位置。
+
+改动（`src/features/row-skip/row-skip.css`）：
+
+- 三条跳过规则（估值、`content-visibility: auto`、带 `row-height` 的那条）的选择器都补上 `[data-step-process-body] *` 排除项，与已有的 `[data-turn-process-hidden]`、`[data-disclosure-row] [hidden]` 等排除项并列；
+- 另外加一条显式规则，把进程体内部的 `[data-chat-flow-kind]` 与 `[data-chat-anchor-key]` 定回 `content-visibility: visible`、`contain-intrinsic-size: none`，宿主自己写上的 `laid-out` / `row-height` 也不再触发跳过；
+- 注释写明理由：进程体是读者主动打开的受限滚动盒，成员行短、数量少，跳过排版没有收益。
+
+验证（真机 127.0.0.1:3080，CDP 9447，点开最后一个进程组）：组内五行原本按 240px 占位、`body.scrollHeight` 972，改后全部 25px、`scrollHeight` 100；点开正文逐帧记录 120 帧，根高度 25 → 58.7 → 87.1 → 107.7 → 121.9 → 131.3 → 137.6 → 141.5 → 143.8 → 144.8 → 145，最大值 145 与终态 145 相同，没有任何一帧超过终态。
+
+### 变更：版本号与开发日志
+
+`package.json` 的 `version` 记为 0.2.3。
+
 ## 0.2.2 — 2026-12-01
 
 ### 移除：会话左侧的回合导轨
