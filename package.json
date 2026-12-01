@@ -1,7 +1,7 @@
 {
   "name": "dsh-chat-smooth",
   "description": "Smooth conversation motion for the DeepSeekRuntime (dsh) web GUI: eased scrolling, streamed-text fade, streaming follow, folding and long-conversation layout",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "type": "module",
   "main": "lib/host/index.js",
   "icon": "./icon.svg",
