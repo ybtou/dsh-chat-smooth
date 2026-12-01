@@ -1,15 +1,16 @@
 /**
  * The preferences this plugin holds: the host's settings form is the store
- * (D75), the five switches are the shape, and the two body attributes are the
- * only projection onto the page. Everything a feature needs is read from
- * `readPrefs()`; a change reaches it through `subscribePrefs`.
+ * (D75) and the four switches are the shape. The one attribute written here is
+ * the resolved animation answer, which the stylesheets read; everything else a
+ * feature needs is read from `readPrefs()`, and a change reaches it through
+ * `subscribePrefs`.
  */
 
 import { createSettingsBinding } from '@dsh-chat-smooth/engine/settings-binding'
 import { notifyAll } from '@dsh-chat-smooth/engine/notify'
 import type { HostContext } from '@dsh-chat-smooth/engine/host'
 import { clampPrefs } from '@dsh-chat-smooth/contracts/prefs'
-import { MOTION_ATTR, MOTION_FULL, MOTION_REDUCED, PACKAGE_NAME, SETTINGS_ENTRY_FALLBACK, TURN_NAV_POSITION_ATTR } from '../constants'
+import { MOTION_ATTR, MOTION_FULL, MOTION_REDUCED, PACKAGE_NAME, SETTINGS_ENTRY_FALLBACK } from '../constants'
 import type { Prefs } from '../constants'
 
 /** The values in force: the table's defaults until the host form answers. */
@@ -26,17 +27,6 @@ const binding = createSettingsBinding({
     adoptPrefs(clampPrefs(value))
   },
 })
-
-/** A field whose value is written onto the body for the stylesheet to read. */
-interface PrefMirror {
-  attr: string
-  read(prefs: Prefs): string
-}
-
-/** The body attributes the stylesheets key on, in write order. */
-const MIRRORS: readonly PrefMirror[] = [
-  { attr: TURN_NAV_POSITION_ATTR, read: prefs => prefs.turnNavPosition },
-]
 
 /** Whether the system asks for reduced motion. */
 export function systemPrefersReducedMotion() {
@@ -61,7 +51,6 @@ export function prefsFromForm() {
 /** Take a change the host made: mirror it onto the body and tell every feature. */
 export function adoptPrefs(next: Prefs) {
   prefs = next
-  for (const mirror of MIRRORS) document.body.setAttribute(mirror.attr, mirror.read(next))
   writeMotionAttribute()
   notifyAll(prefsListeners)
 }
@@ -107,7 +96,6 @@ export function notifyEnvironmentChange() {
 
 /** Remove the projections this module wrote; the install's teardown calls it. */
 export function clearPrefsAttributes() {
-  for (const mirror of MIRRORS) document.body.removeAttribute(mirror.attr)
   document.body.removeAttribute(MOTION_ATTR)
 }
 

@@ -5,7 +5,7 @@
  */
 
 import type { HostAccountService } from '@dsh-chat-smooth/contracts/account'
-import type { HostAgentTeamsRemote, HostBundleListAnswer, HostChatTarget, HostConfigFormsService, HostConversationService, HostInventoryAnswer, HostLocaleService, HostModelDirectoriesService, HostPluginBundle, HostServiceLookup, HostSession, HostSessionRenameAnswer, HostSessionsService, HostSessionStatusService, HostShortcutsService, HostSidebarPins, HostSlotOptions, HostSlotsService, HostSnapshotSource, HostUiConversationService, HostUiSessionService, HostUiWorkspaceService, HostWorkspacesService, HostWorkspaceViewStore } from '@dsh-chat-smooth/contracts/services'
+import type { HostAgentTeamsRemote, HostBundleListAnswer, HostConfigFormsService, HostConversationService, HostInventoryAnswer, HostLocaleService, HostModelDirectoriesService, HostPluginBundle, HostServiceLookup, HostSession, HostSessionRenameAnswer, HostSessionsService, HostSessionStatusService, HostShortcutsService, HostSidebarPins, HostSlotOptions, HostSlotsService, HostSnapshotSource, HostUiSessionService, HostUiWorkspaceService, HostWorkspacesService, HostWorkspaceViewStore } from '@dsh-chat-smooth/contracts/services'
 import type { HostContext, HostFiber, HostValue } from './host-types'
 
 /** The selected session id, as the host's `uiSession` service publishes it; null while the shell shows none. */
@@ -27,16 +27,6 @@ export function sessionById(ctx: HostContext, sessionId: string): HostSession | 
   const binding = sessions.binding(sessionId)
   if (binding === undefined || binding === null) return null
   return binding.session === undefined ? null : binding.session
-}
-
-/**
- * One session's chat target (ui-chat's `chat` target of uiConversation): the loaded window's nodes, turns and turn navigation, as the host's own chat view reads them. The host builds the target only for a subscriber or while the shell shows that session's chat view.
- */
-export function findChatTarget(ctx: HostContext, sessionId: string): HostChatTarget | null {
-  const conversation = ctx.get('uiConversation') as HostUiConversationService | undefined
-  const sessions = hostSessions(ctx)
-  if (!conversation || !sessions?.binding(sessionId)) return null
-  return conversation.binding(sessionId).target('chat') ?? null
 }
 
 /** A source's snapshot, or null while the service or its method is absent. */

@@ -28,7 +28,6 @@ export interface FeatureHandles {
   chatReveal: FeatureHandle
   chatAnchor: FeatureHandle
   rowSkip: FeatureHandle
-  turnNav: FeatureHandle
 }
 
 /** Every handle a feature may read, including the one another package fills. */

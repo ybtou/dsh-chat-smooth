@@ -240,17 +240,6 @@ export const PROCESS_HEADER_LABEL_SELECTOR = ':scope > :not([aria-hidden="true"]
 export const CHAT_RUNNING_TEXT_SELECTOR = `:scope > span > [${SHIMMER_ATTRIBUTE}]`
 /** Host running icon has no stable attribute; keep the part match scoped to the running row (D3). */
 export const CHAT_RUNNING_ICON_SELECTOR = '[data-dsh-claude-part~="running-icon"]'
-/** TurnNavigator's rail: the conversation pane renders one nav; absent below two turns and hidden in narrow conversations. */
-export const TURN_RAIL_SELECTOR = `${CONVERSATION_SCROLL_SELECTOR} nav`
-/** The rail's own scroller, its only element child: the marks scroll inside it. */
-export const TURN_RAIL_SCROLLER_SELECTOR = ':scope > *'
-/** Virtualized rails provide `data-index`; fully rendered rails use mark order as the turn index. */
-export const TURN_RAIL_MARK_SELECTOR = 'button'
-/** The mark of the turn at the reading position. */
-export const TURN_RAIL_CURRENT_SELECTOR = 'button[aria-current="true"]'
-/** TurnNavigator geometry: content height is `count × pitch + 2 × (inset − pitch / 2)`. */
-export const TURN_RAIL_PITCH = 10
-export const TURN_RAIL_INSET = 6
 /** A process group's header control. */
 export const PROCESS_ACTIVITY_SELECTOR = 'button[data-process-activity]'
 /** A fold: the host's DisclosureRow, and every other control that opens and closes something. */

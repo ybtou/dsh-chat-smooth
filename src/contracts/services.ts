@@ -457,63 +457,6 @@ export interface HostUiWorkspaceService {
   startSession(workspaceId?: string): void
 }
 
-/** The shell's `uiConversation`: one session's conversation binding. */
-export interface HostUiConversationService {
-  binding(id: string): HostConversationBinding
-}
-
-/** `target('chat')` exists only for a subscriber or while the shell shows that chat view. */
-interface HostConversationBinding {
-  target(name: string): HostChatTarget | null | undefined
-}
-
-/** The chat view's data: the loaded window, its turns, and the turn navigator. */
-export interface HostChatTarget {
-  getSnapshot(): HostChatSnapshot | null | undefined
-  subscribe(listener: () => void): () => void
-  turnNavigation?: unknown
-}
-
-/** The chat snapshot: the assembled timeline, the legacy view of it, and the turn navigator. */
-export interface HostChatSnapshot {
-  /** The assembled timeline; the host builds it before publishing the snapshot. */
-  timeline: HostChatTimeline
-  legacy?: { runningCalls?: HostRunningCall[] }
-  /** The turn navigator's own list of the loaded window's turns. */
-  navigation?: { items?(): HostLoadedTurn[] }
-  /** Loaded nodes map to rows by `data-chat-node-key`; user-message data carries its event `seq`. */
-  nodes?: { values?(): HostChatNode[] }
-}
-
-/** One loaded node of the chat timeline: its key, its kind, and the data its renderer reads. */
-export interface HostChatNode {
-  key: string
-  kind: string
-  anchorSeq?: number
-  /** A reader's message carries `seq`; every renderer's own payload rides the rest. */
-  data?: { seq?: unknown, messageId?: unknown, content?: unknown, [field: string]: unknown }
-}
-
-/** One turn of the loaded window, as the chat snapshot's turn navigation lists them. */
-export interface HostLoadedTurn {
-  turn: number
-  prompt: string
-}
-
-/** One turn of the whole-log outline (the `turnOutline` projection), with the sequence it arrived in. */
-export interface HostOutlineTurn {
-  turn: number
-  seq: number
-  prompt?: string
-}
-
-/** The timeline: its turns by number, the order they come in, and the newest turn's id. */
-interface HostChatTimeline {
-  turns: Map<number, HostTurn>
-  turnOrder: number[]
-  newestTurnId?: string | null
-}
-
 /** One turn: its steps in order, its own number, whether it is still open, and how it ended. */
 export interface HostTurn {
   turn: number
@@ -544,11 +487,6 @@ export interface HostAssistantStep {
   blocks: HostStepBlock[]
   /** The step's own token usage, once the host reports it. */
   usage?: { outputTokens?: number, [field: string]: unknown }
-}
-
-/** Running call with its turn and partial arguments received so far. */
-export interface HostRunningCall extends HostChatBlock {
-  turn: number
 }
 
 /** The `locale` service: a namespace's translate seat, and its raw resolver. */

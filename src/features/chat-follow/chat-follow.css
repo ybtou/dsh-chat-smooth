@@ -14,10 +14,9 @@ body[data-dsh-chat-motion][data-dsh-claude-chat-follow] [data-step-process]:not(
    is off: standing above the composer's top right corner instead of the
    column's right edge, which the mascot stands on. Its two numbers are written
    per pass (chat-follow.ts): the button is fixed and the column moves with the
-   sidebars. A turn rail on that side would cover the corner, so the pass moves
-   the button clear of the rail's column as well, and the host's own dock strips
-   — the timeline's is one — stand in the band above the card, so the button
-   climbs over them rather than sitting in them (follow-tail.ts). The attribute
+   sidebars. The host's own dock strips — the timeline's is one — stand in the
+   band above the card, so the button climbs over them rather than sitting in
+   them (follow-tail.ts). The attribute
    in the selector below repeats the literal FOLLOW_TAIL_ATTR writes; that
    constant (chat-follow.ts) is its only source. */
 body[data-dsh-chat-motion][data-dsh-claude-chat-follow] [data-dsh-claude-follow-tail] {

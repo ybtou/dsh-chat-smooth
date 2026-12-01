@@ -17,18 +17,13 @@ export const REASONING_DISPLAY_STEPPED = 'stepped'
 export const REASONING_DISPLAY_COLLAPSED = 'collapsed'
 export const REASONING_DISPLAYS = [REASONING_DISPLAY_CONTINUOUS, REASONING_DISPLAY_STEPPED, REASONING_DISPLAY_COLLAPSED] as const
 
-export const TURN_NAV_POSITION_LEFT_TOP = 'left-top'
-export const TURN_NAV_POSITION_LEFT_CENTER = 'left-center'
-export const TURN_NAV_POSITION_RIGHT_CENTER = 'right-center'
-export const TURN_NAV_POSITIONS = [TURN_NAV_POSITION_LEFT_TOP, TURN_NAV_POSITION_LEFT_CENTER, TURN_NAV_POSITION_RIGHT_CENTER] as const
-
 interface BooleanSpec { readonly type: 'boolean', readonly default: boolean }
 interface ChoiceSpec { readonly type: 'choice', readonly values: readonly string[], readonly default: string }
 
 /** One preference's declaration: its type, its default and what its type adds to that. */
 export type PrefSpec = BooleanSpec | ChoiceSpec
 
-/** The five switches, in the order the settings rows read them. */
+/** The four switches, in the order the settings rows read them. */
 export const PREFS = {
   /** The fold's glide and the follow's slide stand under this one switch, the way the theme's chat area did. */
   chatAnimations: { type: 'boolean', default: true },
@@ -36,7 +31,6 @@ export const PREFS = {
   /** How a reasoning window shows its body: streaming, stepped by paragraph, or closed until asked. */
   reasoningDisplay: { type: 'choice', values: REASONING_DISPLAYS, default: REASONING_DISPLAY_STEPPED },
   answerAnchor: { type: 'boolean', default: false },
-  turnNavPosition: { type: 'choice', values: TURN_NAV_POSITIONS, default: TURN_NAV_POSITION_LEFT_TOP },
 } as const satisfies Record<string, PrefSpec>
 
 /** One preference's key. */

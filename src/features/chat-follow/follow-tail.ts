@@ -1,4 +1,3 @@
-import { TURN_RAIL_SCROLLER_SELECTOR, TURN_RAIL_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
 import { conversationScroller, findFollowTailButton } from '@dsh-chat-smooth/engine/chat-dom'
 import { createStamp } from '@dsh-chat-smooth/engine/dom'
 import { inPageBox, inPagePixels, pageViewport } from '../../shared/page-zoom'
@@ -7,8 +6,6 @@ import { inPageBox, inPagePixels, pageViewport } from '../../shared/page-zoom'
 const FOLLOW_TAIL_AIR_PX = 12
 /** Gap between the button's right edge and the composer card's right edge. */
 const FOLLOW_TAIL_INSET_PX = 8
-/** Clearance kept beside the turn rail's own column when the two would overlap. */
-const FOLLOW_TAIL_RAIL_GAP_PX = 10
 /** Clearance kept under the composer's own stack, which the host extends above the card. */
 const FOLLOW_TAIL_STRIP_GAP_PX = 8
 /** How far above the card the composer's own stack may reach before the button keeps its place. */
@@ -35,20 +32,6 @@ function conversationComposerCard(cards: readonly HTMLElement[]) {
     }
   }
   return found
-}
-
-/**
- * The turn rail's own column — the strip its marks are drawn in, which is the
- * part that covers what it is laid over. The rail frame around it is wider than
- * the marks (contracts/dom.ts), so the scroller answers where the marks stand.
- */
-function railColumnBox() {
-  const rail = document.querySelector<HTMLElement>(TURN_RAIL_SELECTOR)
-  if (rail === null || rail.getClientRects().length === 0) return null
-  const column = rail.querySelector<HTMLElement>(TURN_RAIL_SCROLLER_SELECTOR) ?? rail
-  const box = inPageBox(column.getBoundingClientRect())
-  if (box.width === 0 || box.height === 0) return null
-  return box
 }
 
 /**
@@ -101,11 +84,6 @@ export interface FollowTailPlacement {
  * host lays there, and its controls sit at the stack's own top edge; the button
  * clears the stack rather than sit in it.
  *
- * The turn rail stands in a strip of its own over the conversation, and a rail
- * on the right would lie across this corner. Its column is measured in the same
- * pass: where the two would overlap, the button stands clear of the column
- * instead of under it, and never leaves the column's own left edge.
- *
  * @param cards - the composer cards, kept current by the bus (D40).
  * @returns null while the button, the card or the scroller is not there.
  */
@@ -124,24 +102,16 @@ export function readFollowTail(cards: readonly HTMLElement[]): FollowTailPlaceme
   const half = buttonBox.width / 2
   const floor = scrollBox.left + FOLLOW_TAIL_INSET_PX + half
   const ceiling = cardBox.right - FOLLOW_TAIL_INSET_PX - half
-  /** The band the button occupies, which the rail has to reach to cover it. */
+  /** The band the button occupies above the composer card. */
   let bandBottom = cardBox.top - FOLLOW_TAIL_AIR_PX
   // The host lays its own strips — the timeline's dock is one — in the band
   // directly above the composer card. The button clears the whole stack the
   // card stands in rather than sit in that band.
   const stack = composerStackTop(card)
   if (stack !== null) bandBottom = inPagePixels(stack) - FOLLOW_TAIL_STRIP_GAP_PX
-  const bandTop = bandBottom - buttonBox.height
-  const rail = railColumnBox()
-  let centre = ceiling
-  if (rail !== null && rail.bottom > bandTop && rail.top < bandBottom) {
-    const clearLeft = rail.left - FOLLOW_TAIL_RAIL_GAP_PX - half
-    const coversCentre = centre + half > clearLeft && centre - half < rail.right + FOLLOW_TAIL_RAIL_GAP_PX + half
-    if (coversCentre && clearLeft >= floor) centre = clearLeft
-  }
   return {
     button,
-    left: `${Math.round(Math.max(floor, centre))}px`,
+    left: `${Math.round(Math.max(floor, ceiling))}px`,
     bottom: `${Math.round(pageViewport().height - bandBottom)}px`,
   }
 }

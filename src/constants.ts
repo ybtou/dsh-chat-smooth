@@ -5,8 +5,8 @@
  * Element-level marks keep the upstream `data-dsh-claude-*` spelling: the fold,
  * the reveal and the follow negotiate through those marks, and the theme
  * package this one may sit beside writes and reads the same ones. The body
- * stamp, the animation answer and the turn rail's side are this package's own,
- * so a page carrying both plugins mounts two independent rule sets.
+ * stamp and the animation answer are this package's own, so a page carrying
+ * both plugins mounts two independent rule sets.
  */
 
 import { PACKAGE_NAME } from '@dsh-chat-smooth/contracts/package'
@@ -28,8 +28,6 @@ export const STYLE_STAMP_ATTR = 'data-dsh-chat-motion'
 export const MOTION_ATTR = 'data-dsh-chat-motion-animation'
 export const MOTION_REDUCED = 'reduced'
 export const MOTION_FULL = 'full'
-/** The turn rail's chosen side, written on the body for the stylesheet. */
-export const TURN_NAV_POSITION_ATTR = 'data-dsh-chat-motion-turn-nav'
 
 /** The settings namespace the host may serve before the package name answers. */
 export const SETTINGS_ENTRY_FALLBACK = 'ui-skin-chat-motion'
