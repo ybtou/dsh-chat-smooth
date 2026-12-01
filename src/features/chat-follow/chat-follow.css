@@ -11,11 +11,13 @@ body[data-dsh-chat-motion][data-dsh-claude-chat-follow] [data-step-process]:not(
   overflow-x: hidden;
 }
 /* The host's own "back to the end" button, which it renders while its follow
-   is off: centred over the composer instead of the column's right edge, which
-   the mascot stands on. Its
-   two numbers are written per pass (chat-follow.ts): the button is fixed and the
-   column moves with the sidebars. The attribute in the selector below repeats the
-   literal FOLLOW_TAIL_ATTR writes; that constant (chat-follow.ts) is its only source. */
+   is off: standing above the composer's top right corner instead of the
+   column's right edge, which the mascot stands on. Its two numbers are written
+   per pass (chat-follow.ts): the button is fixed and the column moves with the
+   sidebars. A turn rail on that side would cover the corner, so the pass moves
+   the button clear of the rail's column as well (follow-tail.ts). The attribute
+   in the selector below repeats the literal FOLLOW_TAIL_ATTR writes; that
+   constant (chat-follow.ts) is its only source. */
 body[data-dsh-chat-motion][data-dsh-claude-chat-follow] [data-dsh-claude-follow-tail] {
   position: fixed !important;
   left: var(--dsh-claude-follow-tail-left) !important;
@@ -23,5 +25,5 @@ body[data-dsh-chat-motion][data-dsh-claude-chat-follow] [data-dsh-claude-follow-
   right: auto !important;
   top: auto !important;
   transform: translateX(-50%) !important;
-  z-index: 2 !important;
+  z-index: 3 !important;
 }
