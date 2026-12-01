@@ -53,6 +53,18 @@ export const CHAT_REVEAL_MIN_OPACITY = 0
 export const CHAT_REVEAL_ALPHA_CURVE = 2
 export const CHAT_REVEAL_HIGHLIGHT_PREFIX = 'dsh-claude-tok-'
 export const CHAT_REVEAL_COLOR_VAR = '--dsh-claude-run-color'
+/**
+ * The caret's marks. The script writes all five: the stylesheet presses the
+ * native caret down only on an element carrying CARET_ATTR, so a script that
+ * never ran leaves the browser's own caret in place.
+ */
+export const CARET_ATTR = 'data-dsh-claude-caret'
+export const CARET_LAYER_ATTR = 'data-dsh-claude-caret-layer'
+export const CARET_VISIBLE_ATTR = 'data-dsh-claude-caret-visible'
+export const CARET_HOST_ATTR = 'data-dsh-claude-caret-host'
+/** A plain field the host laid in the composer seat; its caret is measured through a mirror. */
+export const CARET_FIELD_ATTR = 'data-dsh-claude-field'
+
 /** The reveal's own sheet: mounted with the feature, gone when it goes (D108). */
 export const REVEAL_STYLE_ID = 'dsh-chat-smooth-reveal'
 export const REVEAL_PLUGIN_CSS = `${PACKAGE_NAME}/reveal.css`

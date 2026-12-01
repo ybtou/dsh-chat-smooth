@@ -1,0 +1,6 @@
+{
+  "caretTitle": { "zh": "光标跟随", "en": "Caret motion" },
+  "caretDesc": { "zh": "输入框里的光标在移动时带一段过渡，不再瞬移。", "en": "The composer caret travels to the insertion point instead of jumping there." },
+  "caretTyping": { "zh": "跟随", "en": "Follow" },
+  "caretOff": { "zh": "关闭", "en": "Off" }
+}

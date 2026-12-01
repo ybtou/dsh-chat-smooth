@@ -12,6 +12,11 @@ export const CHAT_REVEAL_OFF = 'off'
 export const CHAT_REVEAL_ON = 'on'
 export const CHAT_REVEAL_MODES = [CHAT_REVEAL_ON, CHAT_REVEAL_OFF] as const
 
+/** The composer caret's motion: `typing` takes the caret over and glides every move, `off` leaves the browser's own. */
+export const CARET_MOTION_OFF = 'off'
+export const CARET_MOTION_TYPING = 'typing'
+export const CARET_MOTIONS = [CARET_MOTION_TYPING, CARET_MOTION_OFF] as const
+
 export const REASONING_DISPLAY_CONTINUOUS = 'continuous'
 export const REASONING_DISPLAY_STEPPED = 'stepped'
 export const REASONING_DISPLAY_COLLAPSED = 'collapsed'
@@ -23,11 +28,13 @@ interface ChoiceSpec { readonly type: 'choice', readonly values: readonly string
 /** One preference's declaration: its type, its default and what its type adds to that. */
 export type PrefSpec = BooleanSpec | ChoiceSpec
 
-/** The four switches, in the order the settings rows read them. */
+/** The five switches, in the order the settings rows read them. */
 export const PREFS = {
   /** The fold's glide and the follow's slide stand under this one switch, the way the theme's chat area did. */
   chatAnimations: { type: 'boolean', default: true },
   chatReveal: { type: 'choice', values: CHAT_REVEAL_MODES, default: CHAT_REVEAL_ON },
+  /** The composer's caret: drawn by this package and glided from place to place, or the browser's own. */
+  caretMotion: { type: 'choice', values: CARET_MOTIONS, default: CARET_MOTION_TYPING },
   /** How a reasoning window shows its body: streaming, stepped by paragraph, or closed until asked. */
   reasoningDisplay: { type: 'choice', values: REASONING_DISPLAYS, default: REASONING_DISPLAY_STEPPED },
   answerAnchor: { type: 'boolean', default: false },

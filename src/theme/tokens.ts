@@ -8,6 +8,8 @@
  * and the page box the rail's band is cut from.
  */
 export const MOTION = {
+  // Shorter than any feedback: the caret trails each keystroke, and a glide any longer reads as lag.
+  '--dsh-claude-duration-instant': '80ms',
   '--dsh-claude-duration-feedback': '120ms',
   '--dsh-claude-duration-reveal': '120ms',
   '--dsh-claude-duration-surface': '150ms',
@@ -20,6 +22,7 @@ export const MOTION = {
   '--dsh-claude-ease-out': 'ease-out',
   '--dsh-claude-ease-roll': 'cubic-bezier(0.4, 0, 0.2, 1)',
   '--dsh-claude-ease-glide': 'cubic-bezier(0.22, 0.61, 0.36, 1)',
+  '--dsh-claude-period-blink': '1000ms',
   '--dsh-claude-period-hold': '840ms',
   '--dsh-claude-period-landed': '1400ms',
   '--dsh-claude-period-preview-reveal': '4000ms',

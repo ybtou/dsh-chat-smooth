@@ -54,6 +54,12 @@ export const COMPOSER_SELECTOR = '[data-composer-seat]'
 /** The composer's editable surface (contenteditable); the caret motion is drawn for it. */
 export const COMPOSER_INPUT_SELECTOR = '[data-composer-input]'
 /**
+ * The seat's plain field: a question card's answer box, and any other textarea
+ * the host lays inside the composer seat. It has no contenteditable, so the
+ * caret there is measured through a mirror instead of a range.
+ */
+export const COMPOSER_TEXTAREA_SELECTOR = '[data-composer-seat] textarea'
+/**
  * Host composition state. Never move focus or rewrite selection while set:
  * doing so cancels uncommitted input in the contenteditable editor.
  */
