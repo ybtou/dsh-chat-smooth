@@ -226,12 +226,13 @@ export function installChatFoldGlide() {
     // is a whole turn's content, neither road suits it, and the host's own
     // instant toggle is steadier there.
     if (control.closest(FOLD_SKIPPED_CONTROL_SELECTOR) !== null) return
-    // The expanded tier keeps its header inside a shell that is hidden to the
-    // layout: pressing it changes state nobody sees, and a roll on it would
-    // move a box the reader is not looking at.
-    if (control.closest(`[${PROCESS_EXPANDED_MODE_ATTRIBUTE}]`) !== null) return
     // A group's header controls its body, a member row does not — see foldProcessBody.
     const groupBody = foldProcessBody(control)
+    // The expanded tier keeps its header inside a shell that is hidden to the
+    // layout: pressing it changes state nobody sees, and a roll on it would
+    // move a box the reader is not looking at. A member row of that tier is a
+    // disclosure in plain sight, so it rolls like any other row.
+    if (groupBody !== null && control.closest(`[${PROCESS_EXPANDED_MODE_ATTRIBUTE}]`) !== null) return
     const groupParent = groupBody === null ? null : groupBody.parentElement
     const groupRoot = groupParent === null ? null : groupParent.closest<HTMLElement>(PROCESS_GROUP_SELECTOR)
     const body = groupBody !== null ? groupBody : foldExpandedBody(control)
