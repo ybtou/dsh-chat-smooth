@@ -2,6 +2,23 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.2.2 — 2026-12-01
+
+### 移除：会话左侧的回合导轨
+
+那条贴着会话区左缘的竖排刻度连同它带的一整套交互一起下线：指针移上去展开的回合卡片、Alt+↑/↓ 的上一回合与下一回合跳转、设置页里的「消息导航位置」一行。
+
+改动：
+
+- `src/features/turn-nav/` 整个目录删除（导轨、卡片、跳转、宿主读取、状态各一份，八个文件），`src/shared/popover.ts` 与 `src/engine/host-chat.ts` 随之不再有人引用，一并删除；
+- 宿主自己也画一条回合导轨，皮肤原先用 `data-dsh-claude-turn-nav-replaced` 把它按下去；本插件的导轨移除后不再写这个戳记，宿主那条照旧显示，不做任何遮挡；
+- 「回到底部」按钮不再为导轨让位（`follow-tail.ts`）：原先量的是导轨那一列，导轨不在时这段计算只会把按钮无用地往左推，轨道常量、让位函数与判断一起删除；
+- 偏好表由五项变四项，`turnNavPosition` 与 `TURN_NAV_POSITION_*` 取值、写到 body 上的 `data-dsh-chat-motion-turn-nav`、负责镜像它的 `MIRRORS` 结构一并删除；
+- 样式表由六张变五张（rank 150 的 `turn-nav.css` 下线），`core/stylesheet.ts` 的顺序表与注释同步；
+- 契约层删掉只为导轨存在的读取面：`HostChatTarget`、`HostChatSnapshot`、`HostChatNode`、`HostLoadedTurn`、`HostOutlineTurn`、`HostChatTimeline`、`HostRunningCall`、`HostUiConversationService`、`HostConversationBinding`，以及 `engine/host-services.ts` 里读它们的 `findChatTarget`。
+
+验证：`tsc --noEmit` 与 `scripts/build.mjs` 通过（`lib/client.js` 226490 bytes）；真机重载后页面里 `.dsh-claude-turn-rail` 与 `.dsh-claude-turn-nav` 命中 0，宿主自己的 `nav.eGxaPq_frame`（292,178,28×292）计算样式为 `visibility: visible`、`pointer-events: auto`，body 上只剩本插件的戳记与动效答案，其余五个特性照常安装。
+
 ## 0.2.1 — 2026-12-01
 
 ### 修复：重新进入进行中的会话时整列抽搐弹跳
