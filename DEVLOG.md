@@ -2,6 +2,43 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.3.0 — 2026-12-01
+
+### 新增：新文字淡入
+
+流式回答里新到的字符先以自身颜色的一小部分出现，八档在 240ms 内升回原色。`::highlight()` 不接受 `opacity`，所以透明度挂在 `color` 上：`src/features/chat-reveal/reveal-steps.ts` 用 `color-mix()` 在运行时拼出八条 `::highlight` 规则，颜色取自元素自身的 `--dsh-claude-run-color`，深浅主题都随当前文字颜色走。
+
+- 扫描：`subscribeMutations` 只报流式容器内的变化，`reveal-diff.ts` 用公共前后缀定位新增区间，区间内的局部重写再用字符级 LCS 判一次；整块重写（超过 64 个字符未匹配）与首屏历史（超过 200 个字符）都不重播。
+- 缓存：每个容器的文本索引存在 `WeakMap` 里；末尾追加时按上一份索引复用，不重建 `TreeWalker` 遍历。
+- 绘制：`reveal-paint.ts` 每帧只写一次高亮分段，`StaticRange` 不随 DOM 改动修正边界；新段建立后同步画一帧，字符到达的那一帧就是最淡的一档。
+
+### 新增：输入框光标的跟随
+
+光标由插件自己绘制，移动时带 80ms 过渡，不再瞬移。`src/features/caret/` 按职责拆成十一个模块：
+
+- `surface.ts` 判定面：`[data-composer-input]` 走 range 测量，座位里的 `textarea` 与带标记的 `input` 走镜像测量。
+- `motion/measure-rich.ts` 用 `range.getBoundingClientRect()`；矩形为空时找回车符自身的矩形，空行用探针量。
+- `motion/measure-plain.ts` 用隐藏镜像测出偏移，读数按「字体代际 + 键位 + 取值 + 宽度 + 样式」缓存在 `WeakMap` 里，光标不动就不重测。
+- `motion/layer.ts` 在宿主上挂一层 `div`，`motion/draw.ts` 写 `transform` 与高度；落位的那一帧先关过渡再恢复，光标不会从左上角滑进来。
+- `motion/events.ts` 把十一个事件绑在同一个函数里，增删成对。
+- `caret-motion.ts` 是状态机：一次 `requestFrame` 里读相测量、写相落位，`dispose` 按相反顺序拆干净。
+
+### 接线
+
+- 契约：`src/contracts/dom.ts` 加 `COMPOSER_TEXTAREA_SELECTOR`；`src/contracts/prefs.ts` 加 `caretMotion`（`typing` 与 `off`，默认 `typing`）；`src/constants.ts` 加五个 `CARET_*` 标记；`src/theme/tokens.ts` 加 `--dsh-claude-duration-instant`（80ms）与 `--dsh-claude-period-blink`（1000ms）。
+- 特性注册：`src/core/handles.ts` 的 `FeatureHandles` 加 `caret`，`src/features/index.ts` 收入 `FEATURES`，`src/features/sheets.ts` 把 `caret.css` 并进主表（rank 220，排在折叠之前）。
+
+### 性能
+
+- 空闲两秒里 `requestAnimationFrame` 共 120 次，调用栈全部指向宿主自己的 `tick`，本插件零排帧。
+- 连续输入 20 个字符用时 820ms 共 70 帧，约每字符一帧，每批一次 `requestFrame` 完成测量与落位。
+- 新增模块零引用导出为 0（删掉自造的 `forgetMeasuredFamilies`，上游没有这个清理函数）。
+
+### 验证
+
+- `tsc --noEmit` 与 `scripts/build.mjs` 通过，`lib/client.js` 253089 字节。
+- 真机（127.0.0.1:3080）：rich composer 挂上 `data-dsh-claude-caret`，原生 `caret-color` 为 `rgba(0, 0, 0, 0)`，层 2×21 可见；把选区从文末移到开头，`transform` 的横向位移由 847.7 经 739.8、604.4、537、508.4 落到 502.7，四个中间帧证明是过渡。
+- 淡入：向 `[data-streaming]` 容器追加文本，八档计数由 `1,0,0,0,1,1,0,0` 移到 `0,0,0,0,0,1,1,0` 再清零，历时约 19 帧。
 ## 0.2.9 — 2026-12-01
 
 ### 变更：放慢折叠速度，用帧数换细腻度

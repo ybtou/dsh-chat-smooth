@@ -4,6 +4,13 @@ Visible changes in every release. A minor version adds features, a patch changes
 
 This file records every release from 0.1.3 onward; 0.1.1 and 0.1.2 are not listed separately.
 
+## [0.3.0] — 2026-12-01
+
+### Added
+
+- Token reveal: characters arriving in a streaming answer start faint and come to their own colour in eight steps over 240ms, in both themes.
+- Composer caret motion: the caret is drawn by the plugin and glides to the insertion point over 80ms; a new setting offers Follow or Off.
+
 ## [0.2.9] — 2026-12-01
 
 ### Changed
