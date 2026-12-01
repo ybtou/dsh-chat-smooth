@@ -2,7 +2,6 @@ import { FLOW_KIND_ATTRIBUTE, STREAMING_SELECTOR } from '@dsh-chat-smooth/contra
 import { batchAdditions, observeMatches, observeSize, subscribeMutations } from '@dsh-chat-smooth/engine/bus'
 import { conversationScroller } from '@dsh-chat-smooth/engine/chat-dom'
 import { requestFrame } from '@dsh-chat-smooth/engine/frame'
-import { INTERFACE_FONT_SIZE_ATTR } from '../../constants'
 import { createRowHeightCache, rowHeightKey } from './row-heights'
 
 /**
@@ -61,8 +60,14 @@ export function install() {
   const heights = createRowHeightCache()
   let layoutSignature = ''
 
-  /** The things a kept height stands for: the column's width and the interface text's size. */
-  const currentSignature = () => `${Math.round(width)}|${document.body.getAttribute(INTERFACE_FONT_SIZE_ATTR) ?? ''}`
+  /** The page's root text size: a change of it rewraps every row. */
+  const rootTextSize = () => {
+    const size = Number.parseFloat(window.getComputedStyle(document.documentElement).fontSize)
+    return Number.isFinite(size) ? size : 0
+  }
+
+  /** The things a kept height stands for: the column's width and the root text's size. */
+  const currentSignature = () => `${Math.round(width)}|${rootTextSize()}`
 
   /** A kept height holds only for the layout it was taken at. */
   const syncSignature = () => {

@@ -1,357 +1,122 @@
-import { writeBodyProperty } from '@dsh-chat-smooth/engine/body-properties'
-import { BACKGROUND_OPACITY_ATTR, BACKGROUND_OPACITY_MAX, BACKGROUND_OPACITY_VAR, BRAND_ATTR, BRAND_DEEPSEEK, COMPOSER_ATTR, COMPOSER_GAP_ATTR, COMPOSER_GAP_THEME, CONTEXT_DISPLAY_ATTR, CONTEXT_NUMBERS_ATTR, EFFORT_ACCENT_ATTR, FOOTER_ATTR, INTERFACE_FONT_SIZE_ATTR, INTERFACE_FONT_SIZE_VAR, MASCOT_ATTR, MASCOT_BRAND, MASCOT_CRAB, MASCOT_DEEPY, MOTION_ATTR, MOTION_FULL, MOTION_REDUCED, ONGOING_INDICATOR_ATTR, ONGOING_SIDE_ATTR, PAGE_ZOOM_ATTR, PAGE_ZOOM_VAR, PACKAGE_NAME, PALETTE_ATTR, PALETTE_CARD_ATTR, SEARCH_STYLE_ATTR, SETTINGS_ENTRY_FALLBACK, SIDEBAR_BRAND_ATTR, SIDEBAR_LAYOUT_ATTR, STATS_POSITION_ATTR, STATUS_MOTION_ATTR, TURN_NAV_POSITION_ATTR, TYPEFACE_ATTR } from '../constants'
-import { backgroundOpacityOf, projectBackgroundOpacity } from '../shared/background-opacity'
-import { interfaceFontSizeOf, projectInterfaceFontSize } from '../shared/interface-font-size'
-import { pageZoomOf, pageZoomText, projectPageZoomFactor } from '../shared/page-zoom'
-import { clearCustomTypefaces, projectCustomTypefaces } from '../shared/typeface'
-import type { PrefKey, Prefs } from '../constants'
-import type { HostContext } from '@dsh-chat-smooth/engine/host'
-import { APPEARANCE_OVERLAY_KEYS, APPEARANCE_RECORD_KEYS } from '@dsh-chat-smooth/contracts/appearance-overlays'
-import { clampPrefs, migrationWriteBack, PALETTE_PRESETS } from '@dsh-chat-smooth/contracts/prefs'
-import { parsePaletteScheme } from '@dsh-chat-smooth/contracts/palette-schemes'
-import { parseBrandingPreset } from '@dsh-chat-smooth/contracts/branding-presets'
-import { loadAppearanceOverlay, onAppearanceOverlayLoaded, readAppearanceOverlay, writeAppearanceOverlay } from '../shared/appearance-overlays'
-import { notifyAll } from '@dsh-chat-smooth/engine/notify'
+/**
+ * The preferences this plugin holds: the host's settings form is the store
+ * (D75), the five switches are the shape, and the two body attributes are the
+ * only projection onto the page. Everything a feature needs is read from
+ * `readPrefs()`; a change reaches it through `subscribePrefs`.
+ */
+
 import { createSettingsBinding } from '@dsh-chat-smooth/engine/settings-binding'
-import { pageOwner } from '../shared/visual-owner'
-import { paletteCardOf } from '../shared/palette-scheme'
-import { clearDocumentMarks, installDocumentMarks, mirrorDocumentMarks } from './root-mirror'
+import { notifyAll } from '@dsh-chat-smooth/engine/notify'
+import type { HostContext } from '@dsh-chat-smooth/engine/host'
+import { clampPrefs } from '@dsh-chat-smooth/contracts/prefs'
+import { MOTION_ATTR, MOTION_FULL, MOTION_REDUCED, PACKAGE_NAME, SETTINGS_ENTRY_FALLBACK, TURN_NAV_POSITION_ATTR } from '../constants'
+import type { Prefs } from '../constants'
 
-/** Record fields whose UI edits always use the overlay, independent of their storage layer. */
-const RECORD_FIELDS = new Set<PrefKey>(APPEARANCE_RECORD_KEYS)
+/** The values in force: the table's defaults until the host form answers. */
+export let prefs: Prefs = clampPrefs({})
 
-/** Defaults hold until the host form answers; the shared table clamps stored values (D73, D75). */
-export let prefs = clampPrefs({})
-const prefsListeners: ((prefs: Prefs) => void)[] = []
-/** Whether the preferences on hand came from the form: until then they are the table's defaults. */
+const prefsListeners: (() => void)[] = []
+/** Whether the values in force came from the host form rather than the defaults. */
 let readFromForm = false
 
 const binding = createSettingsBinding({
   namespaces: [PACKAGE_NAME, SETTINGS_ENTRY_FALLBACK],
   adoptForm(value) {
     readFromForm = true
-    adoptPrefs(clampPrefs({ ...value, ...readAppearanceOverlay() }))
-    loadAppearanceOverlay()
-    writeBackMigrated(value)
+    adoptPrefs(clampPrefs(value))
   },
 })
 
-/** Re-adopt preferences after the overlay loads or saves, using the form snapshot when ready (D75). */
-function syncOverlayPrefs() {
-  if (readFromForm) loadPrefs()
-  else adoptPrefs(clampPrefs({ ...readPrefs(), ...readAppearanceOverlay() }))
+/** A field whose value is written onto the body for the stylesheet to read. */
+interface PrefMirror {
+  attr: string
+  read(prefs: Prefs): string
 }
 
-/** Unsubscribes the overlay reload listener owned by the active generation. */
-let offOverlayLoaded: (() => void) | null = null
+/** The body attributes the stylesheets key on, in write order. */
+const MIRRORS: readonly PrefMirror[] = [
+  { attr: TURN_NAV_POSITION_ATTR, read: prefs => prefs.turnNavPosition },
+]
 
-/** Bind the official settings form (engine/src/settings-binding.ts); true once a form is bound. */
-export function adoptSettingsForm(ctx: HostContext) {
-  if (offOverlayLoaded === null) offOverlayLoaded = onAppearanceOverlayLoaded(syncOverlayPrefs)
-  return binding.adopt(ctx)
+/** Whether the system asks for reduced motion. */
+export function systemPrefersReducedMotion() {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-/** Start reading the overlay at plugin start, before the host settings form arrives (D75). */
-export function armOverlayEarly() {
-  loadAppearanceOverlay()
+/** Write the animation answer the stylesheets and the features read. */
+function writeMotionAttribute() {
+  document.body.setAttribute(MOTION_ATTR, systemPrefersReducedMotion() ? MOTION_REDUCED : MOTION_FULL)
 }
 
-/** Release the form and overlay subscriptions and reset per-generation state (D12). */
-export function disposePrefsBinding() {
-  binding.dispose()
-  if (offOverlayLoaded !== null) {
-    offOverlayLoaded()
-    offOverlayLoaded = null
-  }
-  prefs = clampPrefs({})
-  readFromForm = false
-  footerTakeoverRetired = false
-  composerRestyleRetired = false
-  migrationWritten = false
-}
-
-/** Read the preferences from the form, once it carries values. */
-export function loadPrefs() {
-  binding.read()
-}
-
-/** Retired takeovers must reveal the host controls they hid. */
-let footerTakeoverRetired = false
-export let composerRestyleRetired = false
-
-/** Give the sidebar footer back to the host for the rest of this generation. */
-export function retireFooterTakeover() {
-  footerTakeoverRetired = true
-  document.body.removeAttribute(FOOTER_ATTR)
-}
-
-/** Give the composer back to the host for the rest of this generation. */
-export function retireComposerRestyle() {
-  composerRestyleRetired = true
-  document.body.removeAttribute(COMPOSER_ATTR)
-}
-
-/** The current preferences (live object; treat as read-only). */
+/** The values in force, for a reader that wants them now. */
 export function readPrefs() {
   return prefs
 }
 
-/**
- * Whether the preferences are the reader's own: a decision taken on the
- * reader's behalf (the sodium probe, D114) waits for this, since the defaults
- * that hold until then say nothing about what the reader chose.
- */
+/** Whether the values in force came from the host form. */
 export function prefsFromForm() {
   return readFromForm
 }
 
-/** Observe preference changes; returns the unsubscriber. */
-export function subscribePrefs(listener: (prefs: Prefs) => void) {
-  prefsListeners.push(listener)
-  return () => {
-    const index = prefsListeners.indexOf(listener)
-    if (index !== -1) prefsListeners.splice(index, 1)
-  }
-}
-
-/** Literal mirrors let the build match stylesheet attributes to writes; cleanup uses the same list (D9). */
-interface PrefMirror {
-  key: PrefKey
-  attr: string
-  /** The value to write; a `false` takes the attribute off. */
-  value(prefs: Prefs): string | boolean
-}
-
-const MIRRORS = [
-  { key: 'brand', attr: BRAND_ATTR, value: (prefs: Prefs) => prefs.brand },
-  // The brand area's presence is a stylesheet decision: the row it stands in
-  // keeps drawing the sidebar toggle, so the sheet hides the brand alone.
-  { key: 'sidebarBrand', attr: SIDEBAR_BRAND_ATTR, value: (prefs: Prefs) => prefs.sidebarBrand ? false : 'off' },
-  { key: 'palette', attr: PALETTE_ATTR, value: (prefs: Prefs) => prefs.palette },
-  // Following the brand paints the brand's preset and a reader's scheme paints
-  // on top of its base preset; a pinned preset is the token layer of its own,
-  // whichever mark stands above it.
-  { key: 'paletteColors', attr: PALETTE_CARD_ATTR, value: paletteCardOf },
-  { key: 'typeface', attr: TYPEFACE_ATTR, value: (prefs: Prefs) => prefs.typeface },
-  { key: 'mascot', attr: MASCOT_ATTR, value: resolveMascot },
-  { key: 'searchStyle', attr: SEARCH_STYLE_ATTR, value: (prefs: Prefs) => prefs.searchStyle },
-  { key: 'sidebarLayout', attr: SIDEBAR_LAYOUT_ATTR, value: (prefs: Prefs) => prefs.sidebarLayout },
-  { key: 'ongoingIndicator', attr: ONGOING_INDICATOR_ATTR, value: (prefs: Prefs) => prefs.ongoingIndicator },
-  { key: 'ongoingIndicatorSide', attr: ONGOING_SIDE_ATTR, value: (prefs: Prefs) => prefs.ongoingIndicatorSide },
-  { key: 'statsPosition', attr: STATS_POSITION_ATTR, value: (prefs: Prefs) => prefs.statsPosition },
-  { key: 'contextDisplay', attr: CONTEXT_DISPLAY_ATTR, value: (prefs: Prefs) => prefs.contextDisplay },
-  { key: 'contextNumbers', attr: CONTEXT_NUMBERS_ATTR, value: (prefs: Prefs) => prefs.contextNumbers ? 'on' : 'off' },
-  { key: 'composerBottomGap', attr: COMPOSER_GAP_ATTR, value: (prefs: Prefs) => prefs.composerBottomGap === COMPOSER_GAP_THEME ? false : prefs.composerBottomGap },
-  { key: 'effortAccent', attr: EFFORT_ACCENT_ATTR, value: (prefs: Prefs) => prefs.effortAccent },
-  { key: 'statusMotion', attr: STATUS_MOTION_ATTR, value: (prefs: Prefs) => prefs.statusMotion },
-  { key: 'turnNavPosition', attr: TURN_NAV_POSITION_ATTR, value: (prefs: Prefs) => prefs.turnNavPosition },
-  // The page's scale is this attribute alone; the sheet's `zoom` reads it
-  // through the property `projectPageZoomFactor` projects from it, written
-  // right after the mirrors below. At 100% the attribute is taken off, and the
-  // page keeps the size the system and the host give it.
-  {
-    key: 'pageZoom',
-    attr: PAGE_ZOOM_ATTR,
-    value: (prefs: Prefs) => {
-      const factor = pageZoomOf(prefs.pageZoom)
-      return factor === 1 ? false : pageZoomText(factor)
-    },
-  },
-  {
-    key: 'interfaceFontSize',
-    attr: INTERFACE_FONT_SIZE_ATTR,
-    value: (prefs: Prefs) => {
-      const percent = interfaceFontSizeOf(prefs.interfaceFontSize) * 100
-      return percent === 100 ? false : String(percent)
-    },
-  },
-  // The background's opacity is this attribute alone; the canvas fills read it
-  // through the property `projectBackgroundOpacity` projects from it, written
-  // right after the mirrors below. At 100 the attribute is taken off, and the
-  // fills keep the opaque canvas they have always painted.
-  {
-    key: 'backgroundOpacity',
-    attr: BACKGROUND_OPACITY_ATTR,
-    value: (prefs: Prefs) => {
-      const percent = Math.round(backgroundOpacityOf(prefs.backgroundOpacity) * 100)
-      return percent === BACKGROUND_OPACITY_MAX ? false : String(percent)
-    },
-  },
-  { key: 'collapseFooter', attr: FOOTER_ATTR, value: (prefs: Prefs) => prefs.collapseFooter && !footerTakeoverRetired },
-] as const satisfies readonly PrefMirror[]
-
-/** Every attribute the mirror writes, plus the animation answer `writeMotionAttribute` resolves. */
-const MIRROR_ATTRS: readonly string[] = [...MIRRORS.map(mirror => mirror.attr), MOTION_ATTR]
-
-/** The host-theme subscription of the document element's mirror, opened with the first write (core/root-mirror.ts). */
-let stopDocumentMarks: (() => void) | null = null
-
-/** Update state even while yielded, but write attributes only on our page; notify after mirroring (D74). */
+/** Take a change the host made: mirror it onto the body and tell every feature. */
 export function adoptPrefs(next: Prefs) {
   prefs = next
-  if (pageOwner() === null) {
-    for (const mirror of MIRRORS) {
-      const value = mirror.value(next)
-      if (value === false) document.body.removeAttribute(mirror.attr)
-      else document.body.setAttribute(mirror.attr, String(value))
-    }
-    // After the attribute, which is what it reads: the sheet's half of the page's
-    // scale, written here rather than a frame later by the scale watcher.
-    projectPageZoomFactor()
-    projectInterfaceFontSize()
-    // The canvas fills' opacity rides the same channel: the property is written
-    // from the attribute here, like the scale above.
-    projectBackgroundOpacity()
-    projectCustomTypefaces(next)
-    writeMotionAttribute(next.motion)
-    // After the body marks: a rule painting the document reads the copy on
-    // <html> (core/root-mirror.ts). The sheet mounts after this call (entry.ts),
-    // so the copy stands before the generation's first paint; the host flips its
-    // own theme attribute under the same subscription.
-    if (stopDocumentMarks === null) stopDocumentMarks = installDocumentMarks()
-    else mirrorDocumentMarks()
+  for (const mirror of MIRRORS) document.body.setAttribute(mirror.attr, mirror.read(next))
+  writeMotionAttribute()
+  notifyAll(prefsListeners)
+}
+
+/** Hear every adopted change; @returns the function that stops hearing it. */
+export function subscribePrefs(listener: () => void) {
+  prefsListeners.push(listener)
+  return () => {
+    const at = prefsListeners.indexOf(listener)
+    if (at >= 0) prefsListeners.splice(at, 1)
   }
-  notifyAll(prefsListeners, next)
 }
 
-/** Take back every attribute adoptPrefs mirrors onto the document: the page goes back to the host (entry.ts). */
-export function clearPrefsAttributes() {
-  for (const name of MIRROR_ATTRS) document.body.removeAttribute(name)
-  // The document element's copy is the same marks, so it goes with them; the
-  // host's theme watch belongs to this generation and ends here.
-  if (stopDocumentMarks !== null) {
-    stopDocumentMarks()
-    stopDocumentMarks = null
-  }
-  clearDocumentMarks()
-  writeBodyProperty(PAGE_ZOOM_VAR, null)
-  writeBodyProperty(INTERFACE_FONT_SIZE_VAR, null)
-  writeBodyProperty(BACKGROUND_OPACITY_VAR, null)
-  clearCustomTypefaces()
+/** Read the stored values now; a form already served answers synchronously. */
+export function loadPrefs() {
+  binding.read()
 }
 
-/** Whether the operating system asks for reduced motion right now. */
-export function systemPrefersReducedMotion() {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+/** Bind the host's settings form; safe to call again when the page remounts it. */
+export function adoptSettingsForm(ctx: HostContext) {
+  return binding.adopt(ctx)
 }
 
-/**
- * Resolve the animation choice onto the document. Only the two answers the
- * rest of the plugin acts on reach the attribute: a stylesheet cannot rewrite
- * its own media queries, so "always play" has to be a value the rules test.
- */
-function writeMotionAttribute(mode: string) {
-  const reduced = mode === MOTION_REDUCED || (mode !== MOTION_FULL && systemPrefersReducedMotion())
-  document.body.setAttribute(MOTION_ATTR, reduced ? MOTION_REDUCED : MOTION_FULL)
-}
-
-/**
- * Re-resolve the current choice when the system's own setting flips. The
- * listeners hear about it only when the resolved answer really moved, because
- * features act on that answer rather than reading it lazily (D40).
- */
-export function refreshMotionAttribute() {
-  const before = document.body.getAttribute(MOTION_ATTR)
-  writeMotionAttribute(prefs.motion)
-  if (document.body.getAttribute(MOTION_ATTR) !== before) notifyAll(prefsListeners, prefs)
-}
-
-/**
- * Re-run everything that asked to hear about the environment without the
- * stored preferences having changed: the other chat plugin appearing or
- * leaving (packages/client/src/shared/peer-plugin.ts, D74).
- */
-export function notifyEnvironmentChange() {
-  notifyAll(prefsListeners, prefs)
-}
-
-/**
- * Whether the skin must hold its animations still, right now. The mascots ask
- * this instead of the media query, which cannot express "always play".
- */
+/** Whether the reader asked for reduced motion, by the system flag or the body answer. */
 export function motionReduced() {
-  const resolved = document.body.getAttribute(MOTION_ATTR)
-  if (resolved === MOTION_REDUCED) return true
-  if (resolved === MOTION_FULL) return false
+  const answer = document.body.getAttribute(MOTION_ATTR)
+  if (answer === MOTION_REDUCED) return true
+  if (answer === MOTION_FULL) return false
   return systemPrefersReducedMotion()
 }
 
-/** The mascot actually on the page: `brand` resolves through the brand. */
-export function resolveMascot(current: Prefs) {
-  if (current.mascot !== MASCOT_BRAND) return current.mascot
-  return current.brand === BRAND_DEEPSEEK ? MASCOT_DEEPY : MASCOT_CRAB
+/** Follow the system's reduced-motion flag: the answer changes, the features hear it. */
+export function refreshMotionAttribute() {
+  const before = document.body.getAttribute(MOTION_ATTR)
+  writeMotionAttribute()
+  if (document.body.getAttribute(MOTION_ATTR) !== before) notifyAll(prefsListeners)
 }
 
-/**
- * Stored shapes an earlier build wrote: the first form read of a generation
- * writes the canonical patch back through the form, so the legacy mappings and
- * the palette carry can retire with the version docs/changes names. The write
- * goes straight to the form store rather than the UI overlay; a refused
- * revision retries on the next load.
- */
-let migrationWritten = false
-
-function writeBackMigrated(value: Record<string, unknown>) {
-  if (migrationWritten) return
-  migrationWritten = true
-  const patch = migrationWriteBack(value)
-  if (patch === null) return
-  void binding.save(patch).then(accepted => {
-    if (accepted === false) migrationWritten = false
-  })
+/** Tell every feature the environment moved: the locale, the system's motion flag. */
+export function notifyEnvironmentChange() {
+  notifyAll(prefsListeners)
 }
 
-/**
- * Write a partial preference change through the official form.
- *
- * @returns a promise for the resolved preferences, or null when the form does
- *          not carry values yet or refused the change.
- */
-function removedIds(before: readonly string[], after: readonly string[], readId: (text: string) => string) {
-  const kept = new Set(after.map(readId))
-  return before.map(readId).filter(id => !kept.has(id))
+/** Remove the projections this module wrote; the install's teardown calls it. */
+export function clearPrefsAttributes() {
+  for (const mirror of MIRRORS) document.body.removeAttribute(mirror.attr)
+  document.body.removeAttribute(MOTION_ATTR)
 }
 
-/** Route record edits into the UI overlay so file-defined bases remain immutable. */
-export function preferenceWritePatch(patch: Partial<Prefs>, locked: ReadonlySet<PrefKey> = RECORD_FIELDS): Partial<Prefs> {
-  const out: Partial<Prefs> = { ...patch }
-  const current = readPrefs()
-  if (locked.has('paletteSchemes') && patch.paletteSchemes !== undefined) {
-    out.paletteSchemeOverrides = patch.paletteSchemes
-    out.paletteSchemeDeleted = [...new Set([...current.paletteSchemeDeleted, ...removedIds(current.paletteSchemes, patch.paletteSchemes, text => parsePaletteScheme(text, PALETTE_PRESETS).id)])]
-    delete out.paletteSchemes
-  }
-  if (locked.has('paletteColors') && patch.paletteColors !== undefined) {
-    out.paletteColorsOverride = patch.paletteColors
-    delete out.paletteColors
-  }
-  if (locked.has('brandingPresets') && patch.brandingPresets !== undefined) {
-    out.brandingPresetOverrides = patch.brandingPresets
-    out.brandingPresetDeleted = [...new Set([...current.brandingPresetDeleted, ...removedIds(current.brandingPresets, patch.brandingPresets, text => parseBrandingPreset(text).id)])]
-    delete out.brandingPresets
-  }
-  if (locked.has('brandingPreset') && patch.brandingPreset !== undefined) {
-    out.brandingPresetOverride = patch.brandingPreset
-    delete out.brandingPreset
-  }
-  return out
+/** Write a partial change through the host's form; null means it carries no values yet. */
+export function savePrefs(patch: Record<string, unknown>) {
+  return binding.save(patch)
 }
 
-const OVERLAY_FIELDS = new Set<PrefKey>(APPEARANCE_OVERLAY_KEYS)
-
-export function savePrefs(patch: Partial<Prefs>): Promise<Prefs | null> {
-  const write = preferenceWritePatch(patch)
-  const overlay: Record<string, unknown> = {}
-  const form: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(write) as [PrefKey, Prefs[PrefKey]][]) {
-    if (OVERLAY_FIELDS.has(key)) overlay[key] = value
-    else form[key] = value
-  }
-  const overlayWrite = Object.keys(overlay).length > 0 ? writeAppearanceOverlay(overlay) : Promise.resolve(null)
-  const formWrite = Object.keys(form).length > 0 ? binding.save(form) : Promise.resolve(true)
-  return Promise.all([overlayWrite, formWrite]).then(([overlaySaved, accepted]) => {
-    if (overlaySaved !== null) syncOverlayPrefs()
-    else loadPrefs()
-    return accepted === null || accepted === false ? null : prefs
-  })
+/** Release the form subscriptions. */
+export function disposePrefsBinding() {
+  binding.dispose()
 }

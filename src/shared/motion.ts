@@ -1,11 +1,11 @@
-import { MOTION } from 'virtual:dsh-claude-style/generated'
+import { MOTION } from '../theme/tokens'
 
 /** Generated tokens keep script and CSS values identical; unknown names fail immediately (D9, D12).
  * Non-animation timers belong beside their features.
  */
 
 export function motionValue(token: string): string {
-  const value = MOTION[token]
+  const value = (MOTION as Readonly<Record<string, string>>)[token]
   if (value === undefined) throw new Error(`shared/motion: the token table carries no ${token}`)
   return value
 }

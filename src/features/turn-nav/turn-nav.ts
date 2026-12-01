@@ -474,9 +474,10 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>) {
   registerPopover(TURN_NAV_POPOVER, closeCard)
 
   let lastPosition = readPrefs().turnNavPosition
-  const offPrefs = subscribePrefs((next) => {
-    if (next.turnNavPosition === lastPosition) return
-    lastPosition = next.turnNavPosition
+  const offPrefs = subscribePrefs(() => {
+    const next = readPrefs().turnNavPosition
+    if (next === lastPosition) return
+    lastPosition = next
     if (hostRail !== null) scheduleRefresh()
   })
 

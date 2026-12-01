@@ -6,9 +6,6 @@
 
 import type { HostAccountService } from '@dsh-chat-smooth/contracts/account'
 import type { HostAgentTeamsRemote, HostBundleListAnswer, HostChatTarget, HostConfigFormsService, HostConversationService, HostInventoryAnswer, HostLocaleService, HostModelDirectoriesService, HostPluginBundle, HostServiceLookup, HostSession, HostSessionRenameAnswer, HostSessionsService, HostSessionStatusService, HostShortcutsService, HostSidebarPins, HostSlotOptions, HostSlotsService, HostSnapshotSource, HostUiConversationService, HostUiSessionService, HostUiWorkspaceService, HostWorkspacesService, HostWorkspaceViewStore } from '@dsh-chat-smooth/contracts/services'
-// The engine's only runtime import from a host npm package: the host process
-// provides it at runtime and the plugin ships no copy (D36).
-import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
 import type { HostContext, HostFiber, HostValue } from './host-types'
 
 /** The selected session id, as the host's `uiSession` service publishes it; null while the shell shows none. */
@@ -252,13 +249,6 @@ export function hostWorkspaceView(lookup: HostContext | null | undefined): HostW
  */
 export function hostUiWorkspace(lookup: HostServiceLookup | null | undefined): HostUiWorkspaceService | null {
   return (lookup?.get('uiWorkspace') as HostUiWorkspaceService | undefined) ?? null
-}
-
-/** Open a file in the host's preview through its canonical resource address (D3, D113). */
-export function openHostFile(lookup: HostServiceLookup, sessionId: string, directory: string | undefined, path: string): void {
-  const sidebar = lookup.get('sidebarRight') as { openResource(address: string): unknown } | undefined
-  if (typeof sidebar?.openResource !== 'function') throw new Error('the host has no file preview controller')
-  sidebar.openResource(fileAddressFor(sessionId, directory, path))
 }
 
 /** The shell's plugin page navigation. */

@@ -179,10 +179,10 @@ export function installScheduler<Name extends string>(ctx: HostContext, ui: Sche
   }
 
   function onGlobalKeyDown(e: KeyboardEvent) {
-    // The account footer dismisses the host's account menu with a synthetic
-    // Escape addressed to the host's Menu alone (account-footer.ts). Taking it
-    // for the reader's Esc would run every feature's Esc route behind it.
-    if (e.__dshHostMenuEscape === true) return
+    // The host dismisses one of its own menus with a synthetic Escape addressed
+    // to that menu alone. Taking it for the reader's Esc would run every
+    // feature's Esc route behind it.
+    if ((e as KeyboardEvent & { __dshHostMenuEscape?: boolean }).__dshHostMenuEscape === true) return
     onGlobalActivity()
     if (e.key === 'Escape') dispatch('close', 'escape')
     dispatch('onKey', e)

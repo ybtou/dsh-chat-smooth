@@ -90,3 +90,9 @@ export function subscribePeerPresence(listener: () => void) {
     stopHeadWatch = null
   }
 }
+declare global {
+  interface Window {
+    /** The host's boot list: the plugin entries this page loaded. */
+    __DSH_BOOT__?: { entries?: readonly { id?: string }[] }
+  }
+}
