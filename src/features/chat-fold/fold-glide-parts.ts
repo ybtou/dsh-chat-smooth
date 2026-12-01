@@ -17,6 +17,12 @@ export const FOLD_ROLL_MAX_MS = 320
 export const FOLD_OFFSCREEN_SHARE = 0.1
 /** Below this stretch a roll carries too few frames for the glide curve: its first fifth covers half the distance. */
 export const FOLD_SHORT_SPAN_PX = 64
+/** Shortest roll the glide curve may start: a lost frame is 33ms, and under this length that is more than a tenth of the roll. */
+export const FOLD_GLIDE_MIN_MS = 280
+/** A frame that arrives later than this is a stall: the press's own layout is still running and a roll started in it would paint mid-stretch. */
+export const FOLD_STEADY_GAP_MS = 24
+/** Frames a roll waits at most for a steady one before starting anyway. */
+export const FOLD_STEADY_WAIT_FRAMES = 2
 /** Shortest roll over a short stretch: one frame lost to layout there would eat a fifth of a 160ms roll and land half way out. */
 export const FOLD_ROLL_SHORT_MS = 240
 /** An intent older than this is no longer trustworthy (no layout change followed, or it came from elsewhere). */
@@ -88,13 +94,17 @@ const round2 = (value: number) => Math.round(value * 100) / 100
    as a stall near the end. A collapse to zero height also gives up the target's own padding —
    otherwise four pixels of it survive the animation and leave only when React unmounts, which looks
    like the fold stopping short, waiting, and moving once more. */
-export function foldRollKeys(target: HTMLElement, from: number, to: number, visible: number): Keyframe[] {
-  // A short stretch is a handful of frames tall: one row of a process group moves
-  // 33px in nine frames, and the glide curve puts half of that into its first fifth,
-  // so the first frame that paints already shows it half way out and the reader sees
-  // no opening at all. The roll curve starts gently and spreads such a stretch evenly.
-  const glide = motionEase(Math.abs(to - from) < FOLD_SHORT_SPAN_PX ? '--dsh-claude-ease-roll' : '--dsh-claude-ease-glide')
-  const padding = to <= 0.5 ? foldOwnPadding(target) : null
+export function foldRollKeys(target: HTMLElement, from: number, to: number, visible: number, duration: number): Keyframe[] {
+  // The first frame that paints is not the frame the roll was created in: the host's layout
+  // after the press costs one frame (about 33ms), and the timeline runs through it. The glide
+  // curve puts half the distance into its first fifth, so a roll short enough for that frame to
+  // be a fifth of it opens half way out and reads as no opening at all. The roll curve starts
+  // gently; it is only worth its slower start while a lost frame stays a small share.
+  const glide = motionEase(duration < FOLD_GLIDE_MIN_MS ? '--dsh-claude-ease-roll' : '--dsh-claude-ease-glide')
+  // A border-box height cannot take the padding away, so the roll animates it in both
+  // directions: a body that opens from nothing keeps its whole padding on the first frame
+  // otherwise, and the opening starts from that height instead of from nothing.
+  const padding = to <= 0.5 || from <= 0.5 ? foldOwnPadding(target) : null
   const span = to - from
   // Where the visible stretch begins: the height at which the part still on
   // screen starts to give way. Content below the fold disappears first, and the
@@ -158,7 +168,7 @@ export function foldRoll(target: HTMLElement, from: number, to: number, reach = 
   // frame on the way out would then be a visible share of the whole movement.
   const duration = Math.max(foldRollDuration(visible), Math.abs(to - from) < FOLD_SHORT_SPAN_PX ? FOLD_ROLL_SHORT_MS : 0)
   markChatFoldBusy(duration)
-  const roll = target.animate(foldRollKeys(target, from, to, visible), { duration, easing: 'linear', fill: 'both' })
+  const roll = target.animate(foldRollKeys(target, from, to, visible, duration), { duration, easing: 'linear', fill: 'both' })
   return { roll, duration }
 }
 /**

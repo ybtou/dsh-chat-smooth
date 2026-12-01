@@ -1,6 +1,6 @@
 import { subscribeMutations } from '@dsh-chat-smooth/engine/bus'
 import { motionReduced, systemPrefersReducedMotion } from '../../core/prefs'
-import { FOLD_INTENT_TTL_MS, FOLD_POPUP_SELECTOR, FOLD_SKIPPED_CONTROL_SELECTOR, foldBeginHeightClip, foldConfirmCollapsed, foldControlAt, foldControlAtBottom, foldExpandedBody, foldHeightCapped, foldKeepBusy, foldProcessBody, foldRoll, foldSettleAfter, foldVisibleReach, foldWatchReader } from './fold-glide-parts'
+import { FOLD_INTENT_TTL_MS, FOLD_POPUP_SELECTOR, FOLD_SKIPPED_CONTROL_SELECTOR, FOLD_STEADY_GAP_MS, FOLD_STEADY_WAIT_FRAMES, foldBeginHeightClip, foldConfirmCollapsed, foldControlAt, foldControlAtBottom, foldExpandedBody, foldHeightCapped, foldKeepBusy, foldProcessBody, foldRoll, foldSettleAfter, foldVisibleReach, foldWatchReader } from './fold-glide-parts'
 import type { FoldWatch } from './fold-glide-parts'
 import { beginChatFoldToggle, chatFoldPressReading, endChatFoldToggle, isChatFoldToggle } from '../../shared/fold-toggle'
 import { CHAT_FLOW_SELECTOR, CHAT_MOTION_SCOPE_SELECTOR, PROCESS_EXPANDED_MODE_ATTRIBUTE, PROCESS_GROUP_SELECTOR, THINK_ROW_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
@@ -104,7 +104,25 @@ export function installChatFoldGlide() {
       growing.play()
       growing.currentTime = 0
     }
-    requestFrame({ write: startRoll })
+    // The press starts the host's own layout of the inserted body in the same task, and
+    // that layout can cost one frame or three. A roll started inside it paints its first
+    // frame already that far in — a fifth of a short roll — and no curve can take that
+    // back. Held on its first keyframe, the roll waits for a frame that arrives on time,
+    // so the first frame it paints is the one it was meant to start from.
+    let lastMark = performance.now()
+    const startWhenSteady = (waited: number) => {
+      window.requestAnimationFrame(() => {
+        const now = performance.now()
+        const gap = now - lastMark
+        lastMark = now
+        if (gap > FOLD_STEADY_GAP_MS && waited < FOLD_STEADY_WAIT_FRAMES) {
+          startWhenSteady(waited + 1)
+          return
+        }
+        requestFrame({ write: startRoll })
+      })
+    }
+    startWhenSteady(0)
     // A page that stops painting (a hidden tab) postpones that frame; the clip
     // this roll installed must not outlive the wait.
     window.setTimeout(startRoll, FOLD_ROLL_BACKSTOP_MS)
