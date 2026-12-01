@@ -2,6 +2,26 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.2.7 — 2026-12-01
+
+### 变更：三处「第二处来源」交给一处
+
+这一版不动行为，只把三份需要人记两遍的事实收成一份。改完的类型检查与构建都通过，真机逐帧曲线与 0.2.6 一致。
+
+- **样式表顺序**：新增 `src/features/sheets.ts`。挂哪几张、什么顺序，从此只写在各 feature manifest 的 `stylesheets` 与 `rank` 里；`sheets.ts` 只留一份「文件名 → css 文本」的映射，因为 esbuild 只能通过写在源码里的路径导入样式表。`src/core/stylesheet.ts` 改为消费 `MAIN_SHEETS`，不再亲手列五条 css。manifest 若写了一个没有对应导入的文件，构建到挂载时会抛错，不会静默少挂一张表。生成型表（`generated`）与由 feature 自挂的表（`scope: 'feature' | 'surface'`）不并入主表，各自的挂法不变。
+- **handle 契约**：新增 `src/core/handles.ts`，把 `ChatFoldHandle`、`ChatSendHandle`、`FeatureHandles`、`Handles`、`HandleName`、`Ui` 从 `src/core/scheduler.ts` 移出。`scheduler.ts` 现在只剩装配，`core` 里不再有 import 任何 feature 的边。没放进 `contracts`：那一层是叶子，不能依赖 engine 的 `FeatureHandle`，否则会结成 `contracts → engine` 的环。
+- **`fold-glide-parts.ts` 拆开**：314 行、六件事的一个文件，拆成 `src/features/chat-fold/glide/` 下九个模块——`busy`（忙标记）、`geometry`（可见距离、时长、上限判据）、`keys`（关键帧与内边距）、`roll`（建动画）、`start`（等稳定帧再起播）、`selectors`（选择器与常量）、`targets`（从点击行找目标）、`wait`（等宿主收完再交还跟随）、`clip`（接管高度前的准备）。原文件删除，四个引用处改指新模块。
+
+验证：
+
+- `node node_modules/typescript/bin/tsc --noEmit` 与 `node scripts/build.mjs` 均通过；`lib/client.js` 229870 bytes。
+- 真机重载后读页面上的合并样式表：单张 `style[data-plugin-css]`，以 token 块开头，五段各出现一次，位置升序 891 → 4272 → 6058 → 9541 → 11190，即 row-skip 55 → chat-follow 160 → fold 170 → message-fold 205 → fold-motion 210，与改造前一致。
+- 折叠动画逐帧复测：「上下文注入 · runtime-context」25 → 33 → 33 → 37 → 53.9 → 89.4 → 124 → 145.8 → 159.1 → 167.1 → 171.6 → 173.7，11 帧，与 0.2.6 实测一致；「思考」931px 那组 21 帧走完，终态等于宿主自然高度。
+
+### 变更：版本号与开发日志
+
+`package.json` 的 `version` 记为 0.2.7。
+
 ## 0.2.6 — 2026-12-01
 
 ### 修复：行程一两百像素的行展开时开头一帧就跳上去
@@ -32,6 +52,7 @@
 ### 变更：版本号与开发日志
 
 `package.json` 的 `version` 记为 0.2.6。
+
 ## 0.2.5 — 2026-12-01
 
 ### 修复：内容只有一行的进程组展开时看不出展开过程
