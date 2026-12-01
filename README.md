@@ -51,10 +51,10 @@ Restart DeepSeekRuntime afterwards and the plugin appears on the plugins page in
 
 ### From a local directory
 
-Replace the version with a directory link, build once after each change, then reload the window:
+Replace the version with a directory link pointing at your checkout (on Windows, something like `E:/code/dsh-chat-smooth`), build once after each change, then reload the window:
 
 ```json
-"dsh-chat-smooth": "link:E:/Word/HyperLink/dsh-chat-smooth"
+"dsh-chat-smooth": "link:/path/to/dsh-chat-smooth"
 ```
 
 `lib/` is build output and is not shipped in the repository, so a link from a source directory needs `npm install && npm run build` first; otherwise the file `main` points at does not exist.

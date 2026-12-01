@@ -51,10 +51,10 @@
 
 ### 用本地目录开发
 
-把版本号换成目录联接，改完代码跑一次构建、重载窗口即可：
+把版本号换成目录联接，路径写本机源码目录（Windows 形如 `E:/code/dsh-chat-smooth`），改完代码跑一次构建、重载窗口即可：
 
 ```json
-"dsh-chat-smooth": "link:E:/Word/HyperLink/dsh-chat-smooth"
+"dsh-chat-smooth": "link:/path/to/dsh-chat-smooth"
 ```
 
 `lib/` 是构建产物、不随仓库分发，从源码目录链接时必须先 `npm install && npm run build`，否则 `main` 指向的文件不存在。
