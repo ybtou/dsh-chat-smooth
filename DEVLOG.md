@@ -2,6 +2,25 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.2.8 — 2026-12-01
+
+### 变更：删掉零引用的导出，与一处早已没人读的注册表
+
+这一版不动行为：删掉从入口不可达、或导出后从未被引用的代码，量了包体与真机曲线作为证据。
+
+- **怎么找出这些代码**：`tsconfig` 已开 `noUnusedLocals` / `noUnusedParameters`，局部死变量一直由 tsc 兜住；这回审的是零引用**导出**——用 TypeScript 编译器 API 遍历顶层语句，导出名在 `src` 全文本里出现不超过一次就算零引用。得到 192 条语句、885 行，涉及 18 个文件。
+- **删得最多的三处**：`src/contracts/dom.ts` 116 条（-298 行，选择器表里没再被任何选择器或扫描用的常量）、`src/engine/host-seats.ts` 26 条（-172 行）、`src/engine/host-services.ts` 14 条（-109 行）。其余零散：`contracts/services.ts` -105、`engine/dom.ts` -36、`core/feature.ts` -33、`contracts/session-rewind.ts` -28、`engine/frame.ts` 的 `coalesceRead` -27、`engine/stylesheet.ts` 的 `rewriteStylesheet` -17、`core/peer-plugin.ts` -16、`core/i18n.ts` -13、`shared/motion.ts` -8、`core/prefs.ts` 与 `core/host-context.ts`、`contracts/prefs.ts`、`constants.ts` 各 -1 至 -5。
+- **级联清理**：删掉的导出曾是某些 import 或局部常量的唯一使用者，随后又清掉 `host-seats.ts` 27 个、`host-services.ts` 10 个、`scroll-owner.ts` 与 `dom.ts` 各 1 个未使用的导入，再手工删掉 7 处：`contracts/services.ts` 的 `HostStep`、`core/feature.ts` 的 `React` / `peerPresent` / `SettingsRowControls` / `SettingsControlsOf`、`core/peer-plugin.ts` 的 `subscribeMutations`、`engine/dom.ts` 的 `skin`、`engine/host-seats.ts` 的 `cachePerBatch`、`engine/host-services.ts` 的 `HostAccountService`。
+- **一处死链**：`src/core/feature.ts` 里的 `registry` 只有 `setFeatureRegistry` 在写，三个读它的导出（`settingsRowsOf`、`headerRowsOf`、`prefYielded`）这次一并删掉后，写入端也再没人读。`registry` 与 `setFeatureRegistry` 一起删除，`src/core/install.ts` 少一次调用和一条 import。
+
+验证：
+
+- `node node_modules/typescript/bin/tsc --noEmit` 与 `node scripts/build.mjs` 均通过；`lib/client.js` 229882 → 225315 bytes（-4567，约 -2%）。
+- 真机重载（127.0.0.1:3080）：`rows=129`、`motion=full`，合并样式表五段位置仍是 891 → 4272 → 6058 → 9541 → 11190。
+- 折叠逐帧与 0.2.7 逐点一致：「上下文注入 · runtime-context」11 帧 33 → 33 → 37 → 53.9 → 89.6 → 124 → 145.8 → 159.1 → 167.1 → 171.6 → 173.7；「思考」931px 21 帧；「列出 turn-nav 文件」11 帧。
+- 可达性复核：`src` 下 84 个 `.ts` 从 `src/entry.ts` 与 `src/host/index.ts` 全部可达，没有整文件死代码（唯一孤立的 `src/types/css.d.ts` 是环境声明）。
+
+已知：性能采样里本插件不是热点。滚动 120 帧 median 16.6ms / p95 19ms（长帧落在宿主加载更早历史时，采样全在 native）；折叠 40 次 median 78.9ms，其中 dsh-pain 占 69.8%、native 28.7%，本插件采样为 0。所以这版删除省下的是包体与维护面，不是帧时间。
 ## 0.2.7 — 2026-12-01
 
 ### 变更：三处「第二处来源」交给一处
