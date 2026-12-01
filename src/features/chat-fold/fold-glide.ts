@@ -1,10 +1,11 @@
 import { subscribeMutations } from '@dsh-chat-smooth/engine/bus'
 import { motionReduced, systemPrefersReducedMotion } from '../../core/prefs'
-import { FOLD_INTENT_TTL_MS, FOLD_POPUP_SELECTOR, FOLD_SKIPPED_CONTROL_SELECTOR, foldBeginHeightClip, foldConfirmCollapsed, foldControlAt, foldControlAtBottom, foldExpandedBody, foldHeightCapped, foldKeepBusy, foldProcessBody, foldRoll, foldSettleAfter, foldWatchReader } from './fold-glide-parts'
+import { FOLD_INTENT_TTL_MS, FOLD_POPUP_SELECTOR, FOLD_SKIPPED_CONTROL_SELECTOR, foldBeginHeightClip, foldConfirmCollapsed, foldControlAt, foldControlAtBottom, foldExpandedBody, foldHeightCapped, foldKeepBusy, foldProcessBody, foldRoll, foldSettleAfter, foldVisibleReach, foldWatchReader } from './fold-glide-parts'
 import type { FoldWatch } from './fold-glide-parts'
 import { beginChatFoldToggle, chatFoldPressReading, endChatFoldToggle, isChatFoldToggle } from '../../shared/fold-toggle'
 import { CHAT_FLOW_SELECTOR, CHAT_MOTION_SCOPE_SELECTOR, PROCESS_EXPANDED_MODE_ATTRIBUTE, PROCESS_GROUP_SELECTOR, THINK_ROW_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
 import { joinScrollOwner } from '@dsh-chat-smooth/engine/scroll-owner'
+import { requestFrame } from '@dsh-chat-smooth/engine/frame'
 import { inPageBox, inPagePixels } from '../../shared/page-zoom'
 
 /** Margin past the roll's own duration for the backstop that unlocks the click. */
@@ -84,7 +85,20 @@ export function installChatFoldGlide() {
     const height = inPagePixels(target.getBoundingClientRect().height)
     if (height <= from) return null
     const restore = foldBeginHeightClip(target)
-    const { roll: growing } = foldRoll(target, from, height)
+    // The ancestors are the boxes this roll is growing, and until it ends they
+    // still clip the body to the header's own height: measuring the reach through
+    // them would count the whole body as offscreen. The viewport is the bound.
+    const { roll: growing } = foldRoll(target, from, height, () => foldVisibleReach(target, false))
+    // This roll is created in the same frame the host lays the inserted body out
+    // in, and that work can hold the main thread for most of its duration: the
+    // first frame that reaches the screen then shows the body two thirds of its
+    // way up, and the reader sees it appear instead of grow. Held on its first
+    // keyframe until the next frame, the roll starts from a frame that is painted.
+    growing.pause()
+    requestFrame({ write: () => { if (growing.playState === 'paused') growing.play() } })
+    // A page that stops painting (a hidden tab) postpones that frame; the clip
+    // this roll installed must not outlive the wait.
+    window.setTimeout(() => { if (growing.playState === 'paused') growing.play() }, FOLD_ROLL_BACKSTOP_MS)
     stopBusyWatch = replaceWait(stopBusyWatch, foldKeepBusy(growing))
     growing.onfinish = () => {
       growing.cancel()

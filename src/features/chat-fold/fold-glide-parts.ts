@@ -37,15 +37,24 @@ export function markChatFoldBusy(duration: number) {
   chatFoldBusyUntil = performance.now() + duration + FOLD_BUSY_GRACE_MS
 }
 
-/** Measure visible travel through every clipping ancestor so tall content does not animate at full-height speed. */
-export function foldVisibleReach(element: Element) {
+/**
+ * Measure visible travel through every clipping ancestor so tall content does not animate at full-height speed.
+ *
+ * An opening body is the exception: the ancestors it is clipped by are the boxes
+ * the roll is about to grow (a disclosure row's family is still one header high,
+ * so it clips the whole body away), and reading them would hand the roll a
+ * visible reach of a few pixels — the first tenth of the movement would then take
+ * nine tenths of the duration, and the rest would snap. The viewport is the only
+ * boundary that is true before the host has laid the body out.
+ */
+export function foldVisibleReach(element: Element, clipAncestors = true) {
   const rect = element.getBoundingClientRect()
   let bottom = Math.min(rect.bottom, window.innerHeight)
   // Every clipping ancestor can narrow the visible range further, so the
   // whole chain is walked; an ancestor whose overflow is visible clips
   // nothing and is skipped. getComputedStyle is not wasted here — the element
   // has just been inserted, and its styles have to be resolved anyway.
-  for (let ancestor = element.parentElement; ancestor !== null; ancestor = ancestor.parentElement) {
+  for (let ancestor = clipAncestors ? element.parentElement : null; ancestor !== null; ancestor = ancestor.parentElement) {
     const style = window.getComputedStyle(ancestor)
     if (style.overflowX === 'visible' && style.overflowY === 'visible') continue
     bottom = Math.min(bottom, ancestor.getBoundingClientRect().bottom)
@@ -120,19 +129,25 @@ export function foldRollKeys(target: HTMLElement, from: number, to: number, visi
  * its content height would end at a height the host changes straight after —
  * the stretch between the two readings is the blank the reader sees, and the
  * correction that follows is the jump.
+ *
+ * The test is the height the element is laid out at, not the content it holds:
+ * a body that already sits at its ceiling (a disclosure row with a scrollable
+ * 141px box inside a 798px body of text) ends a roll to that height exactly
+ * where the host keeps it, while the frame the host has not yet applied its
+ * ceiling to is the one a roll must leave alone.
  */
 export function foldHeightCapped(target: HTMLElement) {
   const ceiling = Number.parseFloat(window.getComputedStyle(target).maxHeight)
   if (!Number.isFinite(ceiling)) return false
-  return target.scrollHeight > ceiling + 0.5
+  return target.getBoundingClientRect().height > ceiling + 0.5
 }
 
 /** Run one roll and report the duration the busy window and the click's backstop are sized from. */
-export function foldRoll(target: HTMLElement, from: number, to: number) {
-  const visible = foldVisibleReach(target)
+export function foldRoll(target: HTMLElement, from: number, to: number, reach = () => foldVisibleReach(target)) {
+  const visible = reach()
   const duration = foldRollDuration(visible)
   markChatFoldBusy(duration)
-  const roll = target.animate(foldRollKeys(target, from, to, visible), { duration, easing: 'linear', fill: 'forwards' })
+  const roll = target.animate(foldRollKeys(target, from, to, visible), { duration, easing: 'linear', fill: 'both' })
   return { roll, duration }
 }
 /**
