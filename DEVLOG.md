@@ -8,7 +8,7 @@
 
 流式回答里新到的字符先以自身颜色的一小部分出现，八档在 240ms 内升回原色。`::highlight()` 不接受 `opacity`，所以透明度挂在 `color` 上：`src/features/chat-reveal/reveal-steps.ts` 用 `color-mix()` 在运行时拼出八条 `::highlight` 规则，颜色取自元素自身的 `--dsh-claude-run-color`，深浅主题都随当前文字颜色走。
 
-- 扫描：`subscribeMutations` 只报流式容器内的变化，`reveal-diff.ts` 用公共前后缀定位新增区间，区间内的局部重写再用字符级 LCS 判一次；整块重写（超过 64 个字符未匹配）与首屏历史（超过 200 个字符）都不重播。
+- 扫描：`subscribeMutations` 只报流式容器内的变化。`reveal-diff.ts` 主持扫描，公共前后缀在 `chat-reveal/diff/text.ts`、局部重写的字符级对齐在 `chat-reveal/diff/match.ts`、区间合并在 `chat-reveal/diff/segments.ts`；整块重写（超过 64 个字符未匹配）与首屏历史（超过 200 个字符）都不重播。
 - 缓存：每个容器的文本索引存在 `WeakMap` 里；末尾追加时按上一份索引复用，不重建 `TreeWalker` 遍历。
 - 绘制：`reveal-paint.ts` 每帧只写一次高亮分段，`StaticRange` 不随 DOM 改动修正边界；新段建立后同步画一帧，字符到达的那一帧就是最淡的一档。
 

@@ -1,95 +1,25 @@
 import { STREAMING_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
 import { appendRevealSnapshot, revealEntryAt, revealTextSlice } from './reveal-text'
+import { addedCharacterRanges } from './diff/segments'
+import { matchedCharacters } from './diff/match'
+import { commonPrefix, commonSuffix } from './diff/text'
 import {
   CHAT_REVEAL_ACTIVE_LIMIT,
   CHAT_REVEAL_BURST_LIMIT,
   CHAT_REVEAL_FIRST_SIGHT_LIMIT,
-  CHAT_REVEAL_LOCAL_REWRITE_LIMIT,
   CHAT_REVEAL_MAX_STAGGER_MS,
   CHAT_REVEAL_MIN_STAGGER_MS,
   CHAT_REVEAL_MS,
   CHAT_REVEAL_REWRITE_DIFF_BUDGET,
   CHAT_REVEAL_STAGGER_DIVISOR,
 } from './reveal-params'
-import type { RevealRun, RevealSnapshot, RevealState, RevealTextEntry } from './reveal-params'
+import type { RevealRun, RevealState, RevealTextEntry } from './reveal-params'
 
 /** What a scan needs from the rest of the engine: the colour it publishes and the repaint it forces. */
 interface RevealScanHooks {
   publishRunColor: (element: HTMLElement | null) => void
   paint: (now: number, fromFrame: boolean) => void
   accepts?: (container: Element) => boolean
-}
-
-/** The characters two strings share at their front; a streamed append is the native test. */
-function commonHead(left: string, right: string) {
-  if (left.length <= right.length && right.startsWith(left)) return left.length
-  if (right.length <= left.length && left.startsWith(right)) return right.length
-  const limit = Math.min(left.length, right.length)
-  let shared = 0
-  while (shared < limit && left.charCodeAt(shared) === right.charCodeAt(shared)) shared += 1
-  return shared
-}
-
-/** The characters two strings share at their end, for a batch that closed a marker rather than appended. */
-function commonTail(left: string, right: string) {
-  if (left.length <= right.length && right.endsWith(left)) return left.length
-  if (right.length <= left.length && left.endsWith(right)) return right.length
-  const limit = Math.min(left.length, right.length)
-  let shared = 0
-  while (shared < limit && left.charCodeAt(left.length - 1 - shared) === right.charCodeAt(right.length - 1 - shared)) shared += 1
-  return shared
-}
-
-/**
- * How many leading characters the batch left untouched, read off the nodes: a
- * node that kept its place and its text carries unchanged characters, and only
- * the node a batch really rewrote is compared by its own characters.
- */
-function commonPrefix(previous: RevealSnapshot | undefined, entries: readonly RevealTextEntry[]) {
-  if (previous === undefined) return 0
-  const before = previous.entries
-  const limit = Math.min(before.length, entries.length)
-  let prefix = 0
-  for (let index = 0; index < limit; index += 1) {
-    const kept = before[index]
-    const next = entries[index]
-    if (kept === undefined || next === undefined) break
-    if (kept.node !== next.node) break
-    if (kept.data === next.data) {
-      prefix = next.start + next.data.length
-      continue
-    }
-    return next.start + commonHead(kept.data, next.data)
-  }
-  return prefix
-}
-
-/**
- * How many trailing characters the batch left untouched. The suffix never
- * reaches into the prefix, exactly as a character-by-character walk stops
- * short of it.
- */
-function commonSuffix(previous: RevealSnapshot | undefined, entries: readonly RevealTextEntry[], prefix: number) {
-  if (previous === undefined) return 0
-  const before = previous.entries
-  const overlap = Math.min(previous.length, entries.length === 0 ? 0 : entries[entries.length - 1]!.start + entries[entries.length - 1]!.data.length) - prefix
-  let suffix = 0
-  const limit = Math.min(before.length, entries.length)
-  for (let back = 1; back <= limit; back += 1) {
-    const kept = before[before.length - back]
-    const next = entries[entries.length - back]
-    if (kept === undefined || next === undefined) break
-    if (kept.node !== next.node) break
-    const room = overlap - suffix
-    if (room <= 0) break
-    if (kept.data === next.data) {
-      suffix += Math.min(next.data.length, room)
-      continue
-    }
-    suffix += Math.min(commonTail(kept.data, next.data), room)
-    break
-  }
-  return suffix
 }
 
 /**
@@ -249,55 +179,14 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       const newMiddle = revealTextSlice(entries, prefix, length - suffix)
 
       // Whether each new character matches one in the old text. With an empty
-      // old middle every character is new and no alignment is needed.
-      const matched = new Uint8Array(newMiddle.length)
-      if (oldMiddle.length > 0) {
-        // A bottom-up common-subsequence length table, walked back to decide
-        // which new characters match the old text.
-        const columns = newMiddle.length + 1
-        const lengths = new Uint16Array((oldMiddle.length + 1) * columns)
-        for (let row = oldMiddle.length - 1; row >= 0; row -= 1) {
-          for (let column = newMiddle.length - 1; column >= 0; column -= 1) {
-            const sameCharacter = oldMiddle.charCodeAt(row) === newMiddle.charCodeAt(column)
-            lengths[row * columns + column] = sameCharacter
-              ? (lengths[(row + 1) * columns + column + 1] ?? 0) + 1
-              : Math.max(lengths[(row + 1) * columns + column] ?? 0, lengths[row * columns + column + 1] ?? 0)
-          }
-        }
-        let matchedCount = 0
-        let row = 0
-        let column = 0
-        while (row < oldMiddle.length && column < newMiddle.length) {
-          if (oldMiddle.charCodeAt(row) === newMiddle.charCodeAt(column)) {
-            matched[column] = 1
-            matchedCount += 1
-            row += 1
-            column += 1
-            continue
-          }
-          // Walk towards the larger table value.
-          const skipOldRow = lengths[(row + 1) * columns + column] ?? 0
-          const skipNewColumn = lengths[row * columns + column + 1] ?? 0
-          const advanceOldRow = skipOldRow >= skipNewColumn
-          if (advanceOldRow) row += 1
-          if (!advanceOldRow) column += 1
-        }
-        if (matchedCount === 0 || newMiddle.length - matchedCount > CHAT_REVEAL_LOCAL_REWRITE_LIMIT) continue
-      }
+      // old middle every character is new and no alignment is needed; a
+      // stretch the batch rewrote rather than closed is given up on.
+      const matched = oldMiddle.length > 0 ? matchedCharacters(oldMiddle, newMiddle) : new Uint8Array(newMiddle.length)
+      if (matched === null) continue
 
       // The unmatched new characters are the batch; consecutive ones merge
       // into one stretch.
-      const addedRanges = []
-      let rangeStart = -1
-      for (let index = 0; index < newMiddle.length; index += 1) {
-        if (matched[index] === 1) {
-          if (rangeStart >= 0) addedRanges.push({ start: rangeStart + prefix, end: index + prefix })
-          rangeStart = -1
-          continue
-        }
-        if (rangeStart < 0) rangeStart = index
-      }
-      if (rangeStart >= 0) addedRanges.push({ start: rangeStart + prefix, end: newMiddle.length + prefix })
+      const addedRanges = addedCharacterRanges(matched, prefix)
       if (addedRanges.length === 0) continue
       // Too many characters at once do not fade: thousands together read as a
       // blur, and the segment count is the character count multiplied into
