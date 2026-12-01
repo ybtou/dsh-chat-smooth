@@ -15,20 +15,6 @@ export interface RewindFile {
   status: 'added' | 'modified' | 'deleted' | 'captured'
 }
 
-export interface RewindPlan {
-  /** Opaque, short-lived host handle binding the confirmation to one session head and work-tree snapshot. */
-  id: string
-  sessionId: string
-  /** Inclusive source event boundary used for the fork. */
-  atSeq: number
-  turn: number
-  laterTurns: number
-  restoreAvailable: boolean
-  /** Why code restoration is unavailable; empty when it is available. */
-  reason: string
-  files: RewindFile[]
-}
-
 export interface ConversationRevision {
   sessionId: string
   sourceSessionId: string | null
@@ -40,18 +26,4 @@ export interface ConversationRevision {
   archived?: boolean
   /** The physical Session no longer exists; archive and navigation are both skipped. */
   missing?: boolean
-}
-
-export interface LogicalConversation {
-  /** The first physical session id; unlike activeSessionId it never changes. */
-  id: string
-  activeSessionId: string
-  revisions: ConversationRevision[]
-}
-
-export interface RewindCommitRequest {
-  planId: string
-  childSessionId: string
-  action: RewindAction
-  restore: boolean
 }

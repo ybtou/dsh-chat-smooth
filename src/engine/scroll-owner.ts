@@ -3,7 +3,7 @@ import { conversationSession, observeSession } from './host'
 import { skin } from './skin'
 import { CHAT_RUNNING_SELECTOR, COMPOSER_SELECTOR, CONVERSATION_SCROLL_SELECTOR, FOLLOW_THRESHOLD_PX, PROCESS_BODY_SELECTOR, SIDEBAR_SLOT_SELECTOR, STREAMING_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
 import { SCROLL_KEYS, SUBMISSION_ROW_SELECTOR, conversationScroller, findFollowTailButton, isScrollbarStrip } from './chat-dom'
-import { SCROLL_EASE_LEAD_PX, easeScroll, isScrollEasing, scrollEasePosition, scrollEnd, stopAllScrollEases, stopScrollEase } from './scroll-ease'
+import { SCROLL_EASE_LEAD_PX, easeScroll, isScrollEasing,scrollEnd, stopAllScrollEases, stopScrollEase } from './scroll-ease'
 
 /**
  * The chat area's scroll positions have one writer (D40): features ask, this module decides on the spring of scroll-ease.ts. Sources rank jump > fold > reader > composer > follow > process; a request below the ease running is refused, and composer, follow and process are refused while the reader holds the container. The reader source is his own position held under a stream's growth.
@@ -554,11 +554,6 @@ export function stopScrollFor(container: Element, source?: ScrollSource) {
   if (source !== undefined && running !== source) return
   stopScrollEase(container)
   easeSources.delete(container)
-}
-
-/** The position the ease last wrote on a container, or null while none runs there. */
-export function scrollPositionFor(container: Element) {
-  return scrollEasePosition(container)
 }
 
 /**

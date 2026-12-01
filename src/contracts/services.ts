@@ -14,16 +14,6 @@ export interface HostAgentTeamsRemote {
   setEnabled(sessionId: string, enabled: boolean): Promise<{ ok: true } | { ok: false, error: { message: string } }>
 }
 
-/** The session's `agentTeam` projection: the saved selection. */
-export interface HostAgentTeamProjection {
-  enabled: boolean
-}
-
-/** The session's `modelSelection` projection: `lastUsed` stays null until the session records a model request. */
-export interface HostModelSelectionProjection {
-  lastUsed: unknown
-}
-
 /** The session list's own snapshot: every row's summary. */
 export interface HostSessionListSnapshot {
   /** `pending` until the host's list has answered; the readers wait for `ready`. */
@@ -45,11 +35,6 @@ export interface HostSessionSummary {
   blank?: boolean
   displayTitle: string
   updatedAt: number
-}
-
-/** Whether a session origin belongs to a child or side conversation hidden from the main sidebar and search lists. */
-export function isNonPrimarySessionOrigin(origin: string | undefined): boolean {
-  return origin === 'subagent' || origin === 'side'
 }
 
 /** The workspace list (`workspaces.list`): the workspace rows, and which sessions are archived. */
@@ -174,18 +159,6 @@ export interface HostPanelActionEntry {
   active?: boolean
 }
 
-/** The owner props of a row in the sidebar's More menu (`sidebar.panellist.actions`). */
-export interface HostPanelActionsProps {
-  /** Customizable panels in the sidebar's own order. */
-  entries: readonly HostPanelActionEntry[]
-  /** Open a panel by id; the sidebar does the selecting. */
-  onOpen(id: string): void
-  /** Pin a panel to the sidebar (true) or unpin it (false); the sidebar's own pin list takes the change. */
-  onPinnedChange(id: string, pinned: boolean): void
-  /** Close the More menu. */
-  onDismiss(): void
-}
-
 /** A slot's own store, as far as the palette presses it (the shortcut reference). */
 export interface HostSlotStore {
   actions: { open(): void, search(query: string): void }
@@ -280,12 +253,6 @@ export interface HostModelGroup {
   models: HostModelEntry[]
 }
 
-/** The host's official provider group: the picker's default, and prefs drops a stored id for it. */
-export const OFFICIAL_MODEL_GROUP = 'deepseek-official'
-
-/** Signed-in account group; it leads when the API-key catalog is empty without a key. */
-export const ACCOUNT_MODEL_GROUP = 'deepseek-account'
-
 /** One model: its id, its name, its own description text, and the reasoning metadata the effort control reads. */
 export interface HostModelEntry {
   id: string
@@ -299,27 +266,6 @@ export interface HostModelEntry {
 export interface HostModelReasoning {
   defaultEffort?: string
   efforts: { id: string, name: string }[]
-}
-
-/** Running and settled tool-call stages carry different fields, hence the optional members. */
-export interface HostChatBlock {
-  /** Set on a settled node; a running block carries none. */
-  kind?: string
-  phase?: string
-  name?: string
-  argsRaw?: string
-  /** Stable across running/settled stages; distinguishes calls when the host reuses a row element. */
-  callId?: string
-  /** The call a settled node reports: its tool name and the raw arguments. */
-  call?: { name: string, argsRaw: string }
-  /** Whether the call failed. */
-  isError?: boolean
-  /** The host's own error, when the call failed. */
-  error?: { code?: string, message?: string, name?: string }
-  /** What the tool reported, as the row's hunks read it. */
-  meta?: unknown
-  /** A settled result's blocks. */
-  content?: { type?: string, text?: string }[]
 }
 
 /** The live status map (`uiSession.sessionStatus`): how each session is doing right now, by id. */
@@ -339,11 +285,6 @@ interface HostSessionStatus {
   running?: boolean
   pendingInteraction?: unknown
   completionUnread?: boolean
-}
-
-/** A subagent as the session list catalogues it: its id, and the ones it started. */
-export interface HostSubagentEntry {
-  id: string
 }
 
 /** One row of the remote session list (`remote.session.list`): its projections, and when it moved. */
@@ -457,22 +398,6 @@ export interface HostUiWorkspaceService {
   startSession(workspaceId?: string): void
 }
 
-/** One turn: its steps in order, its own number, whether it is still open, and how it ended. */
-export interface HostTurn {
-  turn: number
-  status?: string
-  steps: HostStep[]
-  /** When the turn started, on the host's clock. */
-  start?: { time: number }
-  /** Present once the turn closed: when it did, and the host's own reason for it. */
-  end?: { time: number, data: { reason: { kind?: string } } }
-}
-
-/** One step: the blocks it carries, by kind. */
-interface HostStep {
-  data: { get(kind: string): HostAssistantStep | undefined }
-}
-
 /** Assistant block kind and streamed text, where applicable. */
 export interface HostStepBlock {
   kind: string
@@ -528,12 +453,6 @@ interface HostConfigSnapshot {
 /** A host locale namespace's translate seat (`locale.bind(namespace)`). */
 export type HostText = (key: string, params?: Record<string, string | number>) => string
 
-/** `remote.$stream` handle reconnects itself and requires owner disposal. */
-export interface HostStream<Frame> {
-  dispose(): void
-  [Symbol.asyncIterator](): { next(): Promise<HostStreamStep<Frame>> }
-}
-
 /** One step of a stream: the frame, whether the stream ended, and the frame's own acknowledgement. */
 export interface HostStreamStep<Frame> {
   done?: boolean
@@ -551,33 +470,4 @@ export interface HostPermissionOption {
   value: string
   name?: string
   description?: string
-}
-
-/** Session timing and token statistics; zero means no corresponding host row. */
-export interface HostSessionStatsProjection {
-  /** Distinct turns with a closed step, and closed steps: the host row's two counts. */
-  turns: number
-  steps: number
-  llmMs: number
-  toolMs: number
-  ttftMs: number
-  ttftSteps: number
-  decodeMs: number
-  decodeTokens: number
-  dialog?: unknown
-}
-
-/** The token usage projection: the same session's billed tokens, by bucket. */
-export interface HostTokenUsageProjection {
-  uncachedInputTokens: number
-  cacheReadTokens: number
-  cacheWriteTokens: number
-  outputTokens: number
-}
-
-/** Host context-pressure reading; prefer `projectedTokens` over `pressureTokens` when both exist. */
-export interface HostContextPressureProjection {
-  projectedTokens?: number
-  pressureTokens?: number
-  contextWindow?: number
 }

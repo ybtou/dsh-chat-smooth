@@ -12,7 +12,7 @@ import { FEATURES } from '../features'
 import { MAIN_SHEETS } from '../features/sheets'
 import { peerPresent } from './peer-plugin'
 import { peerThemePresent } from './coexist'
-import { handleName, setFeatureRegistry } from './feature'
+import { handleName } from './feature'
 import type { Feature } from './feature'
 import { adoptPrefs, adoptSettingsForm, clearPrefsAttributes, disposePrefsBinding, prefs, subscribePrefs } from './prefs'
 import { installScheduler } from './scheduler'
@@ -38,7 +38,6 @@ function wanted(feature: Feature) {
  *     scheduler, the form binding, the body attributes and the sheets.
  */
 export function installChatMotion(ctx: HostContext) {
-  setFeatureRegistry(FEATURES)
   parkForeignSheets()
   document.body.setAttribute(STYLE_STAMP_ATTR, PACKAGE_NAME)
   adoptPrefs(prefs)

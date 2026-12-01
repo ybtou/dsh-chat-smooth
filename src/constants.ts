@@ -35,7 +35,6 @@ export const SETTINGS_ENTRY_FALLBACK = 'ui-skin-chat-motion'
 /** The marks the engine reads through its skin seam. */
 export const QUIET_ATTR = 'data-dsh-claude-quiet'
 export const READER_HOLD_ATTR = 'data-dsh-claude-reader-hold'
-export const POINTER_CLAIM_ATTR = 'data-dsh-claude-pointer-claim'
 
 /** The fold's own marks. */
 export const CHAT_FOLD_ATTR = 'data-dsh-claude-chat-fold'

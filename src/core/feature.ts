@@ -1,6 +1,4 @@
-import type * as React from 'react'
 import type { Prefs } from '../constants'
-import { peerPresent } from './peer-plugin'
 import type { HostContext } from '@dsh-chat-smooth/engine/host'
 import type { CopyEntries } from './i18n'
 import type { SchedulerCalls } from '@dsh-chat-smooth/engine/scheduler'
@@ -134,22 +132,12 @@ export interface SettingsRowView {
   disabled: boolean
 }
 
-/** One feature's own row controls, by the name its manifest gives each row. */
-export type SettingsRowControls = Readonly<Record<string, React.ComponentType<SettingsRowView>>>
-
 /** The names a manifest's `settingsRows` give their own controls and status lines. */
 export type RowControlNames<M> = M extends { settingsRows: readonly (infer R)[] }
   ? (R extends { control: infer C extends string } ? C : never)
     | (R extends { asideControl: infer A extends string } ? A : never)
     | (R extends { status: infer S extends string } ? S : never)
   : never
-
-/**
- * The controls one feature's settings module exports, keyed by the names its
- * own manifest gives: a name the manifest does not carry, or one it carries and
- * the record leaves out, fails the type check (D76).
- */
-export type SettingsControlsOf<M> = Record<RowControlNames<M>, React.ComponentType<SettingsRowView>>
 
 /** The manifest fields the browser half reads. */
 export type FeatureRuntime = FeatureIdentity & Pick<FeatureFields, 'order' | 'yieldsTo' | 'settingsRows'> & {
@@ -184,32 +172,3 @@ type ReadHandles<M> = M extends { reads: readonly (infer R extends HandleName)[]
  */
 export type FeatureUi<M> = SchedulerCalls & { [K in OwnHandle<M> | ReadHandles<M>]?: Handles[K] }
 
-/** The registry the entry installs from, kept for readers outside the install loop (the settings page). */
-let registry: readonly Feature[] = []
-
-export function setFeatureRegistry(features: readonly Feature[]) {
-  registry = features
-}
-
-/** One settings row in a slot, with the feature that owns it (its copy carries the row's lines). */
-export function settingsRowsOf(slot: SettingsRowSlot) {
-  const out: { feature: Feature, row: FeatureSettingsRow }[] = []
-  for (const feature of registry) {
-    for (const row of feature.settingsRows ?? []) if (row.tab === slot) out.push({ feature, row })
-  }
-  return out
-}
-
-/** The rows whose control stands in the header of the row `parent` names (FeatureSettingsRow.placement). */
-export function headerRowsOf(parent: keyof Prefs) {
-  const out: { feature: Feature, row: FeatureSettingsRow }[] = []
-  for (const feature of registry) {
-    for (const row of feature.settingsRows ?? []) if (row.placement === 'header' && row.parent === parent) out.push({ feature, row })
-  }
-  return out
-}
-
-/** Whether a feature reading this preference stands down right now for a plugin it yields to. */
-export function prefYielded(pref: keyof Prefs) {
-  return registry.some(feature => feature.pref === pref && feature.yieldsTo !== undefined && peerPresent(feature.yieldsTo))
-}

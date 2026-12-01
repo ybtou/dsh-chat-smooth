@@ -1,4 +1,3 @@
-import { subscribeMutations } from '@dsh-chat-smooth/engine/bus'
 import { REWIND_PEER_SHEET_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
 import { REWIND_PEER_PACKAGE } from '@dsh-chat-smooth/contracts/session-rewind'
 import { notifyEnvironmentChange } from './prefs'
@@ -31,8 +30,6 @@ const entrySeen = new Map<PeerPlugin, boolean>()
 const announced = new Map<PeerPlugin, boolean>()
 /** Who hears about any answer changing. */
 const peerListeners: (() => void)[] = []
-/** Stops the head watch; set while at least one listener is subscribed. */
-let stopHeadWatch: (() => void) | null = null
 
 /** Whether the boot list names this plugin's entry. */
 function bootListNames(plugin: PeerPlugin) {
@@ -73,22 +70,6 @@ export function checkPeerPresence() {
   // through the stream they already subscribe to; the one that claims seat
   // keys registers again on its own subscription above.
   notifyEnvironmentChange()
-}
-
-/** The first subscriber starts the head watch and the last stops it. A listener reads `peerPresent` for the plugin it cares about. */
-export function subscribePeerPresence(listener: () => void) {
-  peerListeners.push(listener)
-  if (stopHeadWatch === null) {
-    stopHeadWatch = subscribeMutations(document.head, { childList: true }, checkPeerPresence)
-    announce()
-  }
-  return () => {
-    const at = peerListeners.indexOf(listener)
-    if (at >= 0) peerListeners.splice(at, 1)
-    if (peerListeners.length > 0 || stopHeadWatch === null) return
-    stopHeadWatch()
-    stopHeadWatch = null
-  }
 }
 declare global {
   interface Window {

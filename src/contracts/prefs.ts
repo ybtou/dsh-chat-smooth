@@ -45,11 +45,6 @@ type SpecValue<S> =
 /** The preference object the browser half holds; choice fields keep their value unions. */
 export type Prefs = { [K in PrefKey]: SpecValue<typeof PREFS[K]> }
 
-/** Every preference's shipped default, from the table above. */
-export const PREF_DEFAULTS = Object.freeze(Object.fromEntries(
-  Object.entries(PREFS).map(([key, spec]) => [key, spec.default]),
-)) as unknown as Prefs
-
 /** One preference's value, clamped to its declaration; anything unreadable reads as the default. */
 function clampPref(spec: PrefSpec, raw: unknown): string | boolean {
   switch (spec.type) {

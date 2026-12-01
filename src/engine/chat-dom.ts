@@ -44,8 +44,6 @@ const flowKind = (kind: string) => `[${FLOW_KIND_ATTRIBUTE}="${kind}"]`
 export const USER_ROW_SELECTOR = flowKind(USER_ROW_KIND)
 export const CHAT_USER_ROW_SELECTOR = `${CHAT_FLOW_SELECTOR} ${USER_ROW_SELECTOR}`
 export const SUBMISSION_ROW_SELECTOR = `${USER_ROW_SELECTOR}, ${SUBMISSION_ECHO_SELECTOR}`
-/** Both faces inside the chat column, asked in one query. */
-export const CHAT_ROW_SELECTOR = `${CHAT_USER_ROW_SELECTOR}, ${SUBMISSION_ECHO_SELECTOR}`
 /** The reader's own message rows: a settled user row, or a steering message's row the turn took in. */
 const CHAT_READER_ROW_SELECTOR = `${CHAT_USER_ROW_SELECTOR}, ${CHAT_FLOW_SELECTOR} ${flowKind(STEERING_ROW_KIND)}`
 /** The bubble a steering message stands as until the turn takes it in; it carries no flow kind of its own. */

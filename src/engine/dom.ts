@@ -1,5 +1,3 @@
-import { skin } from './skin'
-
 /** Build a skin element with optional class and text. */
 export function buildElement<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string | null) {
   const element = document.createElement(tag)
@@ -11,19 +9,6 @@ export function buildElement<K extends keyof HTMLElementTagNameMap>(tag: K, clas
 /** Avoid redundant writes: they invalidate styles even when the value is unchanged. */
 export function setAttributeIfChanged(element: Element, name: string, value: string) {
   if (element.getAttribute(name) !== value) element.setAttribute(name, value)
-}
-
-/**
- * Mutate a lone text node in place for frequent updates. Replacing it through
- * `textContent` changes structure and can trigger document-wide `:has()` recalculation.
- */
-export function writeTextInPlace(element: Element, text: string) {
-  const node = element.firstChild
-  if (node instanceof Text && node.nextSibling === null) {
-    if (node.data !== text) node.data = text
-    return
-  }
-  element.textContent = text
 }
 
 /** Safe `closest` for event/walk targets; non-Element targets return null. */
@@ -39,32 +24,6 @@ export function inlineStyleAbove(element: Element, property: string): string {
     if (value !== '') return value
   }
   return ''
-}
-
-/** A local name: a camelCase identifier, which is what the host's CSS modules name their parts. */
-const LOCAL_NAME = /^[a-z][A-Za-z0-9]*$/
-
-/**
- * Extract the stable local segment from `<hash>_<local>` or `_<local>_<hash>_<n>` (D3).
- * camelCase distinguishes overlapping shapes from hash segments; compare names whole, never as substrings.
- */
-export function localClassName(token: string): string | null {
-  const parts = token.split('_')
-  if (parts.length < 2) return null
-  const last = parts[parts.length - 1]
-  if (parts[0] !== '') return LOCAL_NAME.test(last) ? last : null
-  // `_<local>_<hash>_<n>`: the local name is the second segment; `_<hash>_<local>`:
-  // the hash holds the underscore, so the local name is the last segment.
-  return LOCAL_NAME.test(parts[1]) ? parts[1] : LOCAL_NAME.test(last) ? last : null
-}
-
-/** Whole-token skin prefix distinguishes skin nodes from host and other plugins (D3, D73). */
-export function hasSkinClass(element: Element): boolean {
-  const prefix = skin().classPrefix
-  for (const token of element.classList) {
-    if (token.startsWith(prefix)) return true
-  }
-  return false
 }
 
 /** What a reader can see: no `display: none`, no `visibility: hidden`, no zero opacity. */

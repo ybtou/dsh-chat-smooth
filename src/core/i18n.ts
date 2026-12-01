@@ -28,12 +28,6 @@ export function hostChatSeat(ctx?: HostContext | null): HostText | null {
   return typeof locale?.bind === 'function' ? locale.bind('chat') : null
 }
 
-/** A missing translation or an unchanged key uses `fallback`. */
-export function hostChatCopy(key: string, fallback: string, ctx?: HostContext | null) {
-  const text = hostChatSeat(ctx)?.(key)
-  return typeof text === 'string' && text !== '' && text !== key ? text : fallback
-}
-
 function fillTemplate(text: string, params?: CopyParams) {
   if (!params) return text
   return text.replace(/\{(\w+)\}/g, (match, name: string) => Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match)
@@ -64,11 +58,4 @@ export function featureCopy(entries: CopyEntries, key: string, params?: CopyPara
 
 export function createCopy<C extends CopyEntries>(entries: C) {
   return (key: keyof C & string, params?: CopyParams) => featureCopy(entries, key, params)
-}
-
-/** The account-hold reproduction follows its own locale preference, independently of the shell. */
-export function copyIn(entries: CopyEntries, key: string, locale: string, params?: CopyParams) {
-  const pair = entries[key]
-  const text = pair === undefined ? '' : (pair[locale] || pair[COPY_FALLBACK_LOCALE] || '')
-  return fillTemplate(text === '' ? key : text, params)
 }

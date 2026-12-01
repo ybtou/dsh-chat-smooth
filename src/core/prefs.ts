@@ -99,11 +99,6 @@ export function clearPrefsAttributes() {
   document.body.removeAttribute(MOTION_ATTR)
 }
 
-/** Write a partial change through the host's form; null means it carries no values yet. */
-export function savePrefs(patch: Record<string, unknown>) {
-  return binding.save(patch)
-}
-
 /** Release the form subscriptions. */
 export function disposePrefsBinding() {
   binding.dispose()
