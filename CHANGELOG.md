@@ -4,6 +4,25 @@ Visible changes in every release. A minor version adds features, a patch changes
 
 This file records every release from 0.1.3 onward; 0.1.1 and 0.1.2 are not listed separately.
 
+## [0.3.3] — 2026-12-02
+
+### Changed
+
+- Folding runs another gear faster: 0.55 → 0.63px/ms, floor 330 → 287ms and ceiling 560 → 487ms, so a 174px span takes 287ms over 19 frames instead of 330ms.
+
+## [0.3.2] — 2026-12-02
+
+### Added
+
+- The build version is written onto the page: `body[data-dsh-chat-smooth-version]` carries the `package.json` version the window was built from, so telling which build is running no longer needs a token to be probed for.
+
+## [0.3.1] — 2026-12-02
+
+### Fixed
+
+- Folding on a busy page showed no animation: the duration is a gear slower and gives the page's real frame rate enough frames (0.85 → 0.55px/ms, floor 220 → 330ms, ceiling 460 → 560ms) and the pre-roll wait no longer eats itself; opening uses the eased curve everywhere, and the short-span special case is gone.
+- The first frame of an unfold was already halfway: `play()` and `currentTime = 0` are split across two frames, so the rewind lands before playback and the first frame starts from zero.
+
 ## [0.3.0] — 2026-12-01
 
 ### Added
