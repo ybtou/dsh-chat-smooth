@@ -1,6 +1,6 @@
 import type * as React from 'react'
 import type { Prefs } from '../constants'
-import { peerPresent } from '../shared/peer-plugin'
+import { peerPresent } from './peer-plugin'
 import type { HostContext } from '@dsh-chat-smooth/engine/host'
 import type { CopyEntries } from './i18n'
 import type { SchedulerCalls } from '@dsh-chat-smooth/engine/scheduler'
@@ -43,7 +43,7 @@ export interface FeatureFields {
   contracts: string[]
 }
 
-/** A plugin that owns behaviour this skin also carries (shared/peer-plugin.ts). */
+/** A plugin that owns behaviour this skin also carries (core/peer-plugin.ts). */
 export type PeerPlugin = 'dsh-chat-ux' | 'dsh-rewind'
 
 export type FeatureStylesheet = FeatureStylesheetFile | FeatureStylesheetGenerated

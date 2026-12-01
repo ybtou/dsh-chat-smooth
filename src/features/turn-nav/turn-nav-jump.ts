@@ -3,7 +3,7 @@ import { conversationSessionId, findConversationSession, findForeground } from '
 import { easeScrollFor, holdReader, scrollPositionFor, writeScroll } from '@dsh-chat-smooth/engine/scroll-owner'
 import { motionReduced } from '../../core/prefs'
 import { motionMs } from '../../shared/motion'
-import type { createTurnNavHost } from '../../shared/turn-nav-host'
+import type { createTurnNavHost } from './turn-nav-host'
 
 /** On the first row of the turn a jump landed on, while its line shows. */
 const TURN_NAV_LANDED_ATTR = 'data-dsh-claude-turn-nav-landed'

@@ -1,6 +1,6 @@
 import { requestFrame } from '@dsh-chat-smooth/engine/frame'
 import { closestConversationSession, conversationSessionId, findChatTarget, findConversationSession, sessionOutline } from '@dsh-chat-smooth/engine/host'
-import { hostChatSeat } from '../core/i18n'
+import { hostChatSeat } from '../../core/i18n'
 import { CONVERSATION_SCROLL_SELECTOR, TURN_RAIL_CURRENT_SELECTOR, TURN_RAIL_INSET, TURN_RAIL_MARK_SELECTOR, TURN_RAIL_PITCH, TURN_RAIL_SCROLLER_SELECTOR, TURN_RAIL_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
 import { closestFrom } from '@dsh-chat-smooth/engine/dom'
 import type { HostContext, HostText } from '@dsh-chat-smooth/engine/host'

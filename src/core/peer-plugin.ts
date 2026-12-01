@@ -1,10 +1,10 @@
 import { subscribeMutations } from '@dsh-chat-smooth/engine/bus'
 import { REWIND_PEER_SHEET_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
 import { REWIND_PEER_PACKAGE } from '@dsh-chat-smooth/contracts/session-rewind'
-import { notifyEnvironmentChange } from '../core/prefs'
-import { parkForeignSheets } from '../core/stylesheet'
+import { notifyEnvironmentChange } from './prefs'
+import { parkForeignSheets } from './stylesheet'
 import { notifyAll } from '@dsh-chat-smooth/engine/notify'
-import type { PeerPlugin } from '../core/feature'
+import type { PeerPlugin } from './feature'
 
 /**
  * Other plugins that own behaviour this skin also carries. dsh-chat-ux owns the
