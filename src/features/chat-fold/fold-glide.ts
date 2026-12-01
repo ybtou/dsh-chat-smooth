@@ -95,10 +95,19 @@ export function installChatFoldGlide() {
     // way up, and the reader sees it appear instead of grow. Held on its first
     // keyframe until the next frame, the roll starts from a frame that is painted.
     growing.pause()
-    requestFrame({ write: () => { if (growing.playState === 'paused') growing.play() } })
+    // Resume from the first keyframe, inside the write of a frame this roll can
+    // paint in. A frame lost between this write and the next paint still counts
+    // against the roll — the timeline does not wait — which is why a short
+    // stretch is given a longer duration than its distance alone would.
+    const startRoll = () => {
+      if (growing.playState !== 'paused') return
+      growing.play()
+      growing.currentTime = 0
+    }
+    requestFrame({ write: startRoll })
     // A page that stops painting (a hidden tab) postpones that frame; the clip
     // this roll installed must not outlive the wait.
-    window.setTimeout(() => { if (growing.playState === 'paused') growing.play() }, FOLD_ROLL_BACKSTOP_MS)
+    window.setTimeout(startRoll, FOLD_ROLL_BACKSTOP_MS)
     stopBusyWatch = replaceWait(stopBusyWatch, foldKeepBusy(growing))
     growing.onfinish = () => {
       growing.cancel()

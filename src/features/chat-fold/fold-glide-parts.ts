@@ -15,6 +15,10 @@ export const FOLD_ROLL_MIN_MS = 160
 export const FOLD_ROLL_MAX_MS = 320
 /** Share of the duration the offscreen stretch is squeezed into: nobody watches it move. */
 export const FOLD_OFFSCREEN_SHARE = 0.1
+/** Below this stretch a roll carries too few frames for the glide curve: its first fifth covers half the distance. */
+export const FOLD_SHORT_SPAN_PX = 64
+/** Shortest roll over a short stretch: one frame lost to layout there would eat a fifth of a 160ms roll and land half way out. */
+export const FOLD_ROLL_SHORT_MS = 240
 /** An intent older than this is no longer trustworthy (no layout change followed, or it came from elsewhere). */
 export const FOLD_INTENT_TTL_MS = 500
 export { FOLD_SKIPPED_CONTROL_SELECTOR, FOLD_TOGGLE_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
@@ -85,7 +89,11 @@ const round2 = (value: number) => Math.round(value * 100) / 100
    otherwise four pixels of it survive the animation and leave only when React unmounts, which looks
    like the fold stopping short, waiting, and moving once more. */
 export function foldRollKeys(target: HTMLElement, from: number, to: number, visible: number): Keyframe[] {
-  const glide = motionEase('--dsh-claude-ease-glide')
+  // A short stretch is a handful of frames tall: one row of a process group moves
+  // 33px in nine frames, and the glide curve puts half of that into its first fifth,
+  // so the first frame that paints already shows it half way out and the reader sees
+  // no opening at all. The roll curve starts gently and spreads such a stretch evenly.
+  const glide = motionEase(Math.abs(to - from) < FOLD_SHORT_SPAN_PX ? '--dsh-claude-ease-roll' : '--dsh-claude-ease-glide')
   const padding = to <= 0.5 ? foldOwnPadding(target) : null
   const span = to - from
   // Where the visible stretch begins: the height at which the part still on
@@ -145,7 +153,10 @@ export function foldHeightCapped(target: HTMLElement) {
 /** Run one roll and report the duration the busy window and the click's backstop are sized from. */
 export function foldRoll(target: HTMLElement, from: number, to: number, reach = () => foldVisibleReach(target)) {
   const visible = reach()
-  const duration = foldRollDuration(visible)
+  // A short stretch keeps the length a distance at normal speed would give it only if the
+  // frames arrive on time; one row of a process group travels 33px, and a single stalled
+  // frame on the way out would then be a visible share of the whole movement.
+  const duration = Math.max(foldRollDuration(visible), Math.abs(to - from) < FOLD_SHORT_SPAN_PX ? FOLD_ROLL_SHORT_MS : 0)
   markChatFoldBusy(duration)
   const roll = target.animate(foldRollKeys(target, from, to, visible), { duration, easing: 'linear', fill: 'both' })
   return { roll, duration }
