@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "聊天区顺滑动效",
+    "description": "会话区的缓动滚动、新文字淡入、折叠动画与长会话排版。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

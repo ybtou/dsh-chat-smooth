@@ -1,0 +1,95 @@
+# Changelog
+
+Visible changes in every release. A minor version adds features, a patch changes behaviour, and the major version moves only when the shape of the plugin's settings or host contract changes.
+
+This file records every release from 0.1.3 onward; 0.1.1 and 0.1.2 are not listed separately.
+
+## [0.2.9] — 2026-12-01
+
+### Changed
+
+- Folding runs a gear slower, three tenths more frames for the same animation at 60Hz: 0.85px/ms, 330ms for short spans, floor raised to 220ms and ceiling to 460ms, with the curve boundary raised to 380ms to match.
+- Plugin metadata added: an icon, bilingual titles and descriptions, the detail page text, and the bilingual READMEs, changelog, licence and third-party notices.
+
+## [0.2.8] — 2026-12-01
+
+### Changed
+
+- Removed 192 unreferenced exports and a feature registry nothing read: 21 files, 944 lines, and the bundle from 229882 to 225315 bytes.
+
+## [0.2.7] — 2026-12-01
+
+### Changed
+
+- Stylesheet order, the handle contract and fold geometry each live in one place: `src/features/sheets.ts` and `src/core/handles.ts` were added, `core` no longer imports a feature, and the fold geometry became nine modules under `glide/`.
+
+## [0.2.6] — 2026-12-01
+
+### Fixed
+
+- Rows of one or two hundred pixels now grow from the first frame: the leading padding is compressed on the way open, so the first frame starts at 33 pixels instead of 55, the curve is chosen by how much of the span one dropped frame covers, and the start waits for a frame that arrives on time.
+
+## [0.2.5] — 2026-12-01
+
+### Fixed
+
+- A process group holding a single line now shows its animation: a span shorter than 64 pixels gets a longer duration and a gentler opening curve, so the first frame no longer covers half the distance.
+
+## [0.2.4] — 2026-12-01
+
+### Fixed
+
+- Unfolding is no longer rejected by the height-ceiling test, which now looks at the element's current laid-out height.
+- Visible distance is measured against the viewport alone, so an ancestor that has not grown yet can no longer clip it and the curve no longer rushes and then flattens.
+
+## [0.2.3] — 2026-12-01
+
+### Fixed
+
+- Rows inside a process group no longer skip layout at an estimated height, which had shifted row heights within the group.
+
+## [0.2.2] — 2026-12-01
+
+### Removed
+
+- The turn rail on the left edge of a conversation is gone, along with its turn cards, `Alt+↑/↓` jumps and the "message navigation position" setting; the host's own rail is no longer covered.
+- The back-to-bottom button no longer makes room for the rail.
+
+### Changed
+
+- Four preferences instead of five, five stylesheets instead of six.
+
+## [0.2.1] — 2026-12-01
+
+### Fixed
+
+- The column twitched for seconds when switching into a conversation that was streaming: the remaining distance now uses wall-clock time instead of the animation clock.
+- Streaming felt harsh and tables jumped: slide duration follows the interval between arrivals and the curve eases at both ends.
+- One frame leaked at the end-of-output shrink.
+- A strip and a pause were left behind when a fold closed: the keyframes compress the element's own padding too.
+- A process body clamped by the host's ceiling was taken over, leaving a gap and a jump.
+- The row cache treated a skipped row's placeholder height as its real height.
+
+## [0.2.0] — 2026-12-01
+
+### Fixed
+
+- The conversation turn rail never appeared: it now locates the host's native `nav` structure.
+
+### Changed
+
+- The navigation feature was split into four files by responsibility, and `src/shared` stopped referring to `core` and `features`.
+
+## [0.1.3] — 2026-12-01
+
+### Fixed
+
+- Columns of a markdown table jumped while streaming: the slide now runs at a fixed speed over distance with a linear curve, carry capped in both directions.
+
+### Changed
+
+- A development log was added at the repository root.
+
+## [0.1.0] — 2026-12-01
+
+First release: six chat-area features separated from the theme package `dsh-claude-style` 0.22.6 into a plugin of their own — new-text fade, streaming follow, folding and the reasoning window, answer anchor, long-conversation row skipping and turn navigation. The plugin stamps the page and carries its own package name, so its style scope, settings namespace and stylesheet marker stay separate from the theme package; motion tokens come from `src/theme/tokens.ts` alone.

@@ -4,6 +4,7 @@
   "version": "0.2.9",
   "type": "module",
   "main": "lib/host/index.js",
+  "icon": "./icon.svg",
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit"
@@ -11,6 +12,7 @@
   "exports": {
     ".": "./lib/host/index.js",
     "./client": "./lib/client.js",
+    "./icon": "./icon.svg",
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
@@ -40,7 +42,9 @@
   "files": [
     "lib",
     "cordis.patch.yml",
+    "icon.svg",
     "locale/*.json",
+    "docs",
     "README.md",
     "README.zh.md",
     "CHANGELOG.md",
