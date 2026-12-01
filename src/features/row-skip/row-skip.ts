@@ -117,8 +117,11 @@ export function install() {
         const laidOutHeights = new Map<HTMLElement, number>()
         cancelFrame = requestFrame({
           read() {
-            // A row under a hidden element waits for the flip that shows it.
-            laidOut = [...queued].filter(row => row.isConnected && row.checkVisibility())
+            // A row under a hidden element waits for the flip that shows it. A
+            // row the stylesheet is skipping waits too: its box is the placeholder
+            // it was given, and taking that for the row's height would stand every
+            // later mount at the placeholder's size.
+            laidOut = [...queued].filter(row => row.isConnected && row.checkVisibility({ contentVisibilityAuto: true }))
             for (const row of laidOut) laidOutHeights.set(row, row.getBoundingClientRect().height)
           },
           write() {
