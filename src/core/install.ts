@@ -9,6 +9,7 @@ import type { HostContext } from '@dsh-chat-smooth/engine/host'
 import { reportFeatureFailure } from '@dsh-chat-smooth/engine/scheduler'
 import { PACKAGE_NAME, STYLE_STAMP_ATTR } from '../constants'
 import { FEATURES } from '../features'
+import { MAIN_SHEETS } from '../features/sheets'
 import { peerPresent } from './peer-plugin'
 import { peerThemePresent } from './coexist'
 import { handleName, setFeatureRegistry } from './feature'
@@ -41,7 +42,7 @@ export function installChatMotion(ctx: HostContext) {
   parkForeignSheets()
   document.body.setAttribute(STYLE_STAMP_ATTR, PACKAGE_NAME)
   adoptPrefs(prefs)
-  const stopSheet = mountMainStylesheet()
+  const stopSheet = mountMainStylesheet(MAIN_SHEETS)
   adoptSettingsForm(ctx)
 
   const order = [...FEATURES].sort((left, right) => left.order - right.order)

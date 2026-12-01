@@ -8,7 +8,7 @@
 
 这一版不动行为，只把三份需要人记两遍的事实收成一份。改完的类型检查与构建都通过，真机逐帧曲线与 0.2.6 一致。
 
-- **样式表顺序**：新增 `src/features/sheets.ts`。挂哪几张、什么顺序，从此只写在各 feature manifest 的 `stylesheets` 与 `rank` 里；`sheets.ts` 只留一份「文件名 → css 文本」的映射，因为 esbuild 只能通过写在源码里的路径导入样式表。`src/core/stylesheet.ts` 改为消费 `MAIN_SHEETS`，不再亲手列五条 css。manifest 若写了一个没有对应导入的文件，构建到挂载时会抛错，不会静默少挂一张表。生成型表（`generated`）与由 feature 自挂的表（`scope: 'feature' | 'surface'`）不并入主表，各自的挂法不变。
+- **样式表顺序**：新增 `src/features/sheets.ts`。挂哪几张、什么顺序，从此只写在各 feature manifest 的 `stylesheets` 与 `rank` 里；`sheets.ts` 只留一份「文件名 → css 文本」的映射，因为 esbuild 只能通过写在源码里的路径导入样式表。`src/core/stylesheet.ts` 不再亲手列五条 css，也不再认任何 feature——`mountMainStylesheet(sheets)` 由装配点 `src/core/install.ts` 把 `MAIN_SHEETS` 递进去，core 里除装配点外没有指向 feature 的引用。manifest 若写了一个没有对应导入的文件，构建到挂载时会抛错，不会静默少挂一张表。生成型表（`generated`）与由 feature 自挂的表（`scope: 'feature' | 'surface'`）不并入主表，各自的挂法不变。
 - **handle 契约**：新增 `src/core/handles.ts`，把 `ChatFoldHandle`、`ChatSendHandle`、`FeatureHandles`、`Handles`、`HandleName`、`Ui` 从 `src/core/scheduler.ts` 移出。`scheduler.ts` 现在只剩装配，`core` 里不再有 import 任何 feature 的边。没放进 `contracts`：那一层是叶子，不能依赖 engine 的 `FeatureHandle`，否则会结成 `contracts → engine` 的环。
 - **`fold-glide-parts.ts` 拆开**：314 行、六件事的一个文件，拆成 `src/features/chat-fold/glide/` 下九个模块——`busy`（忙标记）、`geometry`（可见距离、时长、上限判据）、`keys`（关键帧与内边距）、`roll`（建动画）、`start`（等稳定帧再起播）、`selectors`（选择器与常量）、`targets`（从点击行找目标）、`wait`（等宿主收完再交还跟随）、`clip`（接管高度前的准备）。原文件删除，四个引用处改指新模块。
 

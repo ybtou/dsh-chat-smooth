@@ -1,7 +1,8 @@
 /**
  * The two tables this half mounts: the main one, carrying the token block and
- * the feature sheets in the rank order their manifests declare (features/sheets),
- * and the reveal's step rules, which stand only while the reveal runs (D108).
+ * the feature sheets in the rank order their manifests declare, handed in by
+ * the install (features/sheets), and the reveal's step rules, which stand only
+ * while the reveal runs (D108).
  * Both go through the engine's mount, so each carries the package's tag and
  * only its own generation may remove it.
  */
@@ -9,7 +10,6 @@
 import { mountStylesheet, parkForeignSheets as park } from '@dsh-chat-smooth/engine/stylesheet'
 import { FOREIGN_SHEET_TAG, PACKAGE_NAME, REVEAL_PLUGIN_CSS, REVEAL_STYLE_ID, STYLE_ID, STYLE_PLUGIN_CSS } from '../constants'
 import { TOKEN_CSS } from '../theme/tokens'
-import { MAIN_SHEETS } from '../features/sheets'
 
 /** The selector an untagged stylesheet wears before this package claims the head's sheets. */
 const UNTAGGED_SHEET_SELECTOR = 'head > style:not([data-plugin])'
@@ -19,11 +19,16 @@ export function parkForeignSheets() {
   park(UNTAGGED_SHEET_SELECTOR, STYLE_ID, FOREIGN_SHEET_TAG)
 }
 
-/** Mount the token block and the feature sheets; @returns the stop for this generation. */
-export function mountMainStylesheet() {
+/**
+ * Mount the token block and the sheets the install hands in.
+ *
+ * @param sheets - the feature sheets in rank order; the token block goes first.
+ * @returns the stop for this generation.
+ */
+export function mountMainStylesheet(sheets: readonly string[]) {
   return mountStylesheet({
     id: STYLE_ID,
-    text: [TOKEN_CSS, ...MAIN_SHEETS].join('\n'),
+    text: [TOKEN_CSS, ...sheets].join('\n'),
     packageName: PACKAGE_NAME,
     pluginCss: STYLE_PLUGIN_CSS,
   })
