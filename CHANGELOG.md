@@ -4,6 +4,12 @@ Visible changes in every release. A minor version adds features, a patch changes
 
 This file records every release from 0.1.3 onward; 0.1.1 and 0.1.2 are not listed separately.
 
+## [0.4.1] — 2026-12-02
+
+### Added
+
+* Git installs can now be updated from inside the plugin. The banner reads the version from the default branch's `package.json` and the commit from `commits/main`, then hands both to `updateBundle` as a `github:ybtou/dsh-chat-smooth#<sha>` spec. pnpm 12 refuses to run `prepare` for a Git-hosted package until its build key is approved; the plugin approves `pendingBuilds` and retries in the same action, so one click finishes the update.
+
 ## [0.4.0] — 2026-12-02
 
 ### Changed

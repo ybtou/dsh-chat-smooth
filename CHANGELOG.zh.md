@@ -4,6 +4,12 @@
 
 本文件从 0.1.3 起逐版记录，0.1.1 与 0.1.2 未单独列出。
 
+## [0.4.1] — 2026-12-02
+
+### 新增
+
+* Git 安装的副本也能在插件内一键更新：横幅从默认分支的 `package.json` 读版本、从 `commits/main` 读提交，拼成 `github:ybtou/dsh-chat-smooth#<sha>` 交给 `updateBundle`。pnpm 12 对 Git 宿主包默认不跑 `prepare`，插件在同一动作里自动批准 `pendingBuilds` 并重试，一次点击即可完成更新。
+
 ## [0.4.0] — 2026-12-02
 
 ### 变更
