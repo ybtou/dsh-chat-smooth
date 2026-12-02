@@ -3,9 +3,5 @@
     "title": "聊天区顺滑动效",
     "description": "会话区的缓动滚动、新文字淡入、折叠动画与长会话排版。",
     "detail": "docs/DETAIL.zh.md"
-  },
-  "chatUpdateTitle": "在线更新",
-  "chatUpdateDesc": "启动后向发布页查询新版本；查到更新版本时，在本插件的详情页里给出更新入口。",
-  "chatUpdateOn": "检查",
-  "chatUpdateOff": "关闭"
+  }
 }

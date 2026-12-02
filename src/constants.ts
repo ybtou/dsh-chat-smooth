@@ -67,35 +67,6 @@ export const CARET_HOST_ATTR = 'data-dsh-claude-caret-host'
 /** A plain field the host laid in the composer seat; its caret is measured through a mirror. */
 export const CARET_FIELD_ATTR = 'data-dsh-claude-field'
 
-/**
- * Where this project publishes: a GitHub release and a registry version. A page
- * reads both and keeps the newer, because either may be published first and
- * neither alone is the whole answer.
- */
-export const UPDATE_RELEASE_URL = 'https://api.github.com/repos/ybtou/dsh-chat-smooth/releases/latest'
-/**
- * The commit a release tag stands on. A Git copy is moved by a spec pinned to a
- * full commit, and a release names its tag rather than the commit behind it, so
- * the two are read apart.
- */
-export const UPDATE_COMMIT_BASE = 'https://api.github.com/repos/ybtou/dsh-chat-smooth/commits'
-/** How often a page left open for days asks again. */
-export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
-/** The first ask waits until the session's own first frames are done. */
-export const UPDATE_FIRST_CHECK_MS = 8 * 1000
-/** A failed ask (offline, blocked origin) comes back sooner than the interval. */
-export const UPDATE_RETRY_MS = 10 * 60 * 1000
-/** The repository a git copy of this package is installed from. */
-export const UPDATE_REPO_SPEC = 'github:ybtou/dsh-chat-smooth'
-
-/**
- * The detail section this package draws on its own page: the mark the stylesheet
- * keys on, and the registry read beside the repository feed. A registry copy is
- * moved to a published version, a Git copy to a commit, so the two are read apart.
- */
-export const UPDATE_SECTION_ATTR = 'data-dsh-claude-update-section'
-export const UPDATE_REGISTRY_URL = `https://registry.npmjs.org/${PACKAGE_NAME}/latest`
-
 /** The reveal's own sheet: mounted with the feature, gone when it goes (D108). */
 export const REVEAL_STYLE_ID = 'dsh-chat-smooth-reveal'
 export const REVEAL_PLUGIN_CSS = `${PACKAGE_NAME}/reveal.css`

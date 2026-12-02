@@ -3,9 +3,5 @@
     "title": "Chat smooth motion",
     "description": "Eased scrolling, fading text, smooth folding and long-conversation layout for the chat area.",
     "detail": "docs/DETAIL.md"
-  },
-  "chatUpdateTitle": "Update check",
-  "chatUpdateDesc": "Asks the release feed for a newer build; a later one is offered in this plugin's own detail page.",
-  "chatUpdateOn": "Check",
-  "chatUpdateOff": "Off"
+  }
 }

@@ -23,7 +23,6 @@
 | 流式跟随 | 仍在跟随底部时，追加的内容从下缘滑上来，滚动位置按临界阻尼收敛 | `data-conversation-scroll`、`data-chat-following-tail` |
 | 回答锚定 | 打开后，新一轮回答开始时把首行送到视口固定高度 | `data-chat-flow-kind` |
 | 长会话排版 | 会话很长时，离屏的对话行按上次真实高度跳过排版 | `data-chat-flow`、`data-row-key` |
-| 在线更新 | 发布页的版本比当前安装的新时，在页面右下角提示；宿主能更新的副本交给宿主，按路径安装的给出手动命令 | 不依赖会话区标记，读远端 `package.json` 与宿主的插件清单 |
 
 折叠的三条细节值得单独说：收起时先让高度走完再交给宿主卸载正文，展开时先让宿主插入正文再从 0 滚开；时长跟着行程走，短行程约 287ms，长行程按 0.63px/ms 计算、487ms 封顶，60Hz 上大致 18–29 帧；起手用缓曲线，掉帧时不会一帧吃掉半程。
 
@@ -31,24 +30,14 @@
 
 ## 安装
 
-插件由 DSH 的 profile 加载。包出现在 `dependencies` 里还不够，必须同时在 `dsh.profile.bundles` 里登记。
+插件由 DSH 的 profile 加载。包出现在 `dependencies` 里还不够，必须同时在 `dsh.profile.bundles` 里登记；下面两条命令会把两件事一起做。
 
-把已发布的包写进 profile 的 `package.json`：
-
-```json
-{
-  "dependencies": {
-    "dsh-chat-smooth": "^0.4.0"
-  },
-  "dsh": {
-    "profile": {
-      "bundles": ["dsh-chat-smooth"]
-    }
-  }
-}
+```bash
+dsh plugin --profile web add dsh-chat-smooth                  # npm 包
+dsh plugin --profile web add ybtou/dsh-chat-smooth#dist       # GitHub 发布分支
 ```
 
-在 profile 目录里 `npm install`，然后重启 DeepSeekRuntime，插件在侧栏的插件页里出现。需要 DSH ≥ 0.2.2-rc.3。
+第二条装的是 `dist` 分支：每次发布时打好的构建产物，装完不用再构建。同一时刻只启用一份。需要 DSH ≥ 0.2.2-rc.3，装完重启 DeepSeekRuntime，插件在侧栏的插件页里出现。
 
 ### 改完源码之后
 
@@ -88,12 +77,6 @@ git clone https://github.com/ybtou/dsh-chat-smooth.git
 | 开关 | 默认 | 作用 |
 | --- | --- | --- |
 | 回答锚定 | 关 | 与主题类插件争夺同一滚动位置，默认关闭。 |
-
-**设置 → 通用**
-
-| 开关 | 默认 | 作用 |
-| --- | --- | --- |
-| 在线更新 | 检查 | 启动后向发布页查询有没有新版本，有就在右下角提示；关掉后不查询。 |
 
 系统报告 `prefers-reduced-motion: reduce` 时，折叠与滚动直接到位、淡入不跑，插件照常工作。
 

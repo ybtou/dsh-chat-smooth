@@ -17,11 +17,6 @@ export const CARET_MOTION_OFF = 'off'
 export const CARET_MOTION_TYPING = 'typing'
 export const CARET_MOTIONS = [CARET_MOTION_TYPING, CARET_MOTION_OFF] as const
 
-/** The release check: `on` asks the feed once per launch, `off` never does. */
-export const CHAT_UPDATE_OFF = 'off'
-export const CHAT_UPDATE_ON = 'on'
-export const CHAT_UPDATE_MODES = [CHAT_UPDATE_ON, CHAT_UPDATE_OFF] as const
-
 export const REASONING_DISPLAY_CONTINUOUS = 'continuous'
 export const REASONING_DISPLAY_STEPPED = 'stepped'
 export const REASONING_DISPLAY_COLLAPSED = 'collapsed'
@@ -33,7 +28,7 @@ interface ChoiceSpec { readonly type: 'choice', readonly values: readonly string
 /** One preference's declaration: its type, its default and what its type adds to that. */
 export type PrefSpec = BooleanSpec | ChoiceSpec
 
-/** The six switches, in the order the settings rows read them. */
+/** The five switches, in the order the settings rows read them. */
 export const PREFS = {
   /** The fold's glide and the follow's slide stand under this one switch, the way the theme's chat area did. */
   chatAnimations: { type: 'boolean', default: true },
@@ -43,8 +38,6 @@ export const PREFS = {
   /** How a reasoning window shows its body: streaming, stepped by paragraph, or closed until asked. */
   reasoningDisplay: { type: 'choice', values: REASONING_DISPLAYS, default: REASONING_DISPLAY_STEPPED },
   answerAnchor: { type: 'boolean', default: false },
-  /** Whether this package asks the feed for a later build and offers it. */
-  chatUpdate: { type: 'choice', values: CHAT_UPDATE_MODES, default: CHAT_UPDATE_ON },
 } as const satisfies Record<string, PrefSpec>
 
 /** One preference's key. */

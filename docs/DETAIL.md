@@ -32,12 +32,6 @@ The composer's native caret is hidden and a two-pixel layer is drawn over the in
 
 The layer falls back to the native caret whenever a measurement cannot be trusted — an empty line with no probe, a collapsed selection that left the field, a field scrolled out of view.
 
-## Online update
-
-Six hours after the page loads and every six hours after that, the plugin reads the published `package.json` and compares its version with the one this build was made from. A newer version puts a note at the lower right of the page.
-
-The update button asks the host's plugin inventory what kind of copy is installed. A registry copy is handed to the host's own updater and the note reports the result. A copy installed by path, or pinned to a commit, gets the command to run in its own folder instead. Closing the note remembers that version, and it is not offered again.
-
 ## Settings
 
 **Settings → Motion**
@@ -54,12 +48,6 @@ The update button asks the host's plugin inventory what kind of copy is installe
 | Switch | Default | Effect |
 | --- | --- | --- |
 | Answer anchor | Off | See "Answer anchor" above. |
-
-**Settings → General**
-
-| Switch | Default | Effect |
-| --- | --- | --- |
-| Online update | Check | See "Online update" above. Off stops the version check entirely. |
 
 ## Reduced motion
 

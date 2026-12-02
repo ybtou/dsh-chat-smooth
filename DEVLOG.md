@@ -2,6 +2,22 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.6 — 2026-12-02
+
+### 变更：更新交给上游那套做法，安装走 `dsh plugin add`
+
+插件自绘的更新入口整套撤掉。上游 `nwflower/dsh-claude-style` 没有插件内更新界面，它的 README 只给两条安装命令：npm 包，或 `#dist` 发布分支；更新就是重装。这一版照这个形状来。
+
+改动：
+
+- 删 `src/features/chat-update/` 整个目录（`apply.ts`、`check.ts`、`feed.ts`、`installed.ts`、`known.ts`、`copy.ts`、`detail/{card,offer,remote,section}.ts`、manifest 与样式表）。
+- 删 `src/constants.ts` 的 `UPDATE_*` 八条、`src/contracts/prefs.ts` 的 `CHAT_UPDATE_*` 与 `PREFS.chatUpdate`、`src/core/handles.ts` 的 `chatUpdate` 句柄；`src/features/registry.generated.ts` 由构建重新生成。
+- 删 `src/contracts/services/plugins.ts`（版本区块要读的插件清单与更新应答两种契约），以及 `src/engine/host-services.ts` 里只用在那里的 `profileBundles`、`updateProfileBundle`、`BundleUpdateAnswer`、`BundleUpdateOptions` 与两个私有 accessor。
+- 两份 locale 去掉 `chatUpdateTitle/-Desc/-On/-Off`；两份 README 去掉「在线更新」特性行与「设置 → 通用」表，安装章节改成两条 `dsh plugin add` 命令；`docs/DETAIL.md` 去掉 Online update 一节。
+- 新增 `scripts/publish-dist.mjs`（`npm run dist`）：从当前构建切出 `dist` 分支的提交，内容只有安装时要读的文件。分支上的 `package.json` 去掉 `scripts` 与 `devDependencies`，因此 GitHub 安装不执行 `prepare`，pnpm 不会再问 `allowBuilds`。
+
+验证：`tsc --noEmit` 通过；`node scripts/build.mjs` 通过，`lib/client.js` 258237 bytes（0.4.5 是 290685）。
+
 ## 0.4.5 — 2026-12-02
 
 ### 变更：去掉右下角的更新横幅

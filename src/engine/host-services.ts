@@ -4,7 +4,7 @@
  * is answered here. The ones the contract does not type come back as HostValue.
  */
 
-import type {HostBundleListAnswer, HostConfigFormsService,HostInventoryAnswer, HostLocaleService,HostPluginBundle, HostPluginManagerAnswer, HostServiceLookup, HostSession,HostSessionsService,HostSlotOptions, HostSlotsService,HostUiSessionService,HostWorkspaceViewStore } from '@dsh-chat-smooth/contracts/services'
+import type {HostConfigFormsService, HostLocaleService, HostServiceLookup, HostSession,HostSessionsService,HostSlotOptions, HostSlotsService,HostUiSessionService,HostWorkspaceViewStore } from '@dsh-chat-smooth/contracts/services'
 import type { HostContext, HostFiber, HostValue } from './host-types'
 
 /** The selected session id, as the host's `uiSession` service publishes it; null while the shell shows none. */
@@ -139,74 +139,6 @@ export function hostPluginNavigation(lookup: HostServiceLookup | null | undefine
 /** The shell's panel layout. */
 export function hostLayout(lookup: HostServiceLookup | null | undefined): HostValue {
   return lookup?.get('layout')
-}
-
-/** The installed plugin inventory, behind the remote; read only by profileBundles, so it stays out of the access surface. */
-function hostRemotePluginInventory(lookup: HostServiceLookup | null | undefined): HostValue {
-  return lookup?.get('remote.pluginInventory')
-}
-
-/** The plugin manager behind the remote; read only by profileBundles, so it stays out of the access surface. */
-function hostRemotePluginManager(lookup: HostServiceLookup | null | undefined): HostValue {
-  return lookup?.get('remote.pluginManager')
-}
-
-/**
- * The bundles the profile carries, those that loaded: the inventory is read first because the manager Remote is mounted whether or not a profile is managed, and only the inventory says whether one is.
- * @returns null where the host carries neither service; otherwise a promise for the list, rejected when either service answers with an error.
- */
-export function profileBundles(lookup: HostServiceLookup | null | undefined): Promise<HostPluginBundle[]> | null {
-  const inventory = hostRemotePluginInventory(lookup)
-  const manager = hostRemotePluginManager(lookup)
-  if (!inventory || !manager) return null
-  return inventory.list().then((answer: HostInventoryAnswer) => {
-    if (!answer.ok) throw new Error(answer.error?.message ?? 'the plugin inventory answered without a reason')
-    if (answer.value.managementAvailable !== true) return []
-    return manager.listBundles().then((bundles: HostBundleListAnswer) => {
-      if (!bundles.ok) throw new Error(bundles.error?.message ?? 'the plugin manager answered without a reason')
-      return bundles.value.filter((bundle) => bundle.error === undefined)
-    })
-  })
-}
-
-/** What one update left behind: the build approvals the profile still asks for. */
-export interface BundleUpdateAnswer {
-  /** `allowBuilds` keys the profile marked undecided; empty where the run needed none. */
-  pendingBuilds: string[]
-}
-
-/** How one update names its target: a registry version, or a Git spec pinned to a commit. */
-export interface BundleUpdateOptions {
-  /** The spec a Git copy moves to; the manager refuses a copy whose spec it cannot pin. */
-  spec?: string
-  /** `allowBuilds` keys approved before the run, so a Git copy's build scripts execute. */
-  approvedBuilds?: string[]
-}
-
-/**
- * Move the profile's copy of one bundle to `version` through the plugin manager.
- *
- * A Git copy names no version the manager can read, so its spec arrives beside the
- * version, pinned to the commit that carries it. A copy whose build scripts the
- * profile has not approved yet answers with those keys instead of moving: the
- * caller approves them and asks again.
- * @returns null where the host carries no manager, otherwise a promise settling once the manager answered; a refusal rejects with the manager's own reason.
- */
-export function updateProfileBundle(lookup: HostServiceLookup | null | undefined, name: string, version: string, options?: BundleUpdateOptions): Promise<BundleUpdateAnswer> | null {
-  const manager = hostRemotePluginManager(lookup)
-  if (!manager || typeof manager.updateBundle !== 'function') return null
-  let started: Promise<HostPluginManagerAnswer>
-  try {
-    started = Promise.resolve(manager.updateBundle(name, version, options))
-  } catch (error) {
-    return Promise.reject(error)
-  }
-  return started.then((answer) => {
-    if (answer?.ok === false) throw new Error(answer.error?.message ?? 'the plugin manager answered without a reason')
-    const asked = answer?.value?.result?.pendingBuilds
-    const pendingBuilds = Array.isArray(asked) ? asked.filter((key): key is string => typeof key === 'string') : []
-    return { pendingBuilds }
-  })
 }
 
 /** The skill catalog behind the remote. */

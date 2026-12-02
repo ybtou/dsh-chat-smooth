@@ -4,6 +4,12 @@ Visible changes in every release. A minor version adds features, a patch changes
 
 This file records every release from 0.1.3 onward; 0.1.1 and 0.1.2 are not listed separately.
 
+## [0.4.6] — 2026-12-02
+
+### Changed
+
+* Update handling follows the upstream project again: the plugin draws no version block and no banner of its own, and installation goes through `dsh plugin add` for the npm package or for the `dist` branch this repository now publishes. The `dist` branch carries the built package and no sources, so an install from GitHub runs no build script and asks for no build approval.
+
 ## [0.4.5] — 2026-12-02
 
 ### Changed
