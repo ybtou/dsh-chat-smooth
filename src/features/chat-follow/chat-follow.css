@@ -1,3 +1,13 @@
+/* The scroller's anchor is off somewhere behind the host's sheets, so a block
+   collapsing after the answer finishes does not hold what the reader sees: the
+   content above it is left where the clamp puts it, and the whole column moves
+   in one frame. Turned back on, the browser keeps the visible block still while
+   the content around it changes size; the slide takes the host's own write on
+   top of that. */
+body[data-dsh-chat-motion][data-dsh-claude-chat-follow] [data-conversation-scroll] {
+  overflow-anchor: auto;
+}
+
 /* ---------- chat follow: the capped process group's body ---------- */
 /* The catch-up in packages/client/src/features/chat-follow/process-follow.ts measures
    scrollHeight minus clientHeight, and the host declares only overflow-y on

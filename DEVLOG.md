@@ -2,6 +2,18 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.8 — 2026-12-02
+
+### 修复：流式回答结束的那一刻页面向上跳一下
+
+滚动容器 `[data-conversation-scroll]` 的计算样式里 `overflow-anchor` 是 `none`，遍查 305 张样式表没有一条规则写过它，锚定是在样式表之外被关掉的。关掉锚定之后，宿主在回答收尾时把正在输出的段落一次收掉几百像素，浏览器不再保持可见内容，只能把越界的 `scrollTop` 钳到新的底部，这一下就是跳。
+
+两处改动：
+
+- `src/features/chat-follow/chat-follow.css` 给会话滚动容器写 `overflow-anchor: auto`。
+- `src/features/chat-follow/stream-slide.ts` 把收尾窗口（流式标记消失后 `GLIDE_SETTLE_MS` 内）里超过 `GLIDE_MAX_WRITE_PX` 的位移交给专门的滑动：承载上限 640px（`GLIDE_SETTLE_CARRY_PX`）、时长 600ms（`GLIDE_SETTLE_SLIDE_MS`）；切换会话、改窗口宽度这类宽位移仍然直接站住。
+
+验证：`tsc --noEmit` 通过；`node scripts/build.mjs` 通过，7 个特性，`lib/client.js` 261261 bytes（0.4.7 是 260407）。实例重载后计算样式 `overflow-anchor` 由 `none` 变 `auto`。逐帧采样（`.debug/jump-arm6.js`）记录到内容一次骤减 1978px 时 `scrollTop` 同步减少 1978，可见内容不动；流式期间那些 ±28 到 45px 的位移由滑动接管并逐帧回位。
 ## 0.4.7 — 2026-12-02
 
 ### 新增：进程组里新到达的行从下方淡入

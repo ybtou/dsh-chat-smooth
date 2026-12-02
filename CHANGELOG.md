@@ -4,6 +4,12 @@ Visible changes in every release. A minor version adds features, a patch changes
 
 This file records every release from 0.1.3 onward; 0.1.1 and 0.1.2 are not listed separately.
 
+## [0.4.8] — 2026-12-02
+
+### Fixed
+
+* The column no longer jumps up when a streamed answer finishes. The host collapses the live section by a few hundred pixels as the stream settles, and scroll anchoring had been off for the conversation container; it is on again, and a wide write inside the settling window is now slid over 600ms instead of landing in a single frame.
+
 ## [0.4.7] — 2026-12-02
 
 ### Added

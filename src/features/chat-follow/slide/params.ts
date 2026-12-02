@@ -38,3 +38,11 @@ export const GLIDE_MAX_WRITE_PX = GLIDE_MAX_CARRY_PX
  * one shrink; a slide that stood down at the mark dropped that write to a jump.
  */
 export const GLIDE_SETTLE_MS = 2500
+/**
+ * The most a settle slide carries. The general ceiling keeps a mount's
+ * thousands of pixels from being dragged on screen; a finished answer's own
+ * collapse is hundreds, and it belongs to the reading the slide was made for.
+ */
+export const GLIDE_SETTLE_CARRY_PX = 640
+/** How long a settle slide runs: enough for a collapse of hundreds of pixels to read as motion rather than a step. */
+export const GLIDE_SETTLE_SLIDE_MS = 600

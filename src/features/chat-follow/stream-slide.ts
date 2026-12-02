@@ -5,7 +5,7 @@ import { readerScrollPosition, readerScrollRevision, writeScroll } from '@dsh-ch
 import { motionReduced } from '../../core/prefs'
 import { createSlideAnimation } from './slide/animation'
 import { createHoldMark } from './slide/hold'
-import { FOLLOW_RUNNING_SELECTOR, GLIDE_GAP_SHARE, GLIDE_MAX_CARRY_PX, GLIDE_MAX_WRITE_PX, GLIDE_SETTLE_MS } from './slide/params'
+import { FOLLOW_RUNNING_SELECTOR, GLIDE_GAP_SHARE, GLIDE_MAX_CARRY_PX, GLIDE_MAX_WRITE_PX, GLIDE_SETTLE_CARRY_PX, GLIDE_SETTLE_MS, GLIDE_SETTLE_SLIDE_MS } from './slide/params'
 import { stuckThinkHeaders } from './slide/stuck'
 import { slideDuration } from './slide/timing'
 
@@ -99,6 +99,12 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     streamEndedAt = streaming() ? Number.NEGATIVE_INFINITY : performance.now()
   }
 
+  /**
+   * Whether the answer has finished and the host is still settling it: the one
+   * window in which a wide write belongs to the answer rather than to a mount.
+   */
+  const settling = () => !streaming() && performance.now() - streamEndedAt <= GLIDE_SETTLE_MS
+
   /** Whether this growth is slid: the streaming mark is the gate. */
   const slideWanted = (flow: HTMLElement) => {
     // The reader's animation choice means "no animation": nothing to slide.
@@ -114,7 +120,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     // A write arriving just after the mark goes is still the answer's own: the
     // host settles the finished table with one shrink, and standing down there
     // lands that shrink in a single frame.
-    if (!streaming() && !slide.running() && performance.now() - streamEndedAt > GLIDE_SETTLE_MS) return false
+    if (!streaming() && !slide.running() && !settling()) return false
     if (readerAway()) return false
     if (foldBusy()) return false
     // The host's own mark that it follows the end, an attribute read: without
@@ -138,8 +144,8 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
    * offset, so it gets the same slide reversed, started in the same frame: the
    * two cancel and it stands.
    */
-  const startSlide = (flow: HTMLElement, scroller: Element | null, wrote: number) => {
-    const from = Math.max(-GLIDE_MAX_CARRY_PX, Math.min(GLIDE_MAX_CARRY_PX, slide.carried() + wrote))
+  const startSlide = (flow: HTMLElement, scroller: Element | null, wrote: number, carry = GLIDE_MAX_CARRY_PX, duration = 0) => {
+    const from = Math.max(-carry, Math.min(carry, slide.carried() + wrote))
     // Nothing left to pay back: the write stands as the host made it.
     if (Math.abs(from) <= 0.5) {
       slide.stop()
@@ -149,7 +155,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     const pinned = runningRows.all().find((row) => flow.contains(row)) ?? null
     if (pinned !== null) counters.push(pinned)
     for (const header of stuckThinkHeaders(flow, scroller, thinkRows.all())) counters.push(header)
-    slide.start(flow, counters, from, slideDuration(from, grewEvery))
+    slide.start(flow, counters, from, duration > 0 ? duration : slideDuration(from, grewEvery))
   }
 
   /**
@@ -266,8 +272,16 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     if (baseline) return
     // A write wider than any slide carries is a reposition, not a growth: it
     // stands, and the slide it interrupts is dropped with it.
+    // The one wide write that is the answer's own is the host settling it: the
+    // block that collapses as the stream ends lands hundreds of pixels at once,
+    // and standing it would show that collapse as a step. It is slid on its own
+    // longer stretch; every other wide write is a mount and stands.
     if (Math.abs(moved) > GLIDE_MAX_WRITE_PX) {
-      slide.stop()
+      if (!settling() || !slideWanted(flow)) {
+        slide.stop()
+        return
+      }
+      startSlide(flow, scroller, moved, GLIDE_SETTLE_CARRY_PX, GLIDE_SETTLE_SLIDE_MS)
       return
     }
     // The gap between arrivals is the pulse a slide is timed to: a slide that
