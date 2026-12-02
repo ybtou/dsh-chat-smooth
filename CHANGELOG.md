@@ -4,6 +4,11 @@ Visible changes in every release. A minor version adds features, a patch changes
 
 This file records every release from 0.1.3 onward; 0.1.1 and 0.1.2 are not listed separately.
 
+## [0.4.0] — 2026-12-02
+
+### Changed
+
+* The plugin is split by responsibility. `bus.ts`, `scroll-owner.ts`, `scheduler.ts`, `stream-slide.ts`, `process-summary.ts`, `caret-motion.ts`, `reveal-diff.ts`, `contracts/services.ts`, `contracts/dom.ts` and `core/feature.ts` each became a directory of focused modules with the original file kept as the assembly point, and the running order of the stylesheets, the handle contracts and the fold geometry each moved into one table instead of two. No visible behaviour changes: every exported name, listener and callback is the same, and folding, follow, scroll holds, text fade and the caret were re-measured against the previous build.
 ## [0.3.6] — 2026-12-02
 
 ### Fixed

@@ -2,6 +2,18 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.0 — 2026-12-02
+
+### 重构收官：十处第二份真相合并，八批拆分完成
+
+这一版没有可见行为变化，把前八批拆分收在一起，版本进位到 0.4.0。
+
+八批依次是：变更总线（`bus.ts` 639 → 19 行加七个模块）、宿主契约按服务分族（`contracts/services.ts` 485 行拆成十个文件加门面）、样式表顺序与句柄契约各归一处（`features/sheets.ts` 的 `MAIN_SHEETS`、`core/handles.ts`）、流式滑块（`stream-slide.ts` 478 → 312 行加五个模块）、调度器（`scheduler.ts` 470 → 239 行加四个模块）、光标状态机与滚动所有权（`caret-motion.ts` 437 → 232 行加三个模块，`scroll-owner.ts` 405 → 144 行加两个模块）、进程摘要（`process-summary.ts` 612 → 301 行加五个模块）、折叠几何与宿主契约余量（`contracts/dom.ts`、`core/feature.ts`）。
+
+合并的第二份真相四处：样式表装载顺序原来写在 manifest 与 `core/stylesheet.ts` 两处，现在只在装配点算一次；句柄名字原来手写枚举，现在由 `HandleName` 从 `Handles` 推导；折叠的可见距离与时长判定原来散在折叠特性里，现在在 `features/chat-fold/glide/` 九个模块中各占一处；宿主契约里两次出现的同名查询各自收进它所属的族。
+
+验证：`tsc --noEmit` 通过；`node scripts/build.mjs` 通过；页面自报版本随这次构建变成 0.4.0（`body[data-dsh-chat-smooth-version]`）。逐批的分项实测数据记在 0.3.7.1 到 0.3.7.7 各段里。
+
 ## 0.3.7.7 — 2026-12-02
 
 ### 重构：光标状态机与滚动所有权各按职责拆开

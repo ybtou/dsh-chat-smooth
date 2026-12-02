@@ -4,6 +4,11 @@
 
 本文件从 0.1.3 起逐版记录，0.1.1 与 0.1.2 未单独列出。
 
+## [0.4.0] — 2026-12-02
+
+### 变更
+
+* 插件按职责拆开。`bus.ts`、`scroll-owner.ts`、`scheduler.ts`、`stream-slide.ts`、`process-summary.ts`、`caret-motion.ts`、`reveal-diff.ts`、`contracts/services.ts`、`contracts/dom.ts` 与 `core/feature.ts` 各自变成一个目录加一个装配点，样式表的装载顺序、句柄契约与折叠几何也不再各写两份。没有可见行为变化：对外导出的名字、监听器与回调一个未改，折叠、跟随、滚动持有、文字淡入与光标都对着上一版重新测过。
 ## [0.3.6] — 2026-12-02
 
 ### 修复
