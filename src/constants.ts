@@ -72,11 +72,17 @@ export const UPDATE_BANNER_ATTR = 'data-dsh-claude-update'
 export const UPDATE_BANNER_STATE_ATTR = 'data-dsh-claude-update-state'
 
 /**
- * The update check's own numbers. The feed is the repository's own manifest
- * rather than the releases API: that API answers 403 to a page carrying no
- * token of its own, while the raw file is served to any origin.
+ * Where this project publishes: a GitHub release and a registry version. A page
+ * reads both and keeps the newer, because either may be published first and
+ * neither alone is the whole answer.
  */
-export const UPDATE_FEED_URL = 'https://raw.githubusercontent.com/ybtou/dsh-chat-smooth/main/package.json'
+export const UPDATE_RELEASE_URL = 'https://api.github.com/repos/ybtou/dsh-chat-smooth/releases/latest'
+/**
+ * The commit a release tag stands on. A Git copy is moved by a spec pinned to a
+ * full commit, and a release names its tag rather than the commit behind it, so
+ * the two are read apart.
+ */
+export const UPDATE_COMMIT_BASE = 'https://api.github.com/repos/ybtou/dsh-chat-smooth/commits'
 /** How often a page left open for days asks again. */
 export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 /** The first ask waits until the session's own first frames are done. */
@@ -85,12 +91,6 @@ export const UPDATE_FIRST_CHECK_MS = 8 * 1000
 export const UPDATE_RETRY_MS = 10 * 60 * 1000
 /** The version a reader closed the banner on. */
 export const UPDATE_DISMISS_STORAGE_KEY = 'dsh-chat-smooth:update-dismissed'
-/**
- * The commit the default branch stands at. A git copy is moved by a spec pinned
- * to a full commit, and the manifest names the version without naming the commit
- * that carries it, so the two are read apart.
- */
-export const UPDATE_COMMIT_URL = 'https://api.github.com/repos/ybtou/dsh-chat-smooth/commits/main'
 /** The repository a git copy of this package is installed from. */
 export const UPDATE_REPO_SPEC = 'github:ybtou/dsh-chat-smooth'
 

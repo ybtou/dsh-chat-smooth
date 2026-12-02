@@ -5,7 +5,7 @@
  */
 
 import { UPDATE_CHECK_INTERVAL_MS, UPDATE_FIRST_CHECK_MS, UPDATE_RETRY_MS } from '../../constants'
-import { fetchPublishedVersion, isNewerVersion } from './feed'
+import { fetchNewestRelease, isNewerVersion } from './feed'
 
 export interface UpdateCheckHooks {
   /** The version this page runs; null where the build stamped none. */
@@ -36,7 +36,7 @@ export function startUpdateChecks(hooks: UpdateCheckHooks): () => void {
     if (installed === null) return
     const asking = new AbortController()
     pending = asking
-    fetchPublishedVersion(asking.signal).then((version) => {
+    fetchNewestRelease(asking.signal).then((version) => {
       pending = null
       if (stopped) return
       if (version !== null && isNewerVersion(version, installed)) hooks.found(version)

@@ -11,7 +11,7 @@
 import { profileBundles, updateProfileBundle } from '@dsh-chat-smooth/engine/host-services'
 import type { HostContext } from '@dsh-chat-smooth/engine/host'
 import { PACKAGE_NAME, UPDATE_REPO_SPEC } from '../../constants'
-import { fetchLatestCommit } from './feed'
+import { fetchReleaseCommit, fetchReleaseTag } from './feed'
 
 /** What the reader is told after asking for an update. */
 export type UpdateOutcome =
@@ -43,10 +43,12 @@ async function moveCopy(ctx: HostContext, version: string, spec?: string): Promi
   return 'updated'
 }
 
-/** The commit the default branch carries: a Git copy moves by spec, and a version cannot name it. */
+/** The commit the newest release stands on: a Git copy moves by spec, and a version cannot name it. */
 async function moveGitCopy(ctx: HostContext, version: string): Promise<UpdateOutcome> {
-  const commit = await fetchLatestCommit(new AbortController().signal)
-  if (commit === null) throw new Error('the commit feed named no commit')
+  const signal = new AbortController().signal
+  const tag = await fetchReleaseTag(signal)
+  const commit = tag === null ? null : await fetchReleaseCommit(signal, tag)
+  if (commit === null) throw new Error('the release feed named no commit')
   return moveCopy(ctx, version, `${UPDATE_REPO_SPEC}#${commit}`)
 }
 

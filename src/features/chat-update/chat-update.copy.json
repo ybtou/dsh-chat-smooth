@@ -96,12 +96,12 @@
     "en": "The host lists no copy of this package"
   },
   "detailBranch": {
-    "zh": "这份从 {source} 安装，宿主只更新固定到提交的 Git 副本。在 profile 目录执行 {command} 固定到最新提交，之后这里就能直接更新。",
-    "en": "This copy is installed from {source}, and the host only moves a Git spec pinned to a commit. Run {command} in the profile directory to pin the newest commit; this section updates it from then on."
+    "zh": "这份从 {source} 安装，宿主只更新固定到提交的 Git 副本。在 profile 目录执行 {command} 固定到最新发布版本所在的提交，之后这里就能直接更新。",
+    "en": "This copy is installed from {source}, and the host only moves a Git spec pinned to a commit. Run {command} in the profile directory to pin the commit the newest release stands on; this section updates it from then on."
   },
-  "detailSameVersion": {
-    "zh": "远端有新提交，但版本号没变，宿主不能据此更新。在 profile 目录执行 {command}。",
-    "en": "The remote carries a newer commit under the same version, which the host cannot move to. Run {command} in the profile directory."
+  "detailAhead": {
+    "zh": "已发布的最新版本是 {version}，这份副本比它新，没有可更新到的版本。",
+    "en": "The newest published version is {version}; this copy is newer, so there is nothing to move to."
   },
   "detailPath": {
     "zh": "这份按路径安装，在源码目录执行 {command}。",

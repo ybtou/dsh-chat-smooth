@@ -2,6 +2,21 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.3 — 2026-12-02
+
+### 修复：更新只认公开发布的版本，不再拿分支最新提交当新版本
+
+原先的检查读的是默认分支上的 `package.json`，也就是仓库最新一次提交的版本号。那样一来，分支上写着 0.4.2 而 npm 上只有 0.4.1 时，插件会一直提示有一个并不存在的 0.4.2，点下去还会把一个未发布的提交装进来。
+
+现在远端读数只取两处公开发布：GitHub Release 的最新 tag（`releases/latest` 的 `tag_name`），以及注册表的 `latest`。两者都读不到才算检查失败；读到则取较新的那个（`newestVersion` 比较，忽略预发布后缀）。要用于 Git 来源更新的提交，由 tag 再查一次 `commits/<tag>` 得到，而不是读分支头。
+
+结论多出一档 `ahead`：副本版本高于已发布的最新版本时（本地源码、分支上跑在前面），区块写「已发布的最新版本是 X，这份副本比它新」，不再显示一个装不上的更新按钮。
+
+Git 未 pin 的副本给出的命令从「pin 到分支头」改为「pin 到最新发布版本所在的提交」；发布提交读不到时退而给 `pnpm add github:ybtou/dsh-chat-smooth#semver:^<最新版本>`，由 pnpm 按语义化版本挑提交。
+
+改动：`constants.ts` 的 `UPDATE_FEED_URL` 与 `UPDATE_COMMIT_URL` 换成 `UPDATE_RELEASE_URL`、`UPDATE_COMMIT_BASE`；`chat-update/feed.ts` 重写读数（`fetchReleaseTag`、`fetchReleaseCommit`、`fetchRegistryVersion`、`fetchNewestRelease`，另有 `twice` 让每次读取失败重试一次）；`detail/remote.ts` 与 `detail/offer.ts` 按新读数重写结论；`detail/card.ts` 与 `chat-update.copy.json` 补 `detailAhead` 并删去不再可达的同版本一说；`apply.ts` 的 Git 更新改为读发布 tag 与它的提交。
+
+验证：`tsc --noEmit` 通过；`node scripts/build.mjs` 通过，`lib/client.js` 290608 bytes。纯函数用 `.debug/check-offer.mjs` 逐个对过：Git 分支副本 0.3.4 给出指向 `3f173e1` 的命令、0.4.2 判为领先、注册表 0.4.0 判为可更新到 0.4.1、0.4.1 判为最新；只有注册表可读时命令退回 `#semver:^0.4.1`。临时 home（`.debug/g7-home`，不碰任何实例）里：按路径装的副本显示「Installed 0.4.2 / Latest 0.4.1 / 这份副本比它新」，注册表装 0.4.0 的副本显示「Update to 0.4.1」，点下去宿主把它装到 0.4.1，页面刷新后显示「This is the latest version」。tarui 与 NEXT 两个实例的 profile 文件逐字节未变。
 ## 0.4.2 — 2026-12-02
 
 ### 功能：详情页自带版本区块，按路径与 Git 装的副本也看得到更新

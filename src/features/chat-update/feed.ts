@@ -1,10 +1,13 @@
 /**
- * The release feed: this package's own manifest on the repository's default
- * branch, read as a plain file. The releases API answers 403 to a page that
- * brings no token of its own, so the manifest is what a browser can read.
+ * What this project publishes, read where a page can reach it: the registry's
+ * `latest` tag and the newest GitHub release. A version reaches readers by one
+ * of these or by both, and a page keeps whichever names the newer one.
+ *
+ * The default branch is not read: a commit that no release carries is not a
+ * version a reader can install, so nothing here compares against it.
  */
 
-import { UPDATE_COMMIT_URL, UPDATE_FEED_URL } from '../../constants'
+import { UPDATE_COMMIT_BASE, UPDATE_REGISTRY_URL, UPDATE_RELEASE_URL } from '../../constants'
 
 /** A version's numeric parts, or null where the text carries none. */
 function numericParts(version: string): number[] | null {
@@ -36,28 +39,93 @@ export function isNewerVersion(candidate: string, installed: string): boolean {
   return false
 }
 
+/** The newer of two published versions, keeping whichever of them answered. */
+export function newestVersion(first: string | null, second: string | null): string | null {
+  if (first === null) return second
+  if (second === null) return first
+  return isNewerVersion(second, first) ? second : first
+}
+
+/** A release's tag as a version: releases are tagged `v0.4.0`, manifests are not. */
+export function versionOfTag(tag: string | null): string | null {
+  if (tag === null) return null
+  const version = tag.trim().replace(/^v/i, '')
+  return /^\d+\.\d+/.test(version) ? version : null
+}
+
 /**
- * The newest published version, or null where the feed answers without one.
- * @throws when the request itself fails, leaving an offline page and a moved file for the caller to tell apart.
+ * Read one published address, naming the answer in the error it throws so a
+ * failed check can say which of them went unanswered.
  */
-export async function fetchPublishedVersion(signal: AbortSignal): Promise<string | null> {
-  const response = await fetch(UPDATE_FEED_URL, { cache: 'no-store', signal })
-  if (!response.ok) throw new Error(`the update feed answered ${response.status}`)
-  const body: unknown = await response.json()
+async function readJson(url: string, signal: AbortSignal, what: string): Promise<unknown> {
+  const response = await fetch(url, { cache: 'no-store', signal })
+  if (!response.ok) throw new Error(`the ${what} answered ${response.status}`)
+  return response.json()
+}
+
+/**
+ * Read once more after a failure: a page that reaches these hosts at all reaches
+ * them on the second try too, and a check the reader asked for is worth the
+ * extra request. An aborted read fails again at once, which is what a page that
+ * left the detail view wants.
+ */
+export async function twice<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read()
+  } catch {
+    return await read()
+  }
+}
+
+/**
+ * The newest GitHub release's tag, or null where the repository publishes none.
+ * @throws when the request itself fails: an unauthenticated page is answered 403
+ * once the hour's allowance is spent, and the caller keeps the registry's answer.
+ */
+export async function fetchReleaseTag(signal: AbortSignal): Promise<string | null> {
+  const body = await readJson(UPDATE_RELEASE_URL, signal, 'release feed')
+  const tag = body !== null && typeof body === 'object' ? (body as { tag_name?: unknown }).tag_name : undefined
+  return typeof tag === 'string' && tag.trim() !== '' ? tag.trim() : null
+}
+
+/**
+ * The commit a release tag stands on, or null where the answer names none.
+ * A Git copy of this package is moved by a spec pinned to a full commit, so the
+ * address has to be read beside the version, not derived from it.
+ * @throws when the request itself fails or the API refuses the page.
+ */
+export async function fetchReleaseCommit(signal: AbortSignal, tag: string): Promise<string | null> {
+  const body = await readJson(`${UPDATE_COMMIT_BASE}/${encodeURIComponent(tag)}`, signal, 'commit feed')
+  const sha = body !== null && typeof body === 'object' ? (body as { sha?: unknown }).sha : undefined
+  return typeof sha === 'string' && /^[0-9a-f]{40}$/i.test(sha) ? sha.toLowerCase() : null
+}
+
+/** The registry's `latest` version, or null where its answer names none. */
+export async function fetchRegistryVersion(signal: AbortSignal): Promise<string | null> {
+  const body = await readJson(UPDATE_REGISTRY_URL, signal, 'registry')
   const version = body !== null && typeof body === 'object' ? (body as { version?: unknown }).version : undefined
   return typeof version === 'string' && version.trim() !== '' ? version.trim() : null
 }
 
 /**
- * The commit the default branch stands at, or null where the answer names none.
- * A git copy of this package is moved by a spec pinned to a full commit, so the
- * address has to be read beside the version, not derived from it.
- * @throws when the request itself fails or the API refuses the page.
+ * The newest published version, whichever of the two places names it.
+ * @throws with the first reason when neither answered, leaving the caller to tell
+ * an offline page from a project that published nothing.
  */
-export async function fetchLatestCommit(signal: AbortSignal): Promise<string | null> {
-  const response = await fetch(UPDATE_COMMIT_URL, { cache: 'no-store', signal })
-  if (!response.ok) throw new Error(`the commit feed answered ${response.status}`)
-  const body: unknown = await response.json()
-  const sha = body !== null && typeof body === 'object' ? (body as { sha?: unknown }).sha : undefined
-  return typeof sha === 'string' && /^[0-9a-f]{40}$/i.test(sha) ? sha.toLowerCase() : null
+export async function fetchNewestRelease(signal: AbortSignal): Promise<string | null> {
+  const answers = await Promise.allSettled([
+    twice(() => fetchReleaseTag(signal).then(versionOfTag)),
+    twice(() => fetchRegistryVersion(signal)),
+  ])
+  const kept = (index: 0 | 1): string | null => {
+    const answer = answers[index]
+    return answer === undefined || answer.status !== 'fulfilled' ? null : answer.value
+  }
+  const newer = newestVersion(kept(0), kept(1))
+  if (newer === null) {
+    const first = answers.find((answer) => answer.status === 'rejected')
+    if (first !== undefined && first.status === 'rejected') throw first.reason as unknown
+    return null
+  }
+  return newer
 }

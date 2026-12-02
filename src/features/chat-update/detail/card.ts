@@ -122,6 +122,8 @@ export function createDetailSection(ctx: HostContext) {
         body.push(h('p', { key: 'line', className: 'dsh-claude-update-line' }, copy('detailUnknown')))
       } else if (standing.kind === 'current') {
         body.push(h('p', { key: 'line', className: 'dsh-claude-update-line' }, copy('detailUpToDate')))
+      } else if (standing.kind === 'ahead') {
+        body.push(h('p', { key: 'line', className: 'dsh-claude-update-line' }, copy('detailAhead', { version: standing.latest })))
       } else if (standing.kind === 'ready') {
         const version = standing.latest
         body.push(h('div', { key: 'action', className: 'dsh-claude-update-actions' },
@@ -136,9 +138,7 @@ export function createDetailSection(ctx: HostContext) {
         const command = standing.command
         const line = standing.reason === 'path'
           ? copy('detailPath', { command: command ?? '' })
-          : standing.reason === 'git-branch'
-            ? copy('detailBranch', { source, command: command ?? '' })
-            : copy('detailSameVersion', { command: command ?? '' })
+          : copy('detailBranch', { source, command: command ?? '' })
         body.push(h('p', { key: 'line', className: 'dsh-claude-update-line' }, line))
         if (command !== null) {
           body.push(h('div', { key: 'command', className: 'dsh-claude-update-command' },
