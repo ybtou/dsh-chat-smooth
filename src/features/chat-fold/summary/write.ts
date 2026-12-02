@@ -21,11 +21,14 @@ import type { ProcessFigure } from './counts'
 /** How long a digit takes to roll, as the stylesheet's animations run it (D9). */
 const ROLL_MS = motionMs('--dsh-claude-duration-roll')
 
+/** The hidden span holding the sentence, laid out without taking room; summaryOf builds it. */
+export function fitOf(summary: HTMLElement) {
+  return summary.firstElementChild as HTMLElement
+}
+
 export interface SummaryWriter {
   /** The summary span of one header, its hidden measurement standing inside it. */
   summaryOf(header: HTMLElement): HTMLElement
-  /** The hidden span holding the sentence, whose width tells whether the header has room. */
-  fitOf(summary: HTMLElement): HTMLElement
   /** Draw one header's summary part by part, so each count rolls in place. */
   render(summary: HTMLElement, parts: readonly SummaryPart[], form: SummaryForm, running: boolean): void
   /**
@@ -79,11 +82,6 @@ export function createSummaryWriter(): SummaryWriter {
     summary.appendChild(buildElement('span', FIT_CLASS))
     header.appendChild(summary)
     return summary
-  }
-
-  /** The hidden span holding the sentence, laid out without taking room. */
-  function fitOf(summary: HTMLElement) {
-    return summary.firstElementChild as HTMLElement
   }
 
   /** Rewrite the sweep copy only when its sentence changes; cloned digits use their settled state. */
@@ -161,5 +159,5 @@ export function createSummaryWriter(): SummaryWriter {
     leaving.clear()
   }
 
-  return { summaryOf, fitOf, render, release, settleDigits }
+  return { summaryOf, render, release, settleDigits }
 }

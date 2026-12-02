@@ -1,4 +1,5 @@
 import { inPagePixels } from '../../../shared/page-zoom'
+import { fitOf } from './write'
 import { summaryForm } from './words'
 import type { SummaryForm } from './words'
 
@@ -24,11 +25,6 @@ export function createSummaryMeter(): SummaryMeter {
   const signatures = new WeakMap<HTMLElement, { epoch: number, signature: string }>()
   /** Moves when a face arrives, so every kept signature is read again. */
   let epoch = 0
-
-  /** The hidden span holding the sentence, laid out without taking room. */
-  function fitOf(summary: HTMLElement) {
-    return summary.firstElementChild as HTMLElement
-  }
 
   /** Measure against the containing block: the content-sized header would otherwise validate its current wording. */
   function availableWidth(header: HTMLElement, summary: HTMLElement) {

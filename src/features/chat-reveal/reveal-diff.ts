@@ -1,8 +1,6 @@
 import { STREAMING_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
-import { appendRevealSnapshot, revealEntryAt, revealTextSlice } from './reveal-text'
-import { extendRevealSnapshot } from './reveal-extend'
-import { addedCharacterRanges } from './diff/segments'
-import { matchedCharacters } from './diff/match'
+import { extendRevealSnapshot, revealEntryAt, revealTextSlice } from './reveal-text'
+import { addedCharacterRanges, matchedCharacters } from './diff/match'
 import { commonPrefix, commonSuffix } from './diff/text'
 import {
   CHAT_REVEAL_ACTIVE_LIMIT,
@@ -88,15 +86,13 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       const previous = state.textSnapshots.get(container)
       const beforeLength = previous?.length ?? 0
       const records = changes?.get(container)
-      const appended = appendRevealSnapshot(previous, records)
-      // A batch that only opened blocks past the end of the message extends the
-      // index where it stands (reveal-extend.ts holds the conditions). Without
-      // that, every batch closing a heading, a list item or a table row — the
-      // shape of a summary, and the reason those stream worse than a paragraph —
-      // re-walks the whole answer, which is the one cost here that grows with
-      // how much text is already on screen.
-      const extended = appended === null ? extendRevealSnapshot(previous, records) : null
-      const reused = appended ?? extended
+      // A batch that only grew the tail or opened blocks past the end of the
+      // message extends the index where it stands (reveal-text.ts holds the
+      // conditions). Without that, every batch closing a heading, a list item or
+      // a table row — the shape of a summary, and the reason those stream worse
+      // than a paragraph — re-walks the whole answer, which is the one cost here
+      // that grows with how much text is already on screen.
+      const reused = extendRevealSnapshot(previous, records)
       const entries: RevealTextEntry[] = reused?.entries ?? []
       let length = reused?.length ?? 0
       if (reused === null) {

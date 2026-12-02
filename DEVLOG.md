@@ -2,6 +2,23 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.13 — 2026-12-03
+
+### 重构：把只有一个调用方的薄层并回去
+
+审计里「文件数多于概念数」那一类。判据是两条同时成立：整个文件就是一个转发或一个函数，而且只有一个调用方；有独立语义、有自己的状态或文档的模块一律不并。
+
+- 淡入差分的区间计算。`chat-reveal/diff/segments.ts`（23 行，`RevealRange` 与 `addedCharacterRanges`）只有 `reveal-diff.ts` 一个调用方，并进 `diff/match.ts`——同一件事的两半（匹配到的字符、新增的区间）现在在同一份代码里。
+- 快照续接。`chat-reveal/reveal-extend.ts` 与 `reveal-text.ts` 里的 `appendRevealSnapshot` 本来就是同一个判据的两份实现，差别只在「没有插入、只有尾文本增长」这一种形状要不要认。合成一个 `extendRevealSnapshot`：`records` 为空或尾文本没有以原样开头就返回 null，有 `removedNodes` 返回 null，无插入时直接返回更新后的索引（不要求 `isConnected`，与原来的 `appendRevealSnapshot` 一致），有插入时要求尾部节点与每个新增节点都 `isConnected` 且文档序在后。`reveal-diff.ts` 因此从「两次调用取先成功的那次」变成一次调用，`reused === null` 才走整树重建。
+- 折叠滚动。`chat-fold/glide/roll.ts`（12 行 `foldRoll`）与 `glide/selectors.ts`（6 行再导出）并进 `fold-glide.ts`：`FOLD_POPUP_SELECTOR`、`FOLD_INTENT_TTL_MS`、`foldRoll` 移到模块级，`FOLD_SKIPPED_CONTROL_SELECTOR` 直接从 `contracts/dom` 取。
+- 摘要的隐藏测量 span。`summary/measure.ts` 与 `summary/write.ts` 各有一份 `fitOf`（都是 `summary.firstElementChild`）。这个不变量属于 `summaryOf` 的构造方，所以留一份在 `write.ts` 并作为模块级导出，`measure.ts` 与 `process-summary.ts` 从那里 import；`SummaryWriter` 接口不再暴露 `fitOf`。
+
+判定保留、不并的三处：`engine/scroll/source.ts`（13 行，但 `ScrollSource` 的排序被 `engine/scroll/write.ts` 与 `engine/scroll-owner.ts` 两边共享，是约定而非转发）、`features/chat-follow/slide/hold.ts`（29 行，有状态的工厂与完整文档）、`engine/host-services.ts`（16 行，两个有名字的读者）。
+
+规模：`src` 138 个 `.ts` / 11 326 行 / 527 个 export 声明 → 134 个 / 11 297 行 / 523 个（合并是搬家，行数几乎不动，少的是四个文件与它们各自的头注释）。`lib/client.js` 263 595 → 262 691 bytes。
+
+验证：`tsc --noEmit` 通过；`node scripts/build.mjs` 通过，7 个特性；`reveal-text.ts` 合并后用无头 Chromium 重跑 `.debug/verify/test.html` 的 12 个用例全部通过（7 个续接形状 + 中间插入/有删除/末尾改写/插入到更早兄弟节点 4 个拒绝；「只有末尾文本增长」的期望由拒绝改为续接，因为合并后它由同一函数直接返回索引）。逐名 grep 复查零引用导出 0，残留引用（`glide/roll`、`glide/selectors`、`reveal-extend`、`diff/segments`、`appendRevealSnapshot`）0 命中。
+
 ## 0.4.12 — 2026-12-03
 
 ### 重构：注释不再承诺构建做不到的事
@@ -30,7 +47,7 @@
 - 只在本文件用的声明。24 个内部符号去掉 `export` 之后 `tsc` 的 `noUnusedLocals` 直接点名 5 个真正无人使用的声明——`SettingsRowView`、`RowControlNames`、`hostChatSeat`、`inlineStyleAbove`、`findModelSlotIn`——整块删除。这条顺序值得记：先收窄可见性，由编译器告诉我们哪些连自己人都不用了。
 - `fold-motion.css` 的 `--dsh-claude-reason-window-lines` 没有任何读者，删除。
 
-规模：`src` 145 个 `.ts` / 12 135 行 / 618 导出 → 138 个 / 10 479 行 / 483 导出。`lib/client.js` 264 410 → 263 595 bytes（删的几乎都是类型与注释，运行时只少了 peer 检测链、`prefs` 的一次性通知和一个宿主服务读法）。
+规模：`src` 145 个 `.ts` / 12 135 行 / 669 个 export 声明 → 138 个 / 11 326 行 / 527 个。`lib/client.js` 264 410 → 263 595 bytes（删的几乎都是类型与注释，运行时只少了 peer 检测链、`prefs` 的一次性通知和一个宿主服务读法）。
 
 验证：每删一批跑 `node node_modules/typescript/bin/tsc --noEmit`；最后 `node scripts/build.mjs` 通过，7 个特性；再用逐个名字 grep 的计数脚本复查，零引用导出为 0。观感与行为不变：这次删的都是没人调用的路径，`install.ts`、`scheduler.ts`、`reveal` 三个热路径未改判据。
 

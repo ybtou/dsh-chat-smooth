@@ -1,20 +1,35 @@
 import { subscribeMutations } from '@dsh-chat-smooth/engine/bus'
 import { motionReduced, systemPrefersReducedMotion } from '../../core/prefs'
-import { FOLD_INTENT_TTL_MS, FOLD_POPUP_SELECTOR, FOLD_SKIPPED_CONTROL_SELECTOR } from './glide/selectors'
 import { foldBeginHeightClip } from './glide/clip'
-import { foldHeightCapped, foldVisibleReach } from './glide/geometry'
-import { foldRoll } from './glide/roll'
+import { markChatFoldBusy } from './glide/busy'
+import { foldHeightCapped, foldRollDuration, foldVisibleReach } from './glide/geometry'
+import { foldRollKeys } from './glide/keys'
 import { requestFrame } from '@dsh-chat-smooth/engine/frame'
 import { foldControlAt, foldControlAtBottom, foldExpandedBody, foldProcessBody } from './glide/targets'
 import { foldConfirmCollapsed, foldKeepBusy, foldSettleAfter, foldWatchReader } from './glide/wait'
 import type { FoldWatch } from './glide/wait'
 import { beginChatFoldToggle, chatFoldPressReading, endChatFoldToggle, isChatFoldToggle } from '../../shared/fold-toggle'
-import { CHAT_FLOW_SELECTOR, CHAT_MOTION_SCOPE_SELECTOR, PROCESS_EXPANDED_MODE_ATTRIBUTE, PROCESS_GROUP_SELECTOR, THINK_ROW_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
+import { CHAT_FLOW_SELECTOR, CHAT_MOTION_SCOPE_SELECTOR, FOLD_SKIPPED_CONTROL_SELECTOR, PROCESS_EXPANDED_MODE_ATTRIBUTE, PROCESS_GROUP_SELECTOR, THINK_ROW_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
 import { joinScrollOwner } from '@dsh-chat-smooth/engine/scroll-owner'
 import { inPageBox, inPagePixels } from '../../shared/page-zoom'
 
 /** Margin past the roll's own duration for the backstop that unlocks the click. */
 const FOLD_ROLL_BACKSTOP_MS = 200
+
+/** Popup controls (menus, dialogs, lists): they open no folding body, so the whole module skips them. */
+const FOLD_POPUP_SELECTOR = '[aria-haspopup]'
+
+/** An intent older than this is no longer trustworthy (no layout change followed, or it came from elsewhere). */
+const FOLD_INTENT_TTL_MS = 500
+
+/** Run one roll and report the duration the busy window and the click's backstop are sized from. */
+function foldRoll(target: HTMLElement, from: number, to: number, reach = () => foldVisibleReach(target)) {
+  const visible = reach()
+  const duration = foldRollDuration(visible)
+  markChatFoldBusy(duration)
+  const roll = target.animate(foldRollKeys(target, from, to, visible), { duration, easing: 'linear', fill: 'both' })
+  return { roll, duration }
+}
 
 /* DisclosureRow unmounts on close, so closing intercepts the click, animates the real body, then
    replays the click; opening animates after React inserts it. Process groups animate their root

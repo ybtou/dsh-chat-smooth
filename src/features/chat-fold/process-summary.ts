@@ -6,7 +6,7 @@ import { countProcessItems } from './summary/counts'
 import { summaryParts, summaryText } from './summary/words'
 import type { SummaryForm, SummaryPart } from './summary/words'
 import { createSummaryMeter } from './summary/measure'
-import { createSummaryWriter } from './summary/write'
+import { createSummaryWriter, fitOf } from './summary/write'
 import { PROCESS_SUMMARY_ATTR, PROCESS_SUMMARY_CLASS, PROCESS_SUMMARY_REPLACED_ATTR } from './summary/marks'
 
 /* The visible summary is aria-hidden and quiet; the header carries the full sentence as its
@@ -174,7 +174,7 @@ export function createProcessSummary() {
       if (header === null || reading === null) continue
       const sentence = summaryText(reading.full, 'full')
       const summary = header.querySelector<HTMLElement>(`:scope > .${PROCESS_SUMMARY_CLASS}`)
-      if (summary === null || writer.fitOf(summary).textContent !== sentence) {
+  if (summary === null || fitOf(summary).textContent !== sentence) {
         deferred.set(candidate, sentence)
         continue
       }
@@ -199,7 +199,7 @@ export function createProcessSummary() {
       if (!candidate.isConnected) continue
       const header = candidate.querySelector<HTMLElement>(PROCESS_ACTIVITY_SELECTOR)
       if (header === null) continue
-      const fit = writer.fitOf(writer.summaryOf(header))
+  const fit = fitOf(writer.summaryOf(header))
       if (fit.textContent !== sentence) fit.textContent = sentence
       measureNext.push(candidate)
     }
