@@ -32,6 +32,14 @@ for (const dir of dirs) {
   const sheets = readdirSync(join(featuresDir, dir))
     .filter((name) => name.endsWith('.css'))
     .sort()
+  // A manifest that names a sheet the directory does not hold would ship a
+  // feature whose stylesheet is missing, and the sheet record would answer
+  // undefined at mount: refuse the name here, where the directory is known.
+  const manifestText = readFileSync(join(featuresDir, dir, manifestFile), 'utf8')
+  for (const [, named] of manifestText.matchAll(/\bfile:\s*'([^']+)'/g)) {
+    if (sheets.includes(named)) continue
+    throw new Error(`features/${dir}/${manifestFile} names stylesheet "${named}", which ${dir}/ does not hold`)
+  }
   features.push({ dir, manifestFile, installFile, sheets })
 }
 

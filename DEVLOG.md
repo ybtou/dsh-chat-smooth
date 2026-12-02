@@ -2,6 +2,21 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.12 — 2026-12-03
+
+### 重构：注释不再承诺构建做不到的事
+
+审计里「注释说的和代码做的不是一回事」那一类。五处要么改说法、要么把承诺做出来：
+
+- `core/feature.ts`。`contracts` 原写「The build refuses host contract entries no manifest claims (D3)」，实际上全仓没有任何构建脚本读过这些 id，它们是给读者看的特性↔宿主契约对照；改成这么写。`cases`/`scenarios` 原写「End-to-end scenarios that guard this feature (D92)」，而守护它们的 harness 不在此仓（仓里没有任何测试）；改成「给仓外 harness 用的用例与场景名」。`FeatureStylesheetGenerated` 的注释指向 `scripts/build/feature-sheets.mjs`，这个文件不存在，规则表实际由特性自己的 installer 用 `features/sheets.ts` 建出来；注释改为指向后者。
+- `FeatureStylesheetFile.file` 的承诺反过来做了出来。「manifest 点名的 .css 必须在目录里」原来是句空话：`scripts/generate.mjs` 只把目录里的 `.css` glob 成 sheet 记录，manifest 写错名字不会有任何提示，直到挂载时取到 undefined。现在 `generate.mjs` 读一遍 manifest 源码，凡是 `file: '…'` 点名而不在目录里的名字直接 `throw`。做过反向验证：把 `caret.manifest.ts` 的 `file: 'caret.css'` 改成 `nope.css`，`node scripts/generate.mjs` 抛 `features/caret/caret.manifest.ts names stylesheet "nope.css", which caret/ does not hold`；改回即通过。
+- `engine/scroll-ease.ts`。头部原写「the build refuses any other importer」，构建里并没有 importer 守卫（`build.mjs` 只有一个路径别名插件），而且 `engine/scroll/handback.ts`、`engine/scroll/write.ts` 本来就 import 它。改成照实写「只有 scroll owner 自己的路径 import」。
+- `engine/scheduler.ts`。`setInterval` 上方原写「skip background tabs and active conversations」，代码只有 `if (document.hidden) return; schedule()`，没有活动会话判断；改成「a hidden tab pays nothing for the tick」。
+
+`chat-fold/summary/marks.ts` 头注释与 `process-summary.ts` 的措辞出入属于表达层面，未动。
+
+验证：`tsc --noEmit` 通过；`node scripts/build.mjs` 通过，7 个特性，`lib/client.js` 263595 bytes（本批不改运行时路径）。
+
 ## 0.4.11 — 2026-12-03
 
 ### 重构：删掉没人用的那一半契约与转发层

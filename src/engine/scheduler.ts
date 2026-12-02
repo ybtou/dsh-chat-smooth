@@ -210,7 +210,7 @@ export function installScheduler<Name extends string>(ctx: HostContext, ui: Sche
   schedule()
 
   // Copy that follows the clock (the hero greeting rolls over on the hour) has
-  // no DOM change to wake a pass; skip background tabs and active conversations.
+  // no DOM change to wake a pass; a hidden tab pays nothing for the tick.
   const clockTimer = setInterval(() => {
     if (document.hidden) return
     schedule()

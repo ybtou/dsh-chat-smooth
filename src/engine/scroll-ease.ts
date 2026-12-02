@@ -1,6 +1,6 @@
 import { requestFrame } from './frame'
 /**
- * The one scroll motion the skin draws: a critically damped spring, so a target that grows mid-flight is only a wider gap and the arrival has no overshoot. Only the scroll owner imports this module (packages/engine/src/scroll-owner.ts, D40); the build refuses any other importer.
+ * The one scroll motion the skin draws: a critically damped spring, so a target that grows mid-flight is only a wider gap and the arrival has no overshoot. Only the scroll owner's own paths import this module (engine/scroll-owner.ts and engine/scroll/*, D40).
  */
 /** The spring's angular frequency, critical damping implied: 95% of a short gap is covered in about 170ms. */
 const SCROLL_EASE_OMEGA = 28

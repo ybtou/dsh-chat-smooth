@@ -34,10 +34,10 @@ export interface FeatureFields {
   stylesheets: FeatureStylesheet[]
   /** Each preference has one owning settings row (D76). */
   settingsRows?: FeatureSettingsRow[]
+  /** The end-to-end cases and scenarios that guard this feature, named for the harness outside this repo (D92). */
   cases: string[]
-  /** End-to-end scenarios that guard this feature (D92). */
   scenarios?: string[]
-  /** The build refuses host contract entries no manifest claims (D3). */
+  /** The host contract entries this feature reads (D3): documentation for readers, not a build input. */
   contracts: string[]
 }
 
@@ -47,6 +47,7 @@ export type PeerPlugin = 'dsh-chat-ux' | 'dsh-rewind'
 export type FeatureStylesheet = FeatureStylesheetFile | FeatureStylesheetGenerated
 
 export interface FeatureStylesheetFile {
+  /** A `.css` file beside the manifest; the build refuses a name the directory does not hold. */
   file: string
   /** Unique rank across feature and theme sheets. */
   rank: number
@@ -56,7 +57,7 @@ export interface FeatureStylesheetFile {
   scope?: 'surface'
 }
 
-/** Names a generator in scripts/build/feature-sheets.mjs. */
+/** Names a rule sheet the feature's own installer builds (features/sheets.ts). */
 export interface FeatureStylesheetGenerated {
   generated: string
   rank: number
