@@ -2,6 +2,19 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.3.7.2 — 2026-12-02
+
+### 重构：滚动所有权的缓动、意图判定、提交检测与交还各归一个模块
+
+`scroll-owner.ts` 609 行里放着四件互不相干的事：给每个容器记读者持有的位置与修订（还要把标记写到会话滚动容器上）、从事件判断读者的意图、把位置写下去并跑缓动、在读者回到末尾时把宿主的跟随重新点亮。它们的读者不同：意图判定是纯判断，提交检测只认一种节点，缓动写入要用来源排名，只有读者状态必须全局唯一。
+
+拆成 `src/engine/scroll/` 下的五个模块：`source.ts` 放 `ScrollSource` 类型、来源排名与「只跟随末尾」的三个来源；`intent-shape.ts` 放意图事件表、三条判定（`isReaderScrollIntent`、`intentReaches`、`answersFollowTail`）、触摸判定与方向判定 `intentTowardEnd`；`submission.ts` 放提交行的检测与那 1200ms 的等待；`handback.ts` 用 `createFollowHandBack(ownerGeneration)` 交出 `handBackFollow`，五次查看与间隔都在里面；`write.ts` 用 `createScrollWriter({ readerHolds, claimConversation })` 交出 `writeScroll`、`easeScrollFor`、`easeScrollToEndFor`、`stopScrollFor`，缓动的来源表是它私有的 WeakMap。
+
+`scroll-owner.ts` 剩 404 行，只留读者状态与装配：持有的容器、位置与修订、地板、拖动方向、滚动条拖拽、会话切换时的清理，以及必须读写这些状态的 `noteIntent`、`noteScroll`、`readerHolds`、`releaseAtTail` 与 `joinScrollOwner`。文件末尾按依赖顺序实例化两个工厂，再按原来的名字导出，取用方一行未改。
+
+验证：`tsc --noEmit` 与 `node scripts/build.mjs` 通过，`lib/client.js` 266417 bytes（改前 265509）。真机（127.0.0.1:3080，CDP 9448）重载后 `data-dsh-chat-motion=dsh-chat-smooth`、`motion-animation=full`，折叠、跟随、淡入三个属性的标记都在，页面上 15 个进程组、188 个展开行。折叠逐帧与 0.3.7.1 一致：展开「上下文注入」174px 走 20 帧（33 → 34.1 → 38.1 → 46.3 → 57.2 → 76.7 → 94.4 → 114.5 → 133 → 144.2 → … → 173.9），「思考」866.7px 走 25 帧。
+
+滚动所有权按读者的走法验证：向容器派发十四个滚轮事件并逐步上移位置，从 7585 到 4225，每步 240px，`data-dsh-claude-reader-hold` 出现在会话滚动容器上，随后 400ms 内位置停在 4225 不动（跟随没有抢回）；滚回末尾后位置落在 7643（末尾 7644），持有标记消失。这个页面重载后控制台没有来自本插件的异常，其余十九条来自宿主 session-controller 的 React #185。
 ## 0.3.7.1 — 2026-12-02
 
 ### 重构：进程摘要拆成计数、措辞、测量与写入
