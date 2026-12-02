@@ -11,8 +11,12 @@ const FOLD_ROLL_PX_PER_MS = 0.63
 /** Shortest roll: below this a small fold reads as a snap. Held at the length a short roll needs
  *  to survive one stalled frame, so no opening direction falls back to a snack. */
 const FOLD_ROLL_MIN_MS = 287
-/** Longest roll: past this the press feels stuck. */
-const FOLD_ROLL_MAX_MS = 487
+/** Longest roll: past this the press feels stuck. A cap that cuts a long stretch short
+ *  makes that stretch travel faster than a short one, and a roll whose speed climbs with
+ *  distance steps instead of sliding: at the hundred frames a second a browser gives, an
+ *  eleven-hundred pixel body covered in 487ms moves twenty-two pixels a frame. The cap sits
+ *  where the extra length still reads as one movement. */
+const FOLD_ROLL_MAX_MS = 700
 
 /**
  * Measure visible travel through every clipping ancestor so tall content does not animate at full-height speed.
