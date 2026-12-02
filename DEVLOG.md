@@ -2,6 +2,17 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.3.7.4 — 2026-12-02
+
+### 重构：宿主契约按服务分族
+
+`contracts/services.ts` 一个文件装了五十五个类型，横跨会话、工作区、插槽、模型、插件、语言、设置与权限十来种宿主服务。它是一个纯声明文件，改其中一处要在五百行里找位置，读的时候也分不清哪些类型属于同一个服务。
+
+拆成 `src/contracts/services/` 下十个文件，一个文件一族：`snapshot.ts`（快照源与流的帧）、`lookup.ts`（插件上下文）、`sessions.ts`（会话列表、绑定、事件流、实时状态、`uiSession`、Agent Teams）、`workspaces.ts`（工作区列表与视图 store、`uiWorkspace`）、`slots.ts`（插槽注册、侧栏面板与固定、快捷键目录）、`models.ts`（模型目录与目录快照）、`conversation.ts`（输入框、技能目录、助手步骤）、`plugins.ts`（插件清单与两次回答）、`locale.ts`、`settings.ts`（`configForms`）、`permissions.ts`。
+
+`services.ts` 变成门面，用 `export type *` 把十个文件的名字转出去，原来的文件头注释留着。三个引用点（`engine/host-services.ts`、`engine/host-types.ts`、`engine/settings-binding.ts`）一行未改。六个只在族内使用的类型保持不导出：`HostWorkspaceRow`、`HostSessionStatus`、`HostSessionProjectionValues`、`HostCommandResult`、`HostFormsDescription`、`HostConfigSnapshot`；它们各自被同族的导出接口引用，拆开之后没有一处需要跨文件可见。
+
+验证：`tsc --noEmit` 通过；`node scripts/build.mjs` 通过，`lib/client.js` 266744 bytes —— 与前一批逐字节相同，这一批只动了声明，产物不受影响。真机（127.0.0.1:3080，CDP 9448）重载后折叠仍逐帧：「上下文注入」174px 走 18 帧（33 → 33 → 34.1 → 38.1 → 46.4 → 64.4 → 81 → 102.9 → 114.5 → 127.5 → 137.9 → 146.2 → 152.8 → 159.3 → 164.3 → 167.3 → 169.6 → 171.4），同一行再测一次走 13 帧；加载期与重载后的控制台里本插件 0 条异常，其余记录来自宿主的 React #185。
 ## 0.3.7.3 — 2026-12-02
 
 ### 重构：变更总线拆出订阅表、分派、元素集合与标记订阅
