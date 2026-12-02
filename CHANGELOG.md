@@ -4,6 +4,17 @@ Visible changes in every release. A minor version adds features, a patch changes
 
 This file records every release from 0.1.3 onward; 0.1.1 and 0.1.2 are not listed separately.
 
+## [0.4.3] — 2026-12-02
+
+### Fixed
+
+* Update checks now look only at published releases. The version used to be read from the default branch's `package.json`, so a branch running ahead of npm advertised a release that did not exist and offered to install an unpublished commit. The newest remote version is now the higher of the latest GitHub Release tag and the registry's `latest`; the commit a Git install moves to is looked up from that tag through `commits/<tag>`. A copy whose version is ahead of both is reported as ahead, with no update button to press.
+
+## [0.4.2] — 2026-12-02
+
+### Added
+
+* The plugin draws its own version block on its detail page (`plugins.detail.section`): the installed version, the newest published version, and a Check again button. The host renders that block only for registry installs and for Git installs pinned to a full commit, so path-linked copies had nothing; the plugin's block reads the install source itself and offers the next step for each kind — update in place for a registry copy, a `github:…#<sha>` spec for a pinned Git copy, a command to copy for a branch or a path.
 ## [0.4.1] — 2026-12-02
 
 ### Added
