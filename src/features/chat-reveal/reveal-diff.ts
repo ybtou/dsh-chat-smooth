@@ -6,13 +6,11 @@ import {
   CHAT_REVEAL_ACTIVE_LIMIT,
   CHAT_REVEAL_BURST_LIMIT,
   CHAT_REVEAL_FIRST_SIGHT_LIMIT,
-  CHAT_REVEAL_MAX_STAGGER_MS,
-  CHAT_REVEAL_MIN_STAGGER_MS,
   CHAT_REVEAL_MS,
   CHAT_REVEAL_REWRITE_DIFF_BUDGET,
-  CHAT_REVEAL_STAGGER_DIVISOR,
 } from './reveal-params'
 import type { RevealRun, RevealState, RevealTextEntry } from './reveal-params'
+import { revealStagger } from './reveal-stagger'
 
 /** What a scan needs from the rest of the engine: the colour it publishes and the repaint it forces. */
 interface RevealScanHooks {
@@ -266,8 +264,7 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       // before it, which is what a per-batch clock broke: the later batch
       // started at now, ahead of the earlier batch's still-staggered tail.
       const batchCount = createdRuns.length - batchStart
-      const staggerLimit = Math.min(CHAT_REVEAL_MAX_STAGGER_MS, Math.max(CHAT_REVEAL_MIN_STAGGER_MS, CHAT_REVEAL_MS / CHAT_REVEAL_STAGGER_DIVISOR))
-      const step = batchCount <= 1 ? 0 : Math.min(staggerLimit, CHAT_REVEAL_MS / (batchCount - 1))
+      const step = revealStagger(batchCount, CHAT_REVEAL_MS)
       // A character may wait at most one fade before its own fade starts: past
       // that the backlog is dropped rather than queued, since text sitting
       // faint while the stream runs ahead of it reads as a stuck answer. The

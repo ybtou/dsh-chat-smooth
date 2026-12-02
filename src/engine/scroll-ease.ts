@@ -1,20 +1,10 @@
 import { requestFrame } from './frame'
+import { springArrived, stepSpring } from './spring'
 /**
  * The one scroll motion the skin draws: a critically damped spring, so a target that grows mid-flight is only a wider gap and the arrival has no overshoot. Only the scroll owner's own paths import this module (engine/scroll-owner.ts and engine/scroll/*, D40).
  */
-/** The spring's angular frequency, critical damping implied: 95% of a short gap is covered in about 170ms. */
-const SCROLL_EASE_OMEGA = 28
-/** The fastest the position moves, in pixels a second; past it the motion reads as a blur. */
-const SCROLL_EASE_MAX_SPEED_PX_S = 2400
-/** The hardest the position speeds up or slows down, in pixels a second squared: full speed from rest takes a tenth of a second. */
-const SCROLL_EASE_MAX_ACCEL_PX_S2 = 24000
 /** The longest stretch that is glided: a farther destination is first closed to it, so every arrival takes the same last stretch. The stream slide (features/chat-follow/chat-follow.ts) carries no more than this from a burst. */
 export const SCROLL_EASE_LEAD_PX = 1200
-/** Within this of the destination, and slower than SCROLL_EASE_REST_PX_S, the position has arrived. */
-const SCROLL_EASE_DONE_PX = 0.5
-const SCROLL_EASE_REST_PX_S = 10
-/** The integration step, in seconds: a whole frame is too coarse for this spring (ω × 16.7 ms is close to one half), so the speed builds continuously. */
-const SCROLL_EASE_STEP_S = 0.001
 /** A position more than this off the ease's own last write was moved by someone else, and is taken as it is. */
 const SCROLL_EASE_MOVED_PX = 1.5
 /** The longest frame interval the curve counts; past it the page was hidden or held up. */
@@ -38,25 +28,6 @@ const scrollEasing = new Map<Element, ScrollEase>()
 let scrollEaseFrameQueued = false
 /** The previous frame's timestamp, for the interval. */
 let scrollEaseLastAt = 0
-
-/** Carry a position and its speed toward a target through `seconds` of the spring, in SCROLL_EASE_STEP_S steps with both caps applied. */
-export function stepSpring(position: number, velocity: number, target: number, seconds: number) {
-  for (let spent = 0; spent < seconds; spent += SCROLL_EASE_STEP_S) {
-    const step = Math.min(SCROLL_EASE_STEP_S, seconds - spent)
-    let acceleration = SCROLL_EASE_OMEGA * SCROLL_EASE_OMEGA * (target - position) - 2 * SCROLL_EASE_OMEGA * velocity
-    acceleration = Math.max(-SCROLL_EASE_MAX_ACCEL_PX_S2, Math.min(SCROLL_EASE_MAX_ACCEL_PX_S2, acceleration))
-    // Semi-implicit Euler: the velocity steps first and the position
-    // follows it — the order that keeps a stiff spring stable.
-    velocity = Math.max(-SCROLL_EASE_MAX_SPEED_PX_S, Math.min(SCROLL_EASE_MAX_SPEED_PX_S, velocity + acceleration * step))
-    position += velocity * step
-  }
-  return { position, velocity }
-}
-
-/** Whether a position has arrived: within half a pixel of the target and nearly still. */
-export function springArrived(position: number, velocity: number, target: number) {
-  return Math.abs(target - position) <= SCROLL_EASE_DONE_PX && Math.abs(velocity) <= SCROLL_EASE_REST_PX_S
-}
 
 /** A scroll container's end: the position that shows its last pixel. */
 export function scrollEnd(element: Element) {

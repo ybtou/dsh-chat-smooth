@@ -2,6 +2,24 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.15 — 2026-12-03
+
+### 测试：仓里终于有测试了
+
+审计里最重的一条不是死代码，而是「145 个源文件、零测试」：每次改动都靠真机看一眼，回归只能靠人。这一版立起两条通道，并把最该被钉住的曲线从页面里摘出来。
+
+- 两条命令。`npm test` 跑纯函数的 `node --test`；`npm run test:dom` 在真的 Chromium 里跑需要文档的用例（`isConnected`、`compareDocumentPosition`、文本节点），需要 Edge 或 Chrome，路径可用 `EDGE_PATH` 指定。`npm run typecheck` 现在连测试一起检（`tsc --noEmit && tsc -p test --noEmit`）。
+- 纯函数摘出来。`engine/spring.ts`（临界阻尼弹簧的 `stepSpring`/`springArrived` 与它的常数）从 `engine/scroll-ease.ts` 独立，后者只留页面相关的东西；`features/chat-reveal/reveal-stagger.ts`（`revealStagger`）从 `reveal-diff.ts` 里那个内联两行公式独立，步长与上限的常数跟着走。两处都不改行为，只改可读的位置。
+- `test/spring.test.ts`（6 例）。不越过目标；短距离 167ms 覆盖 95%；速度上限 2400px/s；`springArrived` 的判据；`seconds = 0` 不动。写的时候发现 `scroll-ease.ts` 头注释说的「95% of a short gap in about 170ms」有前提：速度与加速度上限只在 30px 以内不咬合，1200px 的行程 167ms 只走 23%，所以用例把两种行程分开断言。
+- `test/reveal-stagger.test.ts`（5 例）。单字符不排；一批的总铺开不超过一个淡入；步长上限 8ms、下限 1ms；字符越多步长越小。
+- `test/row-heights.test.ts`（8 例）。`rowHeightKey` 把同一回合的推理行与答案行分开；`createRowHeightCache` 的 LRU（读一下就算最近用过）、非正数与非有限值不缓存、同键覆盖、清空。行元素只要 `getAttribute`，用一个假对象就够，不需要文档。
+- `test/dom/reveal.html` + `scripts/test-dom.mjs`（12 例）。`extendRevealSnapshot` 的续接判据必须在真文档里验：7 个续接形状（末尾新段落、块闭合、列表加项、表格加行、嵌套插入、两条插入倒序上报、代理对与空白）要求索引与重新走一遍的结果逐节点同一、拼起来等于容器文本；5 个放弃形状（中间插入、有删除、末尾被改写、插入到更早的兄弟节点）要求返回 null。runner 自己用 esbuild 打包、拉起无头浏览器、说 CDP 读结果、退出时关掉浏览器并删掉临时 profile。
+- 依赖与配置。`@types/node` 进 devDependencies（只为测试的类型检查）；`test/tsconfig.json` 单独开 `allowImportingTsExtensions` 与 `types: ["node"]`，`src` 的编译选项不放宽；`test/alias-hook.mjs` 用 `module.registerHooks` 把 `@dsh-chat-smooth/engine/*`、`@dsh-chat-smooth/contracts/*` 解析到 `src/`，与 `scripts/build.mjs` 给 esbuild 的是同一套映射。
+
+规模：`src` 134 个 `.ts` / 11 296 行 → 136 个 / 11 316 行，export 声明 521 → 519（导出面没扩大，两个新模块各自导出它原来内联的东西）。`lib/client.js` 262 721 → 262 768 bytes。
+
+验证：`npm test` 19 例全过；`npm run test:dom` 12 例全过；`npm run typecheck` 两条 tsc 都通过；`node scripts/build.mjs` 通过，7 个特性；零引用导出复查 0。
+
 ## 0.4.14 — 2026-12-03
 
 ### 重构：engine 层不再装聊天语义
