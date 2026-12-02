@@ -2,6 +2,24 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.3.7.7 — 2026-12-02
+
+### 重构：光标状态机与滚动所有权各按职责拆开
+
+`caret-motion.ts` 437 行把三件事写在一起：读一次输入框的状态判断光标该画在哪（选区是否折叠、宿主元素、颜色、层的几何）、把判定结果落到 DOM（建层、写接管标记、交还原生光标）、在输入框变化后重新排队。判定跟着宿主选择器变，落地跟着样式与动画走，观察跟着事件走。
+
+拆成 `src/features/caret/motion/` 下三个模块：`plan.ts` 的 `resolveCaretPlan(deps)` 只产出 `CaretPlan`——off 短路、rich 面要求选区折叠且落在输入框内、plain 面要求首尾相同、颜色只在没有接管标记时读、宿主形状只在层宿主变更时读；`apply.ts` 的 `applyCaretPlan(pending, deps)` 只负责落地——off 清空全部层、断连的输入面释放并与观察脱钩、非目标层隐藏并摘标记、读数缺失或高度为 0 时交还原生光标、画完写接管标记；`watch.ts` 的 `createSurfaceWatch({ queue, mode })` 交出 `observeComposer`/`dropWatch`/`syncAfterFocusChange`/`stopAll`，输入框的变更观察与聚焦后 120ms 的复核都在里面。`caret-motion.ts` 剩 232 行，只有状态机与生命周期。
+
+`scroll-owner.ts` 405 行同时管三件事：读者持有的记录（哪些容器被持有、他选的位置、位置修订号、尾部高度的地板、等待线的标记）、把读者的手势写成这些记录（滚轮、触摸、按键、滚动条拖动、片段匹配），以及装配（每个会话一次的认领、监听器的进出、写入器与交还跟随）。
+
+拆成 `src/engine/scroll/holds.ts` 与 `gestures.ts`。`createReaderHolds(deps)` 交出持有记录的全部读写：`hold`/`release`/`stillHeld`/`releaseAtTail`/`positionOf`/`revisionOf`/`rememberPosition`/`towardEnd`/`aimDrag`/`beginDrag`/`endDrag`/`releaseAll`，滚动条拖动的三个监听器与尾部释放也在里面；`createScrollGestures({ holds, claim })` 交出 `noteIntent` 与 `noteScroll`。`scroll-owner.ts` 剩 144 行，只留装配与对外导出。
+
+搬运时收窄了一处重复：`stillHeld` 与 `noteScroll` 原来各写一遍 `matches(PROCESS_BODY_SELECTOR) ? 4 : FOLLOW_THRESHOLD_PX`，现在只在 `holds.releaseThreshold` 里出现一次。`release` 在容器本来没被持有时直接返回，与原来的提前返回一致。
+
+验证：`tsc --noEmit` 通过；`node scripts/build.mjs` 通过，`lib/client.js` 270117 bytes（改前 267912，含光标三模块与滚动两模块）。真机（127.0.0.1:3080，CDP 9448）重载后 rows 377：十四步滚轮把位置从 26113 带到 22753，`data-dsh-claude-reader-hold` 挂上容器，37 帧里 median 20.9ms；滚回末尾后落在 26284（末尾 26285）且持有标记消失。控制台本插件 0 条，其余五十八条来自宿主的 session-controller（React #185）。
+
+这一批未取到折叠逐帧数据：重载后的会话里所有进程组的组体都已经展开，可点的组头不改变高度，收起再展开也无高度差，因此折叠曲线的逐帧记录留待下一批补测。折叠路径本次只换了一个回调（写入器的 `readerHolds` 改为调用 `holds.stillHeld`），逻辑逐行照搬。
+
 ## 0.3.7.6 — 2026-12-02
 
 ### 重构：调度器拆出契约、事件路由、视口帧与相位执行
