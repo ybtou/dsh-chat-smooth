@@ -5,7 +5,7 @@ import { readerScrollPosition, readerScrollRevision, writeScroll } from '@dsh-ch
 import { motionReduced } from '../../core/prefs'
 import { createSlideAnimation } from './slide/animation'
 import { createHoldMark } from './slide/hold'
-import { FOLLOW_RUNNING_SELECTOR, GLIDE_GAP_SHARE, GLIDE_MAX_CARRY_PX, GLIDE_MAX_WRITE_PX, GLIDE_SETTLE_CARRY_PX, GLIDE_SETTLE_MS, GLIDE_SETTLE_SLIDE_MS } from './slide/params'
+import { FOLLOW_RUNNING_SELECTOR, GLIDE_GAP_SHARE, GLIDE_MAX_CARRY_PX, GLIDE_MAX_WRITE_PX, GLIDE_SETTLE_CARRY_PX, GLIDE_SETTLE_MS, GLIDE_SETTLE_SLIDE_MS, GLIDE_WIDE_CARRY_PX, GLIDE_WIDE_SLIDE_MS } from './slide/params'
 import { stuckThinkHeaders } from './slide/stuck'
 import { slideDuration } from './slide/timing'
 
@@ -105,8 +105,8 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
    */
   const settling = () => !streaming() && performance.now() - streamEndedAt <= GLIDE_SETTLE_MS
 
-  /** Whether this growth is slid: the streaming mark is the gate. */
-  const slideWanted = (flow: HTMLElement) => {
+  /** Whether this write is slid: the streaming mark is the gate. */
+  const slideWanted = (flow: HTMLElement, moved: number) => {
     // The reader's animation choice means "no animation": nothing to slide.
     if (motionReduced()) return false
     // The reader's own message is taking its place: the host's jump to it
@@ -123,6 +123,9 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     if (!streaming() && !slide.running() && !settling()) return false
     if (readerAway()) return false
     if (foldBusy()) return false
+    // A shrink is the answer's own even when the mark has gone: the frame that
+    // ends the stream still carries it, and the follow mark is dropped first.
+    if (moved < 0) return true
     // The host's own mark that it follows the end, an attribute read: without
     // it this frame's growth was not pinned, and sliding would move content
     // that never went up.
@@ -277,7 +280,18 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     // and standing it would show that collapse as a step. It is slid on its own
     // longer stretch; every other wide write is a mount and stands.
     if (Math.abs(moved) > GLIDE_MAX_WRITE_PX) {
-      if (!settling() || !slideWanted(flow)) {
+      if (!slideWanted(flow, moved)) {
+        slide.stop()
+        return
+      }
+      // An answer filling its first screens is laid down in bursts the host
+      // mounts whole, and the write after each is hundreds of pixels: that is
+      // the answer growing, not a mount, and it is slid on the wide stretch.
+      if (moved > 0 && streaming()) {
+        startSlide(flow, scroller, moved, GLIDE_WIDE_CARRY_PX, GLIDE_WIDE_SLIDE_MS)
+        return
+      }
+      if (!settling()) {
         slide.stop()
         return
       }
@@ -298,7 +312,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
       }
       grewAt = at
     }
-    if (!slideWanted(flow)) return
+    if (!slideWanted(flow, moved)) return
     startSlide(flow, scroller, moved)
   }
 

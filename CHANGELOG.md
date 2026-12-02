@@ -4,6 +4,12 @@ Visible changes in every release. A minor version adds features, a patch changes
 
 This file records every release from 0.1.3 onward; 0.1.1 and 0.1.2 are not listed separately.
 
+## [0.4.9] — 2026-12-02
+
+### Changed
+
+* The block a tool call brings in, and the member rows of a process group, now fade in with the same eight-step ramp as streamed text: 240ms, no lift, linear through the steps.
+* The first answer's follow scroll rides a slide instead of landing at once. A write wider than the glide's carry, while the answer is being written and heading down, is spread over 560ms with a 1200px carry; a shrinking write is slid as well, instead of waiting for the streaming marker to disappear.
 ## [0.4.8] — 2026-12-02
 
 ### Fixed

@@ -1,41 +1,49 @@
-import { PROCESS_GROUP_SELECTOR, PROCESS_ROW_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
+import {
+  DISCLOSURE_ROW_SELECTOR,
+  FLOW_KIND_ATTRIBUTE,
+  PROCESS_GROUP_SELECTOR,
+  PROCESS_ROW_SELECTOR,
+} from '@dsh-chat-smooth/contracts/dom'
 import { subscribeMutations } from '@dsh-chat-smooth/engine/bus'
 import { keepMotionEngine } from '../../core/motion-engine'
-import { motionEase, motionMs } from '../../shared/motion'
+import { fadeInKeyframes } from '../../shared/fade'
+import { motionMs } from '../../shared/motion'
 
 /**
- * How far a row travels on its way in. A process body's rows stand 25px apart,
- * so a quarter of that reads as lifting off the stack rather than as sliding.
+ * The most blocks one batch may bring and still count as arrivals. Past this
+ * the batch is a body mounted whole — a session switch, a group opened for the
+ * first time — and fading every row of it would animate the page rather than
+ * the news.
  */
-const RISE_LIFT_PX = 6
-/**
- * The most rows one batch may bring and still count as arrivals. Past this the
- * batch is a body mounted whole — a session switch, a group opened for the first
- * time — and lifting every row of it would animate the page rather than the news.
- */
-const RISE_ROWS_LIMIT = 4
-const RISE_DURATION_MS = motionMs('--dsh-claude-duration-move')
-const RISE_EASING = motionEase('--dsh-claude-ease-out')
+const FADE_ROWS_LIMIT = 4
+/** The fade the streaming answer's characters take; a block arriving beside them takes the same one. */
+const FADE_DURATION_MS = motionMs('--dsh-claude-duration-stream-fade')
+const FLOW_ROW_SELECTOR = `[${FLOW_KIND_ATTRIBUTE}]`
 
 /**
- * Rows the host adds to a process group that already stands rise into place.
+ * A block the host adds to a process group that already stands fades in: the
+ * rows of the group's body, and the block a tool call brings into its own row.
+ * Both take the streaming fade, so a row and the text beside it arrive alike.
  */
 export function install(): () => void {
   return keepMotionEngine(null, () => {
-    /** Rows already risen: a host that re-renders a row in place must not lift it again. */
-    const risen = new WeakSet<Element>()
+    /** Blocks already faded: a host that re-renders one in place must not fade it again. */
+    const faded = new WeakSet<Element>()
 
-    const lift = (row: HTMLElement) => {
-      if (risen.has(row)) return
-      risen.add(row)
-      row.animate(
-        [
-          { opacity: '0', transform: `translate3d(0, ${RISE_LIFT_PX}px, 0)` },
-          { opacity: '1', transform: 'translate3d(0, 0, 0)' },
-        ],
-        { duration: RISE_DURATION_MS, easing: RISE_EASING, fill: 'none' },
-      )
+    const fade = (node: HTMLElement) => {
+      if (faded.has(node)) return
+      faded.add(node)
+      node.animate(fadeInKeyframes(), { duration: FADE_DURATION_MS, easing: 'linear', fill: 'none' })
     }
+
+    /**
+     * The block a call brings into a row: it holds the call's own row and is not
+     * that row. The host's class names carry a hash, so the shape is the mark.
+     */
+    const callBlock = (node: Element) =>
+      (node.textContent ?? '').trim().length > 0
+      && !node.matches(DISCLOSURE_ROW_SELECTOR)
+      && node.querySelector(DISCLOSURE_ROW_SELECTOR) !== null
 
     const onRecords = (records: MutationRecord[]) => {
       const mounted = new Set<Element>()
@@ -46,15 +54,22 @@ export function install(): () => void {
           if (node.matches(PROCESS_GROUP_SELECTOR)) mounted.add(node)
           for (const group of node.querySelectorAll(PROCESS_GROUP_SELECTOR)) mounted.add(group)
           if (!(node instanceof HTMLElement)) continue
-          if (node.matches(PROCESS_ROW_SELECTOR)) arrived.push(node)
+          if (node.matches(PROCESS_ROW_SELECTOR)) {
+            arrived.push(node)
+            continue
+          }
+          if (callBlock(node) && node.closest(FLOW_ROW_SELECTOR) !== null) {
+            arrived.push(node)
+            continue
+          }
           for (const row of node.querySelectorAll<HTMLElement>(PROCESS_ROW_SELECTOR)) arrived.push(row)
         }
       }
-      if (arrived.length === 0 || arrived.length > RISE_ROWS_LIMIT) return
-      for (const row of arrived) {
-        const group = row.closest(PROCESS_GROUP_SELECTOR)
+      if (arrived.length === 0 || arrived.length > FADE_ROWS_LIMIT) return
+      for (const node of arrived) {
+        const group = node.closest(PROCESS_GROUP_SELECTOR)
         if (group !== null && mounted.has(group)) continue
-        lift(row)
+        fade(node)
       }
     }
 

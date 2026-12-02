@@ -33,6 +33,14 @@ export const GLIDE_MAX_CARRY_PX = 320
  */
 export const GLIDE_MAX_WRITE_PX = GLIDE_MAX_CARRY_PX
 /**
+ * The most a wide arrival may carry, and how long it runs. An answer's first
+ * screens fill in bursts the host lays down whole: the write that follows one
+ * of them is hundreds of pixels, wider than any ordinary slide answers, and
+ * standing it is the step the reader sees as the page jumping down the answer.
+ */
+export const GLIDE_WIDE_CARRY_PX = 1200
+export const GLIDE_WIDE_SLIDE_MS = 560
+/**
  * How long a write still counts as the answer's own after its streaming mark
  * goes. The host settles a finished table two seconds past the last burst with
  * one shrink; a slide that stood down at the mark dropped that write to a jump.

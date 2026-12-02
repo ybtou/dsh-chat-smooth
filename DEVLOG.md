@@ -2,6 +2,20 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.9 — 2026-12-02
+
+### 变更：调用带来的块与组体成员行改用流式那套淡入，首次回答的跟随改成滑移落下
+
+两处现象来自同一个判据：一块内容从无到有时，宿主是一帧挂上去的。
+
+淡入。`src/shared/fade.ts` 新增 `fadeOpacityAt(step)` 与 `fadeInKeyframes()`，把流式淡入的八档阶梯抽成共用函数；`src/features/chat-reveal/reveal-steps.ts` 改用它算每档的透明度，公式不再有第二份。`src/features/chat-rise/chat-rise.ts` 重写成纯阶梯淡入：删掉 6px 上移，时长取 `--dsh-claude-duration-stream-fade`（240ms），线性推进八档，与流式正文同一套观感。认两种节点：组体里新到的一行（`PROCESS_ROW_SELECTOR`），以及调用带进来的那一块（自身不是折叠行、但内部含 `[data-disclosure-row]`）。整块挂载与一批超过四行仍然跳过。
+
+滚动。`src/features/chat-follow/slide/params.ts` 新增 `GLIDE_WIDE_CARRY_PX = 1200` 与 `GLIDE_WIDE_SLIDE_MS = 560`；`stream-slide.ts` 的宽写分支（位移超过 `GLIDE_MAX_WRITE_PX`）在「回答正在写、且向下」时改由这两个值承担，收尾窗口仍用 `GLIDE_SETTLE_CARRY_PX` / `GLIDE_SETTLE_SLIDE_MS`。`slideWanted(flow, moved)` 多一个参数：位移为负（内容收缩）时直接放行，不等流式标记消失——收尾那一帧流式标记还在、跟随标记已经摘掉，旧判据会把收缩一帧落地。
+
+验证。`tsc --noEmit` 通过；`node scripts/build.mjs` 通过，7 个特性，`lib/client.js` 262170 bytes。
+
+- 淡入：`.debug/_fadeprobe.js` 拦 `Element.prototype.animate`，一次工具调用记录 11 条动画，其中组体行 2 条、块 5 条，时长均为 240ms、关键帧 16 个（八档各两个 offset），其余 320ms 的是宿主自身动画。逐帧透明度 0.816 → 0.918 → 0.98 → 1，与八档表 0 / 0.2653 / 0.4898 / 0.6735 / 0.8163 / 0.9184 / 0.9796 / 1 对齐。
+- 滚动：以 `[data-chat-flow]` 的 `rect.top` 为锚（同时含滚动与补偿位移）逐帧采样。新构建一段首次回答 90 秒、19783 帧：可见位移 ≤0.5px 的 17504 帧、≤2px 的 1864 帧、≤6px 的 361 帧、15–30px 的 8 帧、30–60px 的 7 帧、超过 60px 的 3 帧；`scrollTop` 单次写入最大 25.3px。同一套脚本在改动前的构建上跑一段（19311 帧）：出现一次 374px 的单帧写入（帧间隔 76ms），30–60px 的 11 帧、超过 60px 的 4 帧。两段内容不同，比较只看尾部：整屏一帧落地没有了，中段帧数减半。两次都出现的 149px 单帧位移来自工具调用结束时内容缩掉 149px（浏览器把越界的 `scrollTop` 钳回），与跟随滚动无关。
 ## 0.4.8 — 2026-12-02
 
 ### 修复：流式回答结束的那一刻页面向上跳一下

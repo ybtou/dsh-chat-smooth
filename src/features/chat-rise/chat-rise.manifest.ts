@@ -1,7 +1,7 @@
 import type { FeatureManifest } from '../../core/feature'
 
 /**
- * Rows arrive at a pace the reader watches, so the rise answers to the switch
+ * Blocks arrive at a pace the reader watches, so the fade answers to the switch
  * the package's other motion answers to and carries no switch of its own. It
  * draws with the Web Animations API, so it mounts no stylesheet either.
  */
