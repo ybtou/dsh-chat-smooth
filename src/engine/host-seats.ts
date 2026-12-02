@@ -7,32 +7,9 @@
  * skin generation that opened it.
  */
 
-import { CHAT_TURN_ATTRIBUTE, COMPOSER_CARD_SELECTOR,COMPOSER_VARIANT_ATTRIBUTE,CONVERSATION_SCROLL_SELECTOR, CONVERSATION_SESSION_ATTRIBUTE, CONVERSATION_SESSION_SELECTOR,PHASE_ATTRIBUTE, PROCESS_GROUP_SELECTOR,TURN_PROCESS_ANSWER_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
+import { COMPOSER_CARD_SELECTOR,COMPOSER_VARIANT_ATTRIBUTE,CONVERSATION_SCROLL_SELECTOR, CONVERSATION_SESSION_ATTRIBUTE, CONVERSATION_SESSION_SELECTOR,PHASE_ATTRIBUTE } from '@dsh-chat-smooth/contracts/dom'
 import { observeMatches, subscribeMutations } from './bus'
 import { closestFrom } from './dom'
-/** A batch-scoped flow index: one group query and one answer query per container (D3, D40).
- * The caller drops this reader when its mutation batch or frame ends.
- */
-export function createProcessTurnReader() {
-  const flows = new Map<Element, { groups: Map<string, Element[]>, answered: Set<string> }>()
-  return (flow: Element) => {
-    let state = flows.get(flow)
-    if (state !== undefined) return state
-    const groups = new Map<string, Element[]>()
-    for (const group of flow.querySelectorAll(PROCESS_GROUP_SELECTOR)) {
-      const turn = group.getAttribute(CHAT_TURN_ATTRIBUTE) ?? ''
-      const members = groups.get(turn)
-      if (members === undefined) groups.set(turn, [group])
-      else members.push(group)
-    }
-    const answered = new Set([...flow.querySelectorAll(TURN_PROCESS_ANSWER_SELECTOR)]
-      .map(row => row.getAttribute(CHAT_TURN_ATTRIBUTE) ?? ''))
-    state = { groups, answered }
-    flows.set(flow, state)
-    return state
-  }
-}
-
 /** Whether `element` is still the document's first match: connected, matching itself, and with no earlier sibling subtree holding one. The walk is short for seats the host mounts once and replaces whole. */
 function stillFirstMatch(element: Element, selector: string) {
   if (!element.isConnected || !element.matches(selector)) return false

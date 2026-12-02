@@ -1,5 +1,4 @@
 import { subscribeMutations } from '@dsh-chat-smooth/engine/bus'
-import { createProcessTurnReader } from '@dsh-chat-smooth/engine/host'
 import { writeScroll } from '@dsh-chat-smooth/engine/scroll-owner'
 import { captureComposerCaret, focusKeepingComposerCaret } from '../../shared/composer-caret'
 import { collectFoldRows, createFoldScheduler } from './fold-scheduler'
@@ -8,6 +7,29 @@ import { CHAT_FLOW_SELECTOR, CHAT_TURN_ATTRIBUTE, CONVERSATION_SCROLL_SELECTOR, 
 const PROCESS_CLOSED = 'closed'
 const phaseOf = (group: Element) => group.querySelector(PROCESS_ACTIVITY_SELECTOR)?.querySelector(SHIMMER_SELECTOR) == null
   ? PROCESS_CLOSED : RUNNING_STATE
+
+/** A batch-scoped flow index: one group query and one answer query per container (D3, D40).
+ * The caller drops this reader when its mutation batch or frame ends.
+ */
+function createProcessTurnReader() {
+  const flows = new Map<Element, { groups: Map<string, Element[]>, answered: Set<string> }>()
+  return (flow: Element) => {
+    let state = flows.get(flow)
+    if (state !== undefined) return state
+    const groups = new Map<string, Element[]>()
+    for (const group of flow.querySelectorAll(PROCESS_GROUP_SELECTOR)) {
+      const turn = group.getAttribute(CHAT_TURN_ATTRIBUTE) ?? ''
+      const members = groups.get(turn)
+      if (members === undefined) groups.set(turn, [group])
+      else members.push(group)
+    }
+    const answered = new Set([...flow.querySelectorAll(TURN_PROCESS_ANSWER_SELECTOR)]
+      .map(row => row.getAttribute(CHAT_TURN_ATTRIBUTE) ?? ''))
+    state = { groups, answered }
+    flows.set(flow, state)
+    return state
+  }
+}
 
 /* Reader decisions last for their phase; the final group of a stopped turn stays open (D3). */
 export function createProcessFold() {

@@ -41,3 +41,24 @@ export function resolveColour(value: string, context?: CanvasRenderingContext2D)
   painted.set(value, result)
   return result
 }
+
+/** Parse ordinary `rgb()` directly; resolve other CSS colour forms through a painted pixel (D97). */
+export function colorParts(color: string) {
+  const match = /^rgba?\(([^)]+)\)$/.exec(color.trim())
+  if (match !== null) {
+    const raw = match[1]
+    if (raw === undefined) return null
+    const parts = raw.split(',').map(part => Number.parseFloat(part))
+    if (parts.length < 3 || parts.some(part => !Number.isFinite(part))) return null
+    return parts
+  }
+  const paintedColour = resolveColour(color)
+  return paintedColour === null ? null : [paintedColour.red, paintedColour.green, paintedColour.blue, paintedColour.alpha]
+}
+
+/** How opaque a computed colour is. An unreadable one counts as 0: an unknown colour is never taken for a fill. */
+export function colorAlpha(color: string) {
+  const parts = colorParts(color)
+  if (parts === null) return 0
+  return parts[3] ?? 1
+}

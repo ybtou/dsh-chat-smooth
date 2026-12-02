@@ -2,6 +2,20 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.14 — 2026-12-03
+
+### 重构：engine 层不再装聊天语义
+
+审计里「模块放错了层」那一类。判据：这个函数的名字或选择器只在一种特性里有意义，那它就属于那个特性，不属于公共 engine。
+
+- 进程组 → 回合的批量索引。`engine/host-seats.ts` 里的 `createProcessTurnReader`（按 flow 索引 `PROCESS_GROUP_SELECTOR` 的组与 `TURN_PROCESS_ANSWER_SELECTOR` 的回答行，按回合号归并）只有一个消费者 `chat-fold/process-fold.ts`，名字里每个概念都属于折叠。移进 `process-fold.ts` 作为模块内函数，`engine/host-seats.ts` 的 import 因此少三个选择器常量；`engine/host.ts` 这个 barrel 的导出面随之收窄。
+- 气泡的找法。`engine/chat-dom.ts` 的 `userBubble`（先认宿主的 `MESSAGE_BUBBLE_SELECTOR` 标记，没有就广度优先找第一个有背景色的元素）只被 `chat-fold/message-fold.ts` 用，移进该文件。
+- 颜色解析。`colorParts`/`colorAlpha` 是 `engine/colour.ts` 里 `resolveColour` 的上层用法（普通 `rgb()` 直接拆，其它形式画一个像素读回来），原来放在 `chat-dom.ts`，移回 `colour.ts` 与它们的底层实现相邻。`chat-dom.ts` 不再 import `./colour`，也不再碰 `MESSAGE_BUBBLE_SELECTOR`；它剩下的是滚动位置、列与行选择器这些真正跨特性的东西。
+
+规模：`src` 134 个 `.ts` / 11 297 行 → 134 个 / 11 296 行，export 声明 523 → 521。`lib/client.js` 262 691 → 262 721 bytes（同一段代码换了位置）。
+
+验证：`tsc --noEmit` 通过；`node scripts/build.mjs` 通过，7 个特性；逐名 grep 复查零引用导出 0，`createProcessTurnReader`/`userBubble`/`colorAlpha`/`colorParts` 的引用点全部落在新位置（`process-fold.ts`、`message-fold.ts`、`colour.ts`）。
+
 ## 0.4.13 — 2026-12-03
 
 ### 重构：把只有一个调用方的薄层并回去

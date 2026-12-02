@@ -1,5 +1,6 @@
 import { observeMatches, observeSizeGroup, subscribeMutations } from '@dsh-chat-smooth/engine/bus'
-import { CHAT_READER_MESSAGE_ROW_SELECTOR, conversationColumn, userBubble } from '@dsh-chat-smooth/engine/chat-dom'
+import { CHAT_READER_MESSAGE_ROW_SELECTOR, conversationColumn } from '@dsh-chat-smooth/engine/chat-dom'
+import { colorAlpha } from '@dsh-chat-smooth/engine/colour'
 import { buildElement, setAttributeIfChanged } from '@dsh-chat-smooth/engine/dom'
 import { MESSAGE_FOLD_ATTR } from '../../constants'
 import { MESSAGE_BUBBLE_SELECTOR, SUBMISSION_ECHO_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
@@ -12,6 +13,23 @@ import { copy } from './copy'
 
 /** The toggle the skin draws under a foldable message: the stylesheet and the press route both read it. */
 const MESSAGE_FOLD_TOGGLE_CLASS = 'dsh-claude-message-fold-toggle'
+
+/**
+ * Prefer the host bubble mark. Without it, breadth-first descent finds the first painted element;
+ * fixed depth is unsafe because echo and settled rows differ by a wrapper.
+ */
+function userBubble(row: Element) {
+  const marked = row.querySelector<HTMLElement>(MESSAGE_BUBBLE_SELECTOR)
+  if (marked !== null) return marked
+  const queue = Array.from(row.children)
+  while (queue.length > 0) {
+    const node = queue.shift()
+    if (node === undefined) break
+    if (node instanceof HTMLElement && colorAlpha(window.getComputedStyle(node).backgroundColor) > 0) return node
+    for (const child of node.children) queue.push(child)
+  }
+  return null
+}
 /** What the cap and the fade fall back to when the stylesheet's own values cannot be read. */
 const FALLBACKS = { cap: 320, fade: 40 }
 
