@@ -18,6 +18,12 @@ export interface HostPluginBundle {
   /** The installed package's version, when its manifest declares one. */
   version?: string
   /**
+   * The spec `pnpm add` accepts for a profile dependency the installation does not
+   * also supply: a registry range, a Git spec, or a local path. Absent for a bundle
+   * the installation ships itself.
+   */
+  source?: string
+  /**
    * How the manager can move this bundle: a registry dependency and a git copy
    * pinned to a commit are the two it updates, and a copy installed by path
    * (`link:`) carries neither.

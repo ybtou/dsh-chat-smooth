@@ -2,6 +2,21 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.2 — 2026-12-02
+
+### 功能：详情页自带版本区块，按路径与 Git 装的副本也看得到更新
+
+宿主的版本区块只在前端看到 `update` 字段时渲染，而那个字段由 `updateRefusal` 决定：注册表里按自己名字装的，或 pin 到完整 40 位 commit 的 Git 副本。按路径装的（`link:`）两种都不是，页面上就什么都没有；Git 副本即使 pin 了，宿主的 `listVersions` 对它也直接拒绝，所以区块在也不能替你选版本。
+
+这一版在插件的详情页 slot `plugins.detail.section` 里自绘一块：`Version` 标题带「重新检查」，下面是当前版本与远端最新版本两行，再往下按来源给出下一步。slot 拿到的 subject 只有包名与版本，来源得自己读——`profileBundles(ctx)` 返回的 `source` 才是 pnpm spec，因此 `contracts/services/plugins.ts` 的 `HostPluginBundle` 补了 `source`。
+
+来源判定与给出结论分成两个纯函数模块：`detail/offer.ts` 的 `readCopyAddress` 把 spec 读成 `registry` / `git-commit` / `git-branch` / `path` 之一（有 `#` 后 40 位十六进制的算 Git 提交，否则按形状归类），`readStanding` 把它与远端读数组合成「已是最新」「可更新」「给出命令」三种结论。远端读数来自 `detail/remote.ts` 的 `fetchRemoteRelease`：默认分支的 `package.json` 版本、`commits/main` 的提交、注册表的 `latest`，三路并发、逐项兜底，全失败才算检查失败。
+
+结论按来源分：注册表副本比较版本，可直接按新版本更新；Git 提交副本比较提交与版本，有新提交就带着 `github:…#<sha>` 的 spec 更新；未 pin 的 Git 副本给 `pnpm add github:…#<sha>`，因为宿主拒绝更新没有固定提交的 Git 来源；按路径装的给 `git pull && npm run build`，命令旁边有复制按钮。
+
+组件用 `React.createElement` 手写，React 由页面模块加载器提供：构建时把 `react`、`react-dom`、`react-dom/client` 设为 external，产物里只有一处 `require("react")`，与宿主共用同一份渲染器。
+
+验证：`tsc --noEmit` 通过；`node scripts/build.mjs` 通过，`lib/client.js` 289388 bytes。临时 home（`.debug/g7-home`，独立于任何实例）装 `link:` 副本后打开插件详情页，来源信息下方出现区块：`Version` / `Check again` / `Installed 0.4.1` / `Latest 0.4.1`，结论行为「This copy is installed by path; run git pull && npm run build in its folder.」并附可复制命令，按钮回到可点状态。tarui 与 NEXT 两个实例的 profile 文件未被改动。
 ## 0.4.1 — 2026-12-02
 
 ### 功能：Git 安装的副本也能在插件内一键更新

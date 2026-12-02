@@ -94,6 +94,14 @@ export const UPDATE_COMMIT_URL = 'https://api.github.com/repos/ybtou/dsh-chat-sm
 /** The repository a git copy of this package is installed from. */
 export const UPDATE_REPO_SPEC = 'github:ybtou/dsh-chat-smooth'
 
+/**
+ * The detail section this package draws on its own page: the mark the stylesheet
+ * keys on, and the registry read beside the repository feed. A registry copy is
+ * moved to a published version, a Git copy to a commit, so the two are read apart.
+ */
+export const UPDATE_SECTION_ATTR = 'data-dsh-claude-update-section'
+export const UPDATE_REGISTRY_URL = `https://registry.npmjs.org/${PACKAGE_NAME}/latest`
+
 /** The reveal's own sheet: mounted with the feature, gone when it goes (D108). */
 export const REVEAL_STYLE_ID = 'dsh-chat-smooth-reveal'
 export const REVEAL_PLUGIN_CSS = `${PACKAGE_NAME}/reveal.css`

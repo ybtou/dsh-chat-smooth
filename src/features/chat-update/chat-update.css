@@ -59,3 +59,101 @@ body[data-dsh-chat-motion] [data-dsh-claude-update]:not([data-dsh-claude-update-
 body[data-dsh-chat-motion][data-dsh-chat-motion-animation="reduced"] [data-dsh-claude-update] {
   animation: none;
 }
+
+/* ---------- update section on this package's own detail page ---------- */
+/* The section stands where the host puts it: under the page's own source line.
+   Every rule sits under the body stamp, so nothing is drawn before the script
+   that fills the slot ran. */
+
+body[data-dsh-chat-motion] [data-dsh-claude-update-section] {
+  display: grid;
+  gap: 8px;
+  color: var(--dsw-alias-label-primary, rgba(245, 245, 245, 1));
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+body[data-dsh-chat-motion] [data-dsh-claude-update-section] .dsh-claude-update-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+body[data-dsh-chat-motion] [data-dsh-claude-update-section] .dsh-claude-update-title {
+  font-weight: 600;
+}
+
+body[data-dsh-chat-motion] [data-dsh-claude-update-section] .dsh-claude-update-card {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(255, 255, 255, 0.12));
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-elevated, rgba(32, 32, 32, 0.6));
+}
+
+body[data-dsh-chat-motion] [data-dsh-claude-update-section] .dsh-claude-update-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+body[data-dsh-chat-motion] [data-dsh-claude-update-section] .dsh-claude-update-label {
+  color: var(--dsw-alias-label-secondary, rgba(245, 245, 245, 0.62));
+}
+
+body[data-dsh-chat-motion] [data-dsh-claude-update-section] .dsh-claude-update-value {
+  font-variant-numeric: tabular-nums;
+}
+
+body[data-dsh-chat-motion] [data-dsh-claude-update-section] .dsh-claude-update-line {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+body[data-dsh-chat-motion] [data-dsh-claude-update-section] .dsh-claude-update-actions {
+  display: flex;
+  gap: 8px;
+}
+
+body[data-dsh-chat-motion] [data-dsh-claude-update-section] .dsh-claude-update-command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+body[data-dsh-chat-motion] [data-dsh-claude-update-section] .dsh-claude-update-command > code {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-sunken, rgba(0, 0, 0, 0.28));
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+body[data-dsh-chat-motion] [data-dsh-claude-update-section] button {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--dsw-alias-interactive-bg-hover, rgba(255, 255, 255, 0.08));
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+body[data-dsh-chat-motion] [data-dsh-claude-update-section] button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+body[data-dsh-chat-motion] [data-dsh-claude-update-section] .dsh-claude-update-action {
+  background: var(--dsw-alias-state-business-primary, rgba(64, 120, 255, 1));
+  color: rgba(255, 255, 255, 1);
+}

@@ -60,8 +60,16 @@ const shared = {
   loader: { '.css': 'text' },
 }
 
+/**
+ * Packages the page's module loader already carries: the bundle asks for the
+ * host's own instance instead of shipping a second React, so the section and the
+ * host's components share one renderer.
+ */
+const HOST_PACKAGES = ['react', 'react-dom', 'react-dom/client']
+
 await build({
   ...shared,
+  external: HOST_PACKAGES,
   entryPoints: [join(src, 'entry.ts')],
   format: 'cjs',
   platform: 'browser',

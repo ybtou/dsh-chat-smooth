@@ -4,6 +4,7 @@ import { mountUpdateBanner } from './banner'
 import { startUpdateChecks } from './check'
 import { dismissedVersion, dismissVersion } from './dismissed'
 import { installedVersion } from './installed'
+import { installUpdateSection } from './detail/section'
 
 /**
  * Tell the reader when a later build of this package is published, and move the
@@ -32,8 +33,11 @@ export function install(ctx: HostContext) {
     },
   })
 
+  const stopSection = installUpdateSection(ctx)
+
   return () => {
     stopChecks()
+    stopSection()
     if (standing !== null) standing()
     standing = null
   }

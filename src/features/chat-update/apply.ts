@@ -52,9 +52,13 @@ async function moveGitCopy(ctx: HostContext, version: string): Promise<UpdateOut
 
 /**
  * Ask the host to move this package to `version`.
+ *
+ * A caller that already knows the spec a Git copy moves to hands it over; without
+ * one the installed copy is read first, because only a pinned Git spec can be moved.
  * @throws with the manager's own reason: a profile that refused the update is shown as it answered.
  */
-export async function applyUpdate(ctx: HostContext, version: string): Promise<UpdateOutcome> {
+export async function applyUpdate(ctx: HostContext, version: string, spec?: string): Promise<UpdateOutcome> {
+  if (spec !== undefined) return moveCopy(ctx, version, spec)
   const bundles = await profileBundles(ctx)
   if (bundles === null) return 'manual'
   const own = bundles.find((bundle) => bundle.name === PACKAGE_NAME)
