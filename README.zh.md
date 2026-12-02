@@ -8,6 +8,7 @@
 
 [![简体中文](https://img.shields.io/badge/lang-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-red.svg)](README.zh.md)
 [![English](https://img.shields.io/badge/lang-English-blue.svg)](README.md)
+[![npm version](https://img.shields.io/npm/v/dsh-chat-smooth?label=npm&color=D97757)](https://www.npmjs.com/package/dsh-chat-smooth)
 [![license](https://img.shields.io/badge/license-MIT-8A94A6.svg)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/ybtou/dsh-chat-smooth?style=flat&label=%E2%98%85&color=08C)](https://github.com/ybtou/dsh-chat-smooth)
 
@@ -32,7 +33,26 @@
 
 插件由 DSH 的 profile 加载。包出现在 `dependencies` 里还不够，必须同时在 `dsh.profile.bundles` 里登记。
 
-把仓库克隆到本机，再让 profile 的 `package.json` 指向该目录：
+把已发布的包写进 profile 的 `package.json`：
+
+```json
+{
+  "dependencies": {
+    "dsh-chat-smooth": "^0.4.0"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": ["dsh-chat-smooth"]
+    }
+  }
+}
+```
+
+在 profile 目录里 `npm install`，然后重启 DeepSeekRuntime，插件在侧栏的插件页里出现。需要 DSH ≥ 0.2.2-rc.3。
+
+### 改完源码之后
+
+要改源码时，把仓库克隆到本机，让 profile 改指向该目录：
 
 ```bash
 git clone https://github.com/ybtou/dsh-chat-smooth.git
@@ -51,11 +71,7 @@ git clone https://github.com/ybtou/dsh-chat-smooth.git
 }
 ```
 
-克隆下来的目录还没有构建产物，先 `npm install && npm run build` 生成 `lib/`。装完重启 DeepSeekRuntime，插件在侧栏的插件页里出现。需要 DSH ≥ 0.2.2-rc.3。
-
-### 改完源码之后
-
-`lib/` 是构建产物、不随仓库分发，`main` 指向它。改一次源码跑一次 `npm run build`，再重载窗口即可，`link:` 那条不用动，也不用重装。
+克隆下来的目录还没有构建产物，先 `npm install && npm run build` 生成 `lib/`。`lib/` 是构建产物、不随仓库分发，`main` 指向它。之后改一次源码跑一次 `npm run build`，再重载窗口即可，`link:` 那条不用动，也不用重装。
 
 ## 设置
 

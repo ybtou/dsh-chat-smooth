@@ -8,6 +8,7 @@
 
 [![English](https://img.shields.io/badge/lang-English-blue.svg)](README.md)
 [![简体中文](https://img.shields.io/badge/lang-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-red.svg)](README.zh.md)
+[![npm version](https://img.shields.io/npm/v/dsh-chat-smooth?label=npm&color=D97757)](https://www.npmjs.com/package/dsh-chat-smooth)
 [![license](https://img.shields.io/badge/license-MIT-8A94A6.svg)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/ybtou/dsh-chat-smooth?style=flat&label=%E2%98%85&color=08C)](https://github.com/ybtou/dsh-chat-smooth)
 
@@ -32,7 +33,26 @@ The package has no runtime dependencies. React and the host packages come from t
 
 DSH loads the plugin through a profile. Listing the package under `dependencies` is not enough: it also has to appear in `dsh.profile.bundles`.
 
-Clone the repository, then point the profile `package.json` at that directory:
+Add the published package to the profile `package.json`:
+
+```json
+{
+  "dependencies": {
+    "dsh-chat-smooth": "^0.4.0"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": ["dsh-chat-smooth"]
+    }
+  }
+}
+```
+
+Run `npm install` in the profile directory and restart DeepSeekRuntime; the plugin appears on the plugins page in the sidebar. It needs DSH >= 0.2.2-rc.3.
+
+### Working from your checkout
+
+To change the source, clone the repository and point the profile at that directory instead:
 
 ```bash
 git clone https://github.com/ybtou/dsh-chat-smooth.git
@@ -51,11 +71,7 @@ git clone https://github.com/ybtou/dsh-chat-smooth.git
 }
 ```
 
-A fresh clone has no build output yet: run `npm install && npm run build` once to produce `lib/`. Restart DeepSeekRuntime afterwards and the plugin appears on the plugins page in the sidebar. It needs DSH >= 0.2.2-rc.3.
-
-### Working from your checkout
-
-`lib/` is build output and is not shipped in the repository, and `main` points at it. After each source change run `npm run build` and reload the window; no reinstall is needed and the `link:` entry stays as it is.
+A fresh clone has no build output yet: run `npm install && npm run build` once to produce `lib/`. `lib/` is build output and is not shipped in the repository, and `main` points at it. After each source change run `npm run build` and reload the window; no reinstall is needed and the `link:` entry stays as it is.
 
 ## Settings
 
