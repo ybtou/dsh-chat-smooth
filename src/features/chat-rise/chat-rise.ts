@@ -40,10 +40,12 @@ export function install(): () => void {
      * The block a call brings into a row: it holds the call's own row and is not
      * that row. The host's class names carry a hash, so the shape is the mark.
      */
+    // The cheap structural tests run first: reading textContent walks the whole
+    // added subtree, and most mounts are answered by the shape alone.
     const callBlock = (node: Element) =>
-      (node.textContent ?? '').trim().length > 0
-      && !node.matches(DISCLOSURE_ROW_SELECTOR)
+      !node.matches(DISCLOSURE_ROW_SELECTOR)
       && node.querySelector(DISCLOSURE_ROW_SELECTOR) !== null
+      && (node.textContent ?? '').trim().length > 0
 
     const onRecords = (records: MutationRecord[]) => {
       const mounted = new Set<Element>()

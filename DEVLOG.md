@@ -2,6 +2,26 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.16 — 2026-12-03
+
+### 性能：把三处每帧白干的活去掉
+
+审计的性能清单有十来条，动手前逐条量了一遍「这行代码一帧真的会跑几次」。只留下真在热路径上的三处，其余附理由不动。
+
+- **摘要计数不再一帧算两遍**（`features/chat-fold/process-summary.ts`）。一次 pass 的读半段为每个进程组算过 `readingOf`（走一遍组内的工具行），写半段的 `flush` 又对着同一批组算了一遍。现在读半段把结果放进 pass 的 `readings` 表，写半段直接取；表里没有的（例如 `queue` 迟到一环带进来的组）仍回落到现算。
+- **列内判定的内层循环删掉**（`engine/scheduler/pass.ts` 的 `contentOnlyOf`）。原来对每条记录既查 `record.target` 是否在列内，又遍历 `record.addedNodes` 逐个 `contains`。`addedNodes` 必然是 `target` 的子节点，`target` 在列内则新增节点必在列内——内层循环与它的判据重复，删掉，把这条论证写进注释。
+- **升起判据的顺序调整**（`features/chat-rise/chat-rise.ts` 的 `callBlock`）。原来先取 `textContent.trim()` 再查 `[aria-expanded]`；`textContent` 会走完整个新增子树，而大多数新增块一眼就能被选择器排除。现在先 `matches` 再 `querySelector`，两条都不成立才读文本。
+
+### 量过但不改的三处（附理由）
+
+- `caret` 那条「同一个元素读两遍 `getComputedStyle`」：`caretMeasurePlain` 与 `nativeCaretColour` 读的是同一个输入框，但都在同一帧的读相里，第二次命中已算干净的样式缓存；要合并就得把 `CSSStyleDeclaration` 穿过两个模块，换来的时间在中位数以下。
+- `reveal-paint` 每帧为每段 `new StaticRange`：段的偏移每帧都在变，`StaticRange` 不可改，只能新建；换成可改的 `Range` 会让页面在每次 DOM 变更后修边界，注释里记着这条取舍（D40 的读相原则）。
+- `size-bus` 的 `rebuildAfterHost`：`afterHost: true` 的重建只在 `chat-anchor` 落锚时发生（一次跳转一次），不在每帧路径上。
+
+### 规模与验证
+
+`src` 136 个 `.ts`、11 323 行、519 个 `export` 行；`lib/client.js` 262 768 → **262 829 bytes**（三处都是删逻辑或调顺序，体积基本不动）。`tsc --noEmit` 与 `tsc -p test --noEmit` 通过；`npm test` 19/19；`npm run test:dom` 12/12；`node ..\.debug\audit-dead.mjs` 零引用导出为 0。
+
 ## 0.4.15 — 2026-12-03
 
 ### 测试：仓里终于有测试了

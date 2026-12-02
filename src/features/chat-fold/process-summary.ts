@@ -112,12 +112,14 @@ export function createProcessSummary() {
   }
 
   /** Keep the accessible name as the full sentence even when the visible wording is compact. */
-  function flush(groups: readonly Element[], forms: Map<HTMLElement, SummaryForm>) {
+  function flush(groups: readonly Element[], forms: Map<HTMLElement, SummaryForm>, readings: Map<Element, SummaryReading | null>) {
     for (const group of groups) {
       if (!group.isConnected) continue
       const header = group.querySelector<HTMLElement>(PROCESS_ACTIVITY_SELECTOR)
       if (header === null) continue
-      const reading = readingOf(group)
+      // The read half already counted this pass's groups; counting again here
+      // was the same walk over the same rows, twice per frame.
+      const reading = readings.get(group) ?? readingOf(group)
       if (reading === null) {
         if (named.has(header)) dropHeader(header)
         continue
@@ -158,7 +160,11 @@ export function createProcessSummary() {
    * the write half has run.
    */
   function createPass() {
-    return { forms: new Map<HTMLElement, SummaryForm>(), deferred: new Map<Element, string>() }
+    return {
+      forms: new Map<HTMLElement, SummaryForm>(),
+      deferred: new Map<Element, string>(),
+      readings: new Map<Element, SummaryReading | null>(),
+    }
   }
 
   /**
@@ -166,15 +172,16 @@ export function createProcessSummary() {
    * Missing measuring content is built by the write half and measured by the
    * next pass (D40); a header the page does not render waits in `unseen`.
    */
-  function readForms(candidates: Iterable<Element>, { forms, deferred }: ReturnType<typeof createPass>) {
+  function readForms(candidates: Iterable<Element>, { forms, deferred, readings }: ReturnType<typeof createPass>) {
     for (const candidate of candidates) {
       if (!candidate.isConnected) continue
       const header = candidate.querySelector<HTMLElement>(PROCESS_ACTIVITY_SELECTOR)
       const reading = readingOf(candidate)
+      readings.set(candidate, reading)
       if (header === null || reading === null) continue
       const sentence = summaryText(reading.full, 'full')
       const summary = header.querySelector<HTMLElement>(`:scope > .${PROCESS_SUMMARY_CLASS}`)
-  if (summary === null || fitOf(summary).textContent !== sentence) {
+      if (summary === null || fitOf(summary).textContent !== sentence) {
         deferred.set(candidate, sentence)
         continue
       }
@@ -191,7 +198,7 @@ export function createProcessSummary() {
    * The write half of a pass.
    * @returns the groups whose measuring text it wrote, for the next pass to measure.
    */
-  function writeForms(groups: readonly Element[], { forms, deferred }: ReturnType<typeof createPass>) {
+  function writeForms(groups: readonly Element[], { forms, deferred, readings }: ReturnType<typeof createPass>) {
     // Every write first: the next frame's reads then pay one layout for the
     // whole batch, where a write between two reads paid one per group.
     const measureNext: Element[] = []
@@ -199,11 +206,11 @@ export function createProcessSummary() {
       if (!candidate.isConnected) continue
       const header = candidate.querySelector<HTMLElement>(PROCESS_ACTIVITY_SELECTOR)
       if (header === null) continue
-  const fit = fitOf(writer.summaryOf(header))
+      const fit = fitOf(writer.summaryOf(header))
       if (fit.textContent !== sentence) fit.textContent = sentence
       measureNext.push(candidate)
     }
-    flush(groups, forms)
+    flush(groups, forms, readings)
     watchUnseen()
     return measureNext
   }

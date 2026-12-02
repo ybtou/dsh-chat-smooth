@@ -54,16 +54,14 @@ export function createPasses<Name extends string>(deps: PassDeps<Name>) {
 /**
  * Whether every record of the batch lies inside the conversation column.
  * A removal's target is the parent it left, which is still the column's
- * node, so removed nodes are read off the target alone.
+ * node, so removed nodes are read off the target alone. An added node is a
+ * child of its record's target, so the target being inside puts it inside too.
  */
 export function contentOnlyOf(records: MutationRecord[]) {
   const column = findConversationScroller()
   if (column === null) return false
   for (const record of records) {
     if (!column.contains(record.target)) return false
-    for (const added of record.addedNodes) {
-      if (!column.contains(added)) return false
-    }
   }
   return true
 }
