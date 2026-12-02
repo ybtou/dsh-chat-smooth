@@ -5,13 +5,6 @@
   "type": "module",
   "main": "lib/host/index.js",
   "icon": "./icon.svg",
-  "scripts": {
-    "build": "node scripts/build.mjs",
-    "dist": "node scripts/publish-dist.mjs",
-    "generate": "node scripts/generate.mjs",
-    "typecheck": "tsc --noEmit",
-    "prepare": "node scripts/build.mjs"
-  },
   "exports": {
     ".": "./lib/host/index.js",
     "./client": "./lib/client.js",
@@ -34,12 +27,6 @@
   "peerDependencies": {
     "react": "^18.2.0 || ^19.0.0",
     "react-dom": "^18.2.0 || ^19.0.0"
-  },
-  "devDependencies": {
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "esbuild": "0.28.2",
-    "typescript": "5.9.3"
   },
   "license": "MIT",
   "files": [
