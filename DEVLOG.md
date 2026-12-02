@@ -2,6 +2,15 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.4 — 2026-12-02
+
+### 修复：插件自己的文案跟随宿主语言，中文界面不再冒出英文
+
+详情页的版本区块在中文界面上写着 `Version`、`Check again`、`Installed`、`Latest`。文案表里两种语言都在，问题在读不到宿主语言：`core/i18n.ts` 的 `activeLocale` 通过 `hostCtx` 取宿主 locale 服务的快照，而 `core/host-context.ts` 的 `hostCtx` 从 0.2.8 那次死代码清理之后一直是 `null`——唯一的写入者 `setHostContext` 当时没有任何调用点，被当作零引用导出删掉了。读不到语言就回退 `en`，于是横幅与详情区块的每一句都变成英文。
+
+把写入者按现在的形状补回来：`host-context.ts` 加 `adoptHostContext(ctx)`，`entry.ts` 的 `apply` 一进来就调用它。语言服务仍由 `hostLocale` 从这份上下文里取，取不到时照旧回退英文。
+
+验证：`tsc --noEmit` 通过；`node scripts/build.mjs` 通过，`lib/client.js` 290685 bytes。临时 home（`.debug/g7-home`）里换成新构建后打开插件详情页，区块读作「版本 / 重新检查 / 当前版本 / 最新版本 / 已是最新版本」，`重新检查` 可点。
 ## 0.4.3 — 2026-12-02
 
 ### 修复：更新只认公开发布的版本，不再拿分支最新提交当新版本

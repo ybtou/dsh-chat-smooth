@@ -6,6 +6,7 @@
 import { adoptSkin } from '@dsh-chat-smooth/engine/skin'
 import type { HostContext } from '@dsh-chat-smooth/engine/host'
 import { PACKAGE_NAME, QUIET_ATTR, READER_HOLD_ATTR, SKIN_CLASS_PREFIX, STYLE_STAMP_ATTR } from './constants'
+import { adoptHostContext } from './core/host-context'
 import { installChatMotion } from './core/install'
 import { motionReduced } from './core/prefs'
 
@@ -20,6 +21,7 @@ adoptSkin({
 
 /** Install the chat-area motion; the host calls this once per page. */
 export function apply(ctx: HostContext) {
+  adoptHostContext(ctx)
   const teardown = installChatMotion(ctx)
   if (typeof ctx.effect === 'function') ctx.effect(() => teardown, `${PACKAGE_NAME}: chat motion`)
   return teardown

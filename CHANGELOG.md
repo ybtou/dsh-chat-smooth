@@ -4,6 +4,11 @@ Visible changes in every release. A minor version adds features, a patch changes
 
 This file records every release from 0.1.3 onward; 0.1.1 and 0.1.2 are not listed separately.
 
+## [0.4.4] — 2026-12-02
+
+### Fixed
+
+* The plugin's own copy follows the shell's language again. The version block on the detail page read `Version`, `Check again`, `Installed` and `Latest` on a Chinese shell, even though both languages ship in the copy table: the reader that resolves the active locale went through a module-level context that had been left `null` since a dead-code sweep removed its only writer, so every line fell back to English. The entry now hands its context to that reader again, and the banner and the detail block both read in the shell's language.
 ## [0.4.3] — 2026-12-02
 
 ### Fixed
