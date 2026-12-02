@@ -2,6 +2,20 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.7 — 2026-12-02
+
+### 新增：进程组里新到达的行从下方淡入
+
+运行中的回合每长出一行「上下文注入」「思考」「工具调用」，宿主是把一个 `[data-chat-flow-kind]` 行追加进已经在屏上的组体，而不是每次挂一个新的组根。所以判据取「行所属的组体是否已经存在」，不看组根的 `hidden`。
+
+新增特性 `src/features/chat-rise/`（`chat-rise.ts` 与 `chat-rise.manifest.ts`，order 215，跟随 `chatAnimations` 开关，不新增设置行）。订阅 `document.body` 的 childList：先收集本批新增的组根，再收集本批新增的行；行所属的组根就在本批里，说明这是整块挂载，跳过。一批超过四行同样跳过，会话切换与首次展开都会一次挂上整屏。
+
+动画用 Web Animations：`opacity 0 → 1`、`translate3d(0, 6px, 0) → translate3d(0, 0, 0)`，200ms（`--dsh-claude-duration-move`）走 `--dsh-claude-ease-out`，`fill: none`。订阅带 `beforePaint`，首帧绘制时透明度已经是 0，不会先以不透明的样子出现一帧。
+
+`keepMotionEngine` 从 `src/features/chat-reveal/motion-engine.ts` 移到 `src/core/motion-engine.ts`，两处共用；本特性没有样式表，创建时不带 body 属性。选择器 `PROCESS_ROW_SELECTOR` 写进 `src/contracts/dom.ts`。
+
+验证：`tsc --noEmit` 通过；`node scripts/build.mjs` 通过，7 个特性，`lib/client.js` 260407 bytes（0.4.6 是 258237）。临时实例（`.debug/g7-home`，端口 3200，link 安装）覆盖新构建后用探针 `.debug/rise-probe.js` 读取：单行插入后 `getAnimations()` 命中，`effect.getTiming()` 为 `{duration: 200, easing: 'ease-out', fill: 'none'}`；逐帧采样透明度 `0.000 → 0.029 → 0.056 → … → 0.467`，位移 `translateY 6 → 5.83 → 5.67 → …`；五行一批与整块挂载里的行 `getAnimations()` 均为 0。
+
 ## 0.4.6 — 2026-12-02
 
 ### 变更：更新交给上游那套做法，安装走 `dsh plugin add`

@@ -4,6 +4,12 @@ Visible changes in every release. A minor version adds features, a patch changes
 
 This file records every release from 0.1.3 onward; 0.1.1 and 0.1.2 are not listed separately.
 
+## [0.4.7] — 2026-12-02
+
+### Added
+
+* A row newly added to a process group fades in from below. As a running turn grows a context note, a thought or a tool call, that row rises 6px into place over 200ms; a body mounted whole does not lift its rows. It follows the chat-animation switch.
+
 ## [0.4.6] — 2026-12-02
 
 ### Changed

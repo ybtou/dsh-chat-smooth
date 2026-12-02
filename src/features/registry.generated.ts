@@ -23,6 +23,8 @@ import { install as installChatFollow } from './chat-follow/chat-follow'
 import chatFollowSheet0 from './chat-follow/chat-follow.css'
 import chatRevealManifest from './chat-reveal/chat-reveal.manifest'
 import { install as installChatReveal } from './chat-reveal/chat-reveal'
+import chatRiseManifest from './chat-rise/chat-rise.manifest'
+import { install as installChatRise } from './chat-rise/chat-rise'
 import rowSkipManifest from './row-skip/row-skip.manifest'
 import { install as installRowSkip } from './row-skip/row-skip'
 import rowSkipSheet0 from './row-skip/row-skip.css'
@@ -34,6 +36,7 @@ export const FEATURES: readonly Feature[] = [
   { ...chatFoldManifest, install: installChatFold },
   { ...chatFollowManifest, install: installChatFollow },
   { ...chatRevealManifest, install: installChatReveal },
+  { ...chatRiseManifest, install: installChatRise },
   { ...rowSkipManifest, install: installRowSkip },
 ]
 
@@ -50,5 +53,6 @@ export const FEATURE_SOURCES: readonly FeatureSource[] = [
   { manifest: chatFoldManifest, sheets: { 'fold-motion.css': chatFoldSheet0, 'fold.css': chatFoldSheet1, 'message-fold.css': chatFoldSheet2 } },
   { manifest: chatFollowManifest, sheets: { 'chat-follow.css': chatFollowSheet0 } },
   { manifest: chatRevealManifest, sheets: {} },
+  { manifest: chatRiseManifest, sheets: {} },
   { manifest: rowSkipManifest, sheets: { 'row-skip.css': rowSkipSheet0 } },
 ]

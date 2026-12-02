@@ -107,6 +107,12 @@ export const FLOW_KIND_ATTRIBUTE = 'data-chat-flow-kind'
 export const ASSISTANT_STEP_KIND = 'assistant-step'
 export const TOOL_CALL_KIND = 'tool-call'
 /**
+ * One row of a process group's body: a flow item mounted in the body's content
+ * layer as the step it stands for arrives. The host adds these to a body that
+ * already stands, so an addition here is one new row rather than a new group.
+ */
+export const PROCESS_ROW_SELECTOR = `${PROCESS_CONTENT_SELECTOR} > [${FLOW_KIND_ATTRIBUTE}]`
+/**
  * The assistant step outside the turn's process. A running turn marks its answer
  * as a process member too, so this matches the process-closing answer only after the turn ends.
  */

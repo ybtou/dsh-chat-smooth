@@ -1,6 +1,6 @@
 import { CHAT_REVEAL_ATTR } from '../../constants'
 import { mountRevealStylesheet } from '../../core/stylesheet'
-import { keepMotionEngine } from './motion-engine'
+import { keepMotionEngine } from '../../core/motion-engine'
 import { createChatRevealEngine } from './reveal-engine'
 import { revealStepsSheet } from './reveal-steps'
 

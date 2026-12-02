@@ -14,6 +14,10 @@ Thinking blocks, tool calls, process groups and expanded disclosure rows grow an
 - Duration follows the distance: short spans take about 330ms, longer ones are computed at 0.85px/ms and capped at 460ms, which is roughly 20–28 frames at 60Hz.
 - The curve starts gently so a dropped frame cannot eat half the distance, and short spans use an even gentler one because a handful of frames cannot afford a fast start.
 
+## Row arrival
+
+While a turn runs, a process group grows a row at a time: a context note, a thought, a tool call. A row that arrives this way fades in from 6px below its place and settles over 200ms instead of appearing outright. The rule is the body it lands in already stands: a body mounted whole — a session switch, a group opened for the first time — does not lift its rows, and neither does a batch of more than four. It follows the chat-animation switch and does not run under reduced motion.
+
 ## Following and scrolling
 
 While the tail is still followed, appended content slides up from the lower edge with `transform` and the scroll position converges on a critically damped spring, so a paragraph lands without a jump. Scrolling away stops the follow; returning to the bottom or pressing the back-to-bottom button resumes it.

@@ -27,6 +27,7 @@ export interface FeatureHandles {
   chatFold: ChatFoldHandle
   chatFollow: FeatureHandle
   chatReveal: FeatureHandle
+  chatRise: FeatureHandle
   chatAnchor: FeatureHandle
   rowSkip: FeatureHandle
   caret: FeatureHandle
