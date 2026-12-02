@@ -12,13 +12,13 @@ import { thinkRowControl } from './reasoning-fold'
    phases (D40); step only at the cap and never beyond the newest line. */
 
 /** On the reasoning's window while it stands: the stylesheet clips it and hangs the step on the text. */
-export const REASON_WINDOW_ATTR = 'data-dsh-claude-reason-window'
+const REASON_WINDOW_ATTR = 'data-dsh-claude-reason-window'
 /** On the Markdown the window slides: the stylesheet hangs the step's transition on it. */
-export const REASON_TEXT_ATTR = 'data-dsh-claude-reason-text'
+const REASON_TEXT_ATTR = 'data-dsh-claude-reason-text'
 /** On the window once the text has filled the cap: the stylesheet masks its edges. */
-export const REASON_CAPPED_ATTR = 'data-dsh-claude-reason-capped'
+const REASON_CAPPED_ATTR = 'data-dsh-claude-reason-capped'
 /** The window's height in pixels: the text's own height, held under the cap. */
-export const REASON_WINDOW_HEIGHT_PROPERTY = '--dsh-claude-reason-window-height'
+const REASON_WINDOW_HEIGHT_PROPERTY = '--dsh-claude-reason-window-height'
 
 /** Default step lines and window cap when custom properties cannot be parsed. */
 const FALLBACKS = { lines: 2, cap: 280 }

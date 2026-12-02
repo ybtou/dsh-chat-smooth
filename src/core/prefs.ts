@@ -89,11 +89,6 @@ export function refreshMotionAttribute() {
   if (document.body.getAttribute(MOTION_ATTR) !== before) notifyAll(prefsListeners)
 }
 
-/** Tell every feature the environment moved: the locale, the system's motion flag. */
-export function notifyEnvironmentChange() {
-  notifyAll(prefsListeners)
-}
-
 /** Remove the projections this module wrote; the install's teardown calls it. */
 export function clearPrefsAttributes() {
   document.body.removeAttribute(MOTION_ATTR)

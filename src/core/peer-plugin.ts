@@ -1,15 +1,12 @@
 import { REWIND_PEER_SHEET_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
 import { REWIND_PEER_PACKAGE } from '@dsh-chat-smooth/contracts/session-rewind'
-import { notifyEnvironmentChange } from './prefs'
-import { parkForeignSheets } from './stylesheet'
-import { notifyAll } from '@dsh-chat-smooth/engine/notify'
 import type { PeerPlugin } from './feature'
 
 /**
  * Other plugins that own behaviour this skin also carries. dsh-chat-ux owns the
  * ported chat interactions (D74); dsh-rewind owns the rewind write actions and
- * their checkpoints (D111). The fixed boot list covers startup; each plugin's
- * live stylesheet covers later mounts and hot reloads.
+ * their checkpoints (D111). Each answer is read when it is asked for: the boot
+ * list covers startup, the live stylesheet covers later mounts and hot reloads.
  */
 interface PeerMarks {
   /** The plugin's id, as its entry appears in the boot list. */
@@ -22,14 +19,9 @@ const PEERS: Readonly<Record<PeerPlugin, PeerMarks>> = {
   'dsh-chat-ux': { entry: 'dsh-chat-ux', live: () => document.getElementById('dsh-chat-ux-style') !== null },
   'dsh-rewind': { entry: REWIND_PEER_PACKAGE, live: () => document.head.querySelector(REWIND_PEER_SHEET_SELECTOR) !== null },
 }
-const PEER_PLUGINS = Object.keys(PEERS) as PeerPlugin[]
 
 /** The boot list's answer for each plugin, read once: the list is fixed for the page's life. */
 const entrySeen = new Map<PeerPlugin, boolean>()
-/** The answers the last announcement carried; empty before the first one. */
-const announced = new Map<PeerPlugin, boolean>()
-/** Who hears about any answer changing. */
-const peerListeners: (() => void)[] = []
 
 /** Whether the boot list names this plugin's entry. */
 function bootListNames(plugin: PeerPlugin) {
@@ -45,31 +37,6 @@ function bootListNames(plugin: PeerPlugin) {
 /** Whether a plugin that owns behaviour this skin also carries is on the page right now. */
 export function peerPresent(plugin: PeerPlugin) {
   return PEERS[plugin].live() || bootListNames(plugin)
-}
-
-/** Every plugin's answer, written into `announced`; true when any of them changed. */
-function announce() {
-  let changed = false
-  for (const plugin of PEER_PLUGINS) {
-    const present = peerPresent(plugin)
-    if (announced.get(plugin) === present) continue
-    announced.set(plugin, present)
-    changed = true
-  }
-  return changed
-}
-
-/** Park untagged sibling sheets in this mutation microtask, before host materialization can claim them (D9).
- * Notify only when a plugin's presence, rather than unrelated head content, changes.
- */
-export function checkPeerPresence() {
-  parkForeignSheets()
-  if (!announce()) return
-  notifyAll(peerListeners)
-  // The features that stand down by reading a preference hear about it
-  // through the stream they already subscribe to; the one that claims seat
-  // keys registers again on its own subscription above.
-  notifyEnvironmentChange()
 }
 declare global {
   interface Window {

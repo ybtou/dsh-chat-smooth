@@ -8,7 +8,7 @@ import { CHAT_GROUP_PART_ATTRIBUTE, CHAT_NODE_KEY_ATTRIBUTE, FLOW_KIND_ATTRIBUTE
  */
 
 /** How many rows keep their height; a long session holds a few hundred, and the oldest leave first. */
-export const ROW_HEIGHT_CACHE_LIMIT = 4096
+const ROW_HEIGHT_CACHE_LIMIT = 4096
 
 /**
  * The key a row's height is kept under: its node key says which message, and

@@ -8,7 +8,7 @@ import { easeScrollToEndFor, joinScrollOwner, readerHolds, releaseReader, stopSc
  * a reader-scrolled body stays held until they return to its end.
  */
 /** Gap past which the catch-up replaces the host's smooth scroll. */
-export const CATCH_UP_GAP_PX = 40
+const CATCH_UP_GAP_PX = 40
 
 /** Watch every process body and catch up the ones that fall behind. */
 export function createChatProcessFollow() {

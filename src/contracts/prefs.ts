@@ -10,23 +10,23 @@
 
 export const CHAT_REVEAL_OFF = 'off'
 export const CHAT_REVEAL_ON = 'on'
-export const CHAT_REVEAL_MODES = [CHAT_REVEAL_ON, CHAT_REVEAL_OFF] as const
+const CHAT_REVEAL_MODES = [CHAT_REVEAL_ON, CHAT_REVEAL_OFF] as const
 
 /** The composer caret's motion: `typing` takes the caret over and glides every move, `off` leaves the browser's own. */
 export const CARET_MOTION_OFF = 'off'
 export const CARET_MOTION_TYPING = 'typing'
-export const CARET_MOTIONS = [CARET_MOTION_TYPING, CARET_MOTION_OFF] as const
+const CARET_MOTIONS = [CARET_MOTION_TYPING, CARET_MOTION_OFF] as const
 
 export const REASONING_DISPLAY_CONTINUOUS = 'continuous'
 export const REASONING_DISPLAY_STEPPED = 'stepped'
 export const REASONING_DISPLAY_COLLAPSED = 'collapsed'
-export const REASONING_DISPLAYS = [REASONING_DISPLAY_CONTINUOUS, REASONING_DISPLAY_STEPPED, REASONING_DISPLAY_COLLAPSED] as const
+const REASONING_DISPLAYS = [REASONING_DISPLAY_CONTINUOUS, REASONING_DISPLAY_STEPPED, REASONING_DISPLAY_COLLAPSED] as const
 
 interface BooleanSpec { readonly type: 'boolean', readonly default: boolean }
 interface ChoiceSpec { readonly type: 'choice', readonly values: readonly string[], readonly default: string }
 
 /** One preference's declaration: its type, its default and what its type adds to that. */
-export type PrefSpec = BooleanSpec | ChoiceSpec
+type PrefSpec = BooleanSpec | ChoiceSpec
 
 /** The five switches, in the order the settings rows read them. */
 export const PREFS = {
@@ -41,7 +41,7 @@ export const PREFS = {
 } as const satisfies Record<string, PrefSpec>
 
 /** One preference's key. */
-export type PrefKey = keyof typeof PREFS
+type PrefKey = keyof typeof PREFS
 
 /** One preference's value type, from its declaration. */
 type SpecValue<S> =

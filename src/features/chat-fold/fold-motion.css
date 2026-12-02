@@ -34,7 +34,6 @@ body[data-dsh-chat-motion] [data-dsh-claude-rolling] > * {
 
 body[data-dsh-chat-motion] [data-dsh-claude-reason-window] {
   --dsh-claude-reason-lines: 2;
-  --dsh-claude-reason-window-lines: 4;
   --dsh-claude-reason-window-cap: 280px;
   --dsh-claude-reason-fade: 28px;
   --dsh-claude-reason-fade-near: 12px;

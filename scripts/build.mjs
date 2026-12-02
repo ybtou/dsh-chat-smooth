@@ -33,9 +33,6 @@ const CLOSE = `    return module.exports
 })
 `
 
-/** The tree keeps one layout per half, so a package-name import is a file under src/. */
-const PACKAGE_DIRS = ['engine', 'contracts']
-
 /** Resolve `@dsh-chat-smooth/<dir>/<rest>` to the source file, extension optional. */
 const packagePaths = {
   name: 'package-paths',

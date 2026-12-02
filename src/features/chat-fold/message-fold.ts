@@ -11,7 +11,7 @@ import { copy } from './copy'
    and fade come from message-fold.css so the threshold and clamp share one source. */
 
 /** The toggle the skin draws under a foldable message: the stylesheet and the press route both read it. */
-export const MESSAGE_FOLD_TOGGLE_CLASS = 'dsh-claude-message-fold-toggle'
+const MESSAGE_FOLD_TOGGLE_CLASS = 'dsh-claude-message-fold-toggle'
 /** What the cap and the fade fall back to when the stylesheet's own values cannot be read. */
 const FALLBACKS = { cap: 320, fade: 40 }
 

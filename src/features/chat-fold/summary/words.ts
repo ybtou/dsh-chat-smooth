@@ -47,7 +47,7 @@ const FULL_SEPARATOR = () => copy('processSummaryFullSeparator')
 const COMPACT_SEPARATOR = ' · '
 
 /** One figure's words in one form, the count standing where `{count}` is. */
-export function figureWords(figure: ProcessFigure, form: SummaryForm, count: number) {
+function figureWords(figure: ProcessFigure, form: SummaryForm, count: number) {
   const words = FIGURE_COPY[figure]
   if (form === 'compact') return copy(words.compact)
   return copy(count === 1 ? words.full.one : words.full.other)

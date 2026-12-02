@@ -2,6 +2,23 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.11 — 2026-12-03
+
+### 重构：删掉没人用的那一半契约与转发层
+
+一次全量审计找人挑出来的东西，按「零引用」判据逐条 grep 复核后删掉。判据只有一条：全仓没有任何文件提起这个名字（不是在别处被再导出、也不是只在本文件内部用）。
+
+- 宿主服务契约。`src/contracts/services/` 原本 10 个文件，对应宿主 10 组服务；实际按名字读的只有 `locale` 与 `configForms` 两组。`sessions`、`models`、`slots`、`workspaces`、`permissions`、`conversation` 六组类型零消费者（`conversation` 只剩 `HostSkill` 一族，同样只在注释里被提到），整文件删除；`engine/host-services.ts` 16 个导出里 14 个没有调用方，删到只剩 `hostLocale`、`hostConfigForms`（153 行 → 16 行），连带 130 行 workspace-view 缓存机制一起消失。`engine/host-types.ts` 里那段「这些服务保持宽松类型」的注释列的是已删掉的六个读法，重写成现在真实的两组。
+- 选择器契约。`contracts/dom.ts` 38 个零引用常量（前后两侧窗口与面板的一整套查询、菜单与弹窗、页头、插件页脚、会话行 key 等）连同各自的说明与分节标题删除，153 行剩 54 个全部有读者。
+- 死链。`core/peer-plugin.ts` 的 `checkPeerPresence` 是 `announce`/`peerListeners`/`announced` 的唯一下游，而它自己没有调用方（真实路径是 `install.ts:41` 直接调 `parkForeignSheets`，`peerPresent` 按需现读），整链删除，`core/prefs.ts` 的 `notifyEnvironmentChange` 随之只剩空壳，一并删除。`contracts/account.ts` 整文件零引用删除。`session-rewind.ts` 的 `RewindFile`/`ConversationRevision`/`RewindAction` 三个类型零引用删除（该文件只剩 `REWIND_PEER_PACKAGE`）。
+- 转发与再导出。`features/chat-reveal/reveal-engine.ts` 开头那份 19 个 `CHAT_REVEAL_*` 常量的再导出块（唯一导入方只要 `createChatRevealEngine`）、`createRunColorPublisher` 的 `export`、`glide/selectors.ts` 里多转发一次的 `FOLD_TOGGLE_SELECTOR`（`targets.ts` 直接从 contracts 取）、`scripts/build.mjs` 的 `PACKAGE_DIRS`（声明后从未使用，`:43` 的正则硬编码了同样的两个名字）全部去掉。
+- 只在本文件用的声明。24 个内部符号去掉 `export` 之后 `tsc` 的 `noUnusedLocals` 直接点名 5 个真正无人使用的声明——`SettingsRowView`、`RowControlNames`、`hostChatSeat`、`inlineStyleAbove`、`findModelSlotIn`——整块删除。这条顺序值得记：先收窄可见性，由编译器告诉我们哪些连自己人都不用了。
+- `fold-motion.css` 的 `--dsh-claude-reason-window-lines` 没有任何读者，删除。
+
+规模：`src` 145 个 `.ts` / 12 135 行 / 618 导出 → 138 个 / 10 479 行 / 483 导出。`lib/client.js` 264 410 → 263 595 bytes（删的几乎都是类型与注释，运行时只少了 peer 检测链、`prefs` 的一次性通知和一个宿主服务读法）。
+
+验证：每删一批跑 `node node_modules/typescript/bin/tsc --noEmit`；最后 `node scripts/build.mjs` 通过，7 个特性；再用逐个名字 grep 的计数脚本复查，零引用导出为 0。观感与行为不变：这次删的都是没人调用的路径，`install.ts`、`scheduler.ts`、`reveal` 三个热路径未改判据。
+
 ## 0.4.10 — 2026-12-03
 
 ### 修复：长回答与总结输出时流式停顿（每批都重走整条消息 + 每帧重画两遍）

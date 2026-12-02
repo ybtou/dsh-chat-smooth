@@ -34,16 +34,16 @@ import { createRowHeightCache, rowHeightKey } from './row-heights'
  */
 
 /** The mark a row carries once it has been laid out at its real size. */
-export const LAID_OUT_ATTR = 'data-dsh-claude-laid-out'
+const LAID_OUT_ATTR = 'data-dsh-claude-laid-out'
 
 /** The mark a row carries when the height it was last mounted at is written on it: the stylesheet may skip it from its first layout. */
-export const ROW_HEIGHT_ATTR = 'data-dsh-claude-row-height'
+const ROW_HEIGHT_ATTR = 'data-dsh-claude-row-height'
 
 /** Every flow row the host draws, whatever its kind. */
 const ROW_SELECTOR = `[${FLOW_KIND_ATTRIBUTE}]`
 
 /** How long the column's width stands still before every row is relayed: a width still moving is not the layout the rows will be laid out at. */
-export const WIDTH_SETTLE_MS = 140
+const WIDTH_SETTLE_MS = 140
 
 export function install() {
   const rows = observeMatches<HTMLElement>(ROW_SELECTOR)

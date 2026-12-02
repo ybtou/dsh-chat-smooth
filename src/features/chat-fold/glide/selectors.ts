@@ -1,6 +1,6 @@
 /** The selectors and timings one press is read with. */
 
-export { FOLD_SKIPPED_CONTROL_SELECTOR, FOLD_TOGGLE_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
+export { FOLD_SKIPPED_CONTROL_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
 
 /** Popup controls (menus, dialogs, lists): they open no folding body, so the whole module skips them. */
 export const FOLD_POPUP_SELECTOR = '[aria-haspopup]'

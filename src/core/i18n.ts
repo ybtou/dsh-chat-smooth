@@ -1,6 +1,6 @@
 import { hostCtx } from './host-context'
 import { hostLocale } from '@dsh-chat-smooth/engine/host'
-import type { HostContext, HostText } from '@dsh-chat-smooth/engine/host'
+import type { HostContext } from '@dsh-chat-smooth/engine/host'
 
 /** Values for a copy string's `{name}` slots. */
 export type CopyParams = Record<string, string | number>
@@ -21,11 +21,6 @@ export function activeLocale(ctx?: HostContext | null): string {
   const active = snapshot?.active
   if (typeof active === 'string' && active) return active
   return COPY_FALLBACK_LOCALE
-}
-
-export function hostChatSeat(ctx?: HostContext | null): HostText | null {
-  const locale = hostLocale(ctx || hostCtx)
-  return typeof locale?.bind === 'function' ? locale.bind('chat') : null
 }
 
 function fillTemplate(text: string, params?: CopyParams) {

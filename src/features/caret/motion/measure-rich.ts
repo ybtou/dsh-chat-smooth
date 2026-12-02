@@ -9,7 +9,7 @@ import { takeEmptyLineSpot } from './probe'
  */
 
 /** Where a child stands among its parent's children, or -1 when it is not one. */
-export function caretChildIndex(parent: Node, child: Node) {
+function caretChildIndex(parent: Node, child: Node) {
   let index = 0
   for (let node = parent.firstChild; node !== null; node = node.nextSibling) {
     if (node === child) return index
@@ -24,7 +24,7 @@ export function caretChildIndex(parent: Node, child: Node) {
  * @returns null when the nearest thing is not a break: a paragraph's own rect is
  *     not one line tall, so measuring it would draw the wrong height.
  */
-export function caretNearestBreak(range: Range) {
+function caretNearestBreak(range: Range) {
   const container = range.startContainer
   const offset = range.startOffset
   if (container instanceof HTMLBRElement) return { lineBreak: container, before: offset === 0 }
@@ -65,7 +65,7 @@ export function forgetEmptyLineSpots() {
 }
 
 /** Measure an empty input's first line through a hidden break probe. */
-export function caretEmptyLineBox(input: Element, probeHome: Element | null): CaretBox | null {
+function caretEmptyLineBox(input: Element, probeHome: Element | null): CaretBox | null {
   if (probeHome === null) return null
   const style = getComputedStyle(input)
   const copied = CARET_PROBE_PROPERTIES.map(name => style.getPropertyValue(name))

@@ -17,7 +17,7 @@ import type { RevealState } from './reveal-params'
  * characters arrive faint and come to rest, with nothing repainted in some
  * highlight colour. ::highlight() accepts no opacity — its property set is
  * small and does not include it — so alpha rides on `color`, one rule per
- * step, which the build writes from constants.ts (scripts/build/feature-sheets.mjs).
+ * step, which this feature's installer mounts from its own step sheet.
  *
  * The engine keeps its scope inside the streaming containers: the step rules
  * are scoped under [data-streaming], so elements outside one are filtered out
@@ -30,28 +30,6 @@ import type { RevealState } from './reveal-params'
  * synchronous paint right after the scan — a scheduled frame would leave one
  * frame of full-strength text, which the eye reads as a flash.
  */
-
-export {
-  CHAT_REVEAL_STEPS,
-  CHAT_REVEAL_MIN_OPACITY,
-  CHAT_REVEAL_MS,
-  CHAT_REVEAL_HIGHLIGHT_PREFIX,
-  CHAT_REVEAL_COLOR_VAR,
-  CHAT_REVEAL_STAGGER_DIVISOR,
-  CHAT_REVEAL_MIN_STAGGER_MS,
-  CHAT_REVEAL_MAX_STAGGER_MS,
-  CHAT_REVEAL_FOLD_QUIET_MS,
-  CHAT_REVEAL_BURST_LIMIT,
-  CHAT_REVEAL_FIRST_SIGHT_LIMIT,
-  CHAT_REVEAL_FRAME_GAP_MS,
-  CHAT_REVEAL_NOMINAL_FRAME_MS,
-  CHAT_REVEAL_SLOW_FRAME_MS,
-  CHAT_REVEAL_SLOW_FRAME_RUN,
-  CHAT_REVEAL_HIDDEN_GAP_MS,
-  CHAT_REVEAL_YIELD_MS,
-  CHAT_REVEAL_REWRITE_DIFF_BUDGET,
-  CHAT_REVEAL_LOCAL_REWRITE_LIMIT,
-} from './reveal-params'
 
 /**
  * The engine's Custom Highlight table: one highlight per step, its segments
@@ -121,7 +99,7 @@ function createRevealHighlights(registry: HighlightRegistry, HighlightConstructo
  *
  * @returns the publisher: give it the element a segment renders in.
  */
-export function createRunColorPublisher() {
+function createRunColorPublisher() {
   /** What decided each published element's colour when it was read: the theme and the element's class. */
   const readUnder = new WeakMap<Element, string>()
 

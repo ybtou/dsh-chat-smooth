@@ -7,7 +7,7 @@
  * skin generation that opened it.
  */
 
-import { CHAT_TURN_ATTRIBUTE, COMPOSER_CARD_SELECTOR,COMPOSER_VARIANT_ATTRIBUTE,CONVERSATION_SCROLL_SELECTOR, CONVERSATION_SESSION_ATTRIBUTE, CONVERSATION_SESSION_SELECTOR,MODEL_SLOT_SELECTOR,PHASE_ATTRIBUTE, PROCESS_GROUP_SELECTOR,TURN_PROCESS_ANSWER_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
+import { CHAT_TURN_ATTRIBUTE, COMPOSER_CARD_SELECTOR,COMPOSER_VARIANT_ATTRIBUTE,CONVERSATION_SCROLL_SELECTOR, CONVERSATION_SESSION_ATTRIBUTE, CONVERSATION_SESSION_SELECTOR,PHASE_ATTRIBUTE, PROCESS_GROUP_SELECTOR,TURN_PROCESS_ANSWER_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
 import { observeMatches, subscribeMutations } from './bus'
 import { closestFrom } from './dom'
 /** A batch-scoped flow index: one group query and one answer query per container (D3, D40).
@@ -130,11 +130,6 @@ export function observeComposerCards(onChange?: () => void) {
 }
 
 export const findComposerCard = cacheFirstMatch<HTMLElement>(COMPOSER_CARD_SELECTOR)
-
-/** The model slot inside `scope`: the row a card's own composer render draws. */
-export function findModelSlotIn(scope: ParentNode) {
-  return scope.querySelector<HTMLElement>(MODEL_SLOT_SELECTOR)
-}
 
 /** The composer card `node` sits in, or null; `variant` narrows it to one variant. */
 export function closestComposerCard(node: EventTarget | null | undefined, variant?: string) {

@@ -126,19 +126,6 @@ export interface FeatureRowPeer {
   note: string
 }
 
-export interface SettingsRowView {
-  prefs: Prefs
-  write(patch: Partial<Prefs>): void
-  disabled: boolean
-}
-
-/** The names a manifest's `settingsRows` give their own controls and status lines. */
-export type RowControlNames<M> = M extends { settingsRows: readonly (infer R)[] }
-  ? (R extends { control: infer C extends string } ? C : never)
-    | (R extends { asideControl: infer A extends string } ? A : never)
-    | (R extends { status: infer S extends string } ? S : never)
-  : never
-
 /** The manifest fields the browser half reads. */
 export type FeatureRuntime = FeatureIdentity & Pick<FeatureFields, 'order' | 'yieldsTo' | 'settingsRows'> & {
   pref?: keyof Prefs
@@ -171,4 +158,3 @@ type ReadHandles<M> = M extends { reads: readonly (infer R extends HandleName)[]
  * `FeatureUi<typeof manifest>`, with the manifest imported as a type.
  */
 export type FeatureUi<M> = SchedulerCalls & { [K in OwnHandle<M> | ReadHandles<M>]?: Handles[K] }
-

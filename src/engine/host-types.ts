@@ -20,9 +20,9 @@ export interface HostContext {
 }
 
 /**
- * A value read off a host service or snapshot; the contract module types the ones the skin reads by name (D3, `packages/contracts/src/services.ts`).
- *
- * hostRemote, hostRemoteSession, hostRemotePermissionPresets, hostPluginNavigation, hostLayout and hostRemoteSkills stay this wide: the contract carries only their answers (`HostRemoteListAnswer`, `HostPermissionCatalogAnswer`, `HostSkillListAnswer`), and a guessed service shape would narrow what a host may serve — callers already check each method before calling it (D12).
+ * A value the skin reaches without a name: only the two services it reads by name
+ * (`locale`, `configForms`) are typed (D3, `src/contracts/services.ts`); anything
+ * else is wide on purpose, so a host is never narrowed by a guessed shape.
  */
 export type HostValue = any
 

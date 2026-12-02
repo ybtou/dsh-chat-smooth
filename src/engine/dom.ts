@@ -17,15 +17,6 @@ export function closestFrom<E extends Element = HTMLElement>(node: EventTarget |
   return (node as Element).closest<E>(selector)
 }
 
-/** The inline style `property` on `element` or on the nearest element above it that declares one, or '' when none below <body> does. */
-export function inlineStyleAbove(element: Element, property: string): string {
-  for (let node: Element | null = element; node !== null && node !== document.body; node = node.parentElement) {
-    const value = node instanceof HTMLElement ? node.style.getPropertyValue(property) : ''
-    if (value !== '') return value
-  }
-  return ''
-}
-
 /** What a reader can see: no `display: none`, no `visibility: hidden`, no zero opacity. */
 const SHOWN = { checkOpacity: true, checkVisibilityCSS: true }
 
