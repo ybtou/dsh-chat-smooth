@@ -2,6 +2,18 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.3.7 — 2026-12-02
+
+### 重构：特性装配点由目录扫描生成
+
+加一个特性要改三处：`src/features/index.ts` 列出特性，`src/core/handles.ts` 加句柄名，`src/features/sheets.ts` 手写两份清单（`SHEET_TEXT` 与 `DECLARING`）连同对应 import。三处里任何一处漏写都只在运行时才发现：`SHEET_TEXT` 少一条要等挂载时抛错，多一条则静默多带一份样式。
+
+`scripts/generate.mjs` 改成扫描 `src/features/` 下的目录：每个目录要有 `<name>/<name>.manifest.ts` 与 `<name>/<name>.ts`，缺一个直接抛错，目录里的 `*.css` 全部读成文本。产物 `src/features/registry.generated.ts` 导出两样东西——`FEATURES`（manifest 与安装函数拼好的数组）和 `FEATURE_SOURCES`（manifest 与它名下样式文本的对照）。`sheets.ts` 只遍历后者、按 rank 升序拼出 `MAIN_SHEETS`，不再 import 任何具体特性；`index.ts` 只剩一行 re-export。`scripts/build.mjs` 在打包前运行生成器，内容没变就不写盘，所以构建不会制造无谓改动。
+
+一处纪律保留：manifest 点名的文件必须真在目录里，否则 `main sheets: no import for <id>/<file>` 仍会抛；它现在同时兜住「目录里少了那个 css」。
+
+验证：`tsc --noEmit` 通过；`node scripts/build.mjs` 通过，`lib/client.js` 264944 bytes；真机（127.0.0.1:3080，CDP 9448）重载后样式表里五段的偏移是 2527 → 5003 → 6469 → 9818 → 11923，与 rank 55/160/170/205/210 一致；展开「上下文注入」仍是 duration=287 的逐帧曲线（33 → 42.4 → 51.2 → 60.6 → 76.7 → 94.5 → …），与 0.3.6 一致。
+
 ## 0.3.6 — 2026-12-02
 
 ### 修复：长行程展开比短行程快好几倍

@@ -7,6 +7,8 @@
  * page calls `apply` on. A bare ESM bundle never registers, which is why the
  * client output is wrapped in `window.__ModuleLoader__.load`.
  */
+// The feature registry is written before the bundle reads it.
+import './generate.mjs'
 import { build } from 'esbuild'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'

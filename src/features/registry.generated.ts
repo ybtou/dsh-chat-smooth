@@ -1,0 +1,59 @@
+/**
+ * Written by scripts/generate.mjs — do not edit.
+ *
+ * Every feature is a directory holding its manifest, its installer and the
+ * sheets those name. This module is the only list of them: the feature array
+ * and the sheet text are read from here, so adding a feature adds a directory.
+ */
+
+import type { Feature, FeatureManifest } from '../core/feature'
+
+import caretManifest from './caret/caret.manifest'
+import { install as installCaret } from './caret/caret'
+import caretSheet0 from './caret/caret.css'
+import chatAnchorManifest from './chat-anchor/chat-anchor.manifest'
+import { install as installChatAnchor } from './chat-anchor/chat-anchor'
+import chatFoldManifest from './chat-fold/chat-fold.manifest'
+import { install as installChatFold } from './chat-fold/chat-fold'
+import chatFoldSheet0 from './chat-fold/fold-motion.css'
+import chatFoldSheet1 from './chat-fold/fold.css'
+import chatFoldSheet2 from './chat-fold/message-fold.css'
+import chatFollowManifest from './chat-follow/chat-follow.manifest'
+import { install as installChatFollow } from './chat-follow/chat-follow'
+import chatFollowSheet0 from './chat-follow/chat-follow.css'
+import chatRevealManifest from './chat-reveal/chat-reveal.manifest'
+import { install as installChatReveal } from './chat-reveal/chat-reveal'
+import chatUpdateManifest from './chat-update/chat-update.manifest'
+import { install as installChatUpdate } from './chat-update/chat-update'
+import chatUpdateSheet0 from './chat-update/chat-update.css'
+import rowSkipManifest from './row-skip/row-skip.manifest'
+import { install as installRowSkip } from './row-skip/row-skip'
+import rowSkipSheet0 from './row-skip/row-skip.css'
+
+/** Every feature this plugin ships, in directory order; `order` decides the rest. */
+export const FEATURES: readonly Feature[] = [
+  { ...caretManifest, install: installCaret },
+  { ...chatAnchorManifest, install: installChatAnchor },
+  { ...chatFoldManifest, install: installChatFold },
+  { ...chatFollowManifest, install: installChatFollow },
+  { ...chatRevealManifest, install: installChatReveal },
+  { ...chatUpdateManifest, install: installChatUpdate },
+  { ...rowSkipManifest, install: installRowSkip },
+]
+
+/** A manifest beside the text of each sheet file it may name. */
+export interface FeatureSource {
+  manifest: FeatureManifest
+  sheets: Readonly<Record<string, string>>
+}
+
+/** The same features, paired with the sheet text their manifests point at. */
+export const FEATURE_SOURCES: readonly FeatureSource[] = [
+  { manifest: caretManifest, sheets: { 'caret.css': caretSheet0 } },
+  { manifest: chatAnchorManifest, sheets: {} },
+  { manifest: chatFoldManifest, sheets: { 'fold-motion.css': chatFoldSheet0, 'fold.css': chatFoldSheet1, 'message-fold.css': chatFoldSheet2 } },
+  { manifest: chatFollowManifest, sheets: { 'chat-follow.css': chatFollowSheet0 } },
+  { manifest: chatRevealManifest, sheets: {} },
+  { manifest: chatUpdateManifest, sheets: { 'chat-update.css': chatUpdateSheet0 } },
+  { manifest: rowSkipManifest, sheets: { 'row-skip.css': rowSkipSheet0 } },
+]
