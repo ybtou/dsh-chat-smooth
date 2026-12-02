@@ -67,6 +67,25 @@ export const CARET_HOST_ATTR = 'data-dsh-claude-caret-host'
 /** A plain field the host laid in the composer seat; its caret is measured through a mirror. */
 export const CARET_FIELD_ATTR = 'data-dsh-claude-field'
 
+/** The update banner's marks: the published version it offers, and what it is doing. */
+export const UPDATE_BANNER_ATTR = 'data-dsh-claude-update'
+export const UPDATE_BANNER_STATE_ATTR = 'data-dsh-claude-update-state'
+
+/**
+ * The update check's own numbers. The feed is the repository's own manifest
+ * rather than the releases API: that API answers 403 to a page carrying no
+ * token of its own, while the raw file is served to any origin.
+ */
+export const UPDATE_FEED_URL = 'https://raw.githubusercontent.com/ybtou/dsh-chat-smooth/main/package.json'
+/** How often a page left open for days asks again. */
+export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
+/** The first ask waits until the session's own first frames are done. */
+export const UPDATE_FIRST_CHECK_MS = 8 * 1000
+/** A failed ask (offline, blocked origin) comes back sooner than the interval. */
+export const UPDATE_RETRY_MS = 10 * 60 * 1000
+/** The version a reader closed the banner on. */
+export const UPDATE_DISMISS_STORAGE_KEY = 'dsh-chat-smooth:update-dismissed'
+
 /** The reveal's own sheet: mounted with the feature, gone when it goes (D108). */
 export const REVEAL_STYLE_ID = 'dsh-chat-smooth-reveal'
 export const REVEAL_PLUGIN_CSS = `${PACKAGE_NAME}/reveal.css`

@@ -17,6 +17,8 @@ import rowSkip from './row-skip/row-skip.manifest'
 import { install as installRowSkip } from './row-skip/row-skip'
 import caret from './caret/caret.manifest'
 import { install as installCaret } from './caret/caret'
+import chatUpdate from './chat-update/chat-update.manifest'
+import { install as installChatUpdate } from './chat-update/chat-update'
 
 export const FEATURES: readonly Feature[] = [
   { ...chatFollow, install: installChatFollow },
@@ -25,4 +27,5 @@ export const FEATURES: readonly Feature[] = [
   { ...chatReveal, install: installChatReveal },
   { ...rowSkip, install: installRowSkip },
   { ...caret, install: installCaret },
+  { ...chatUpdate, install: installChatUpdate },
 ]

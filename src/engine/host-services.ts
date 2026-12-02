@@ -4,7 +4,7 @@
  * is answered here. The ones the contract does not type come back as HostValue.
  */
 
-import type {HostBundleListAnswer, HostConfigFormsService,HostInventoryAnswer, HostLocaleService,HostPluginBundle, HostServiceLookup, HostSession,HostSessionsService,HostSlotOptions, HostSlotsService,HostUiSessionService,HostWorkspaceViewStore } from '@dsh-chat-smooth/contracts/services'
+import type {HostBundleListAnswer, HostConfigFormsService,HostInventoryAnswer, HostLocaleService,HostPluginBundle, HostPluginManagerAnswer, HostServiceLookup, HostSession,HostSessionsService,HostSlotOptions, HostSlotsService,HostUiSessionService,HostWorkspaceViewStore } from '@dsh-chat-smooth/contracts/services'
 import type { HostContext, HostFiber, HostValue } from './host-types'
 
 /** The selected session id, as the host's `uiSession` service publishes it; null while the shell shows none. */
@@ -166,6 +166,24 @@ export function profileBundles(lookup: HostServiceLookup | null | undefined): Pr
       if (!bundles.ok) throw new Error(bundles.error?.message ?? 'the plugin manager answered without a reason')
       return bundles.value.filter((bundle) => bundle.error === undefined)
     })
+  })
+}
+
+/**
+ * Move the profile's copy of one bundle to `version` through the plugin manager.
+ * @returns null where the host carries no manager, otherwise a promise settling once the manager answered; a refusal rejects with the manager's own reason.
+ */
+export function updateProfileBundle(lookup: HostServiceLookup | null | undefined, name: string, version: string): Promise<void> | null {
+  const manager = hostRemotePluginManager(lookup)
+  if (!manager || typeof manager.updateBundle !== 'function') return null
+  let started: Promise<HostPluginManagerAnswer>
+  try {
+    started = Promise.resolve(manager.updateBundle(name, version))
+  } catch (error) {
+    return Promise.reject(error)
+  }
+  return started.then((answer) => {
+    if (answer?.ok === false) throw new Error(answer.error?.message ?? 'the plugin manager answered without a reason')
   })
 }
 

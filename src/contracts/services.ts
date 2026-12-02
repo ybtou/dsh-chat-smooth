@@ -181,6 +181,12 @@ export interface HostPluginBundle {
   meta?: { title?: unknown, description?: unknown, icon?: string }
   /** The installed package's version, when its manifest declares one. */
   version?: string
+  /**
+   * How the manager can move this bundle: a registry dependency and a git copy
+   * pinned to a commit are the two it updates, and a copy installed by path
+   * (`link:`) carries neither.
+   */
+  update?: 'registry' | 'git'
 }
 
 /** The plugin manager's answer to `listBundles()`. */
@@ -188,6 +194,12 @@ export interface HostBundleListAnswer {
   ok?: boolean
   error?: { message?: string }
   value: HostPluginBundle[]
+}
+
+/** The plugin manager's answer to one update. */
+export interface HostPluginManagerAnswer {
+  ok?: boolean
+  error?: { message?: string }
 }
 
 /** One skill of the open session's catalog. */

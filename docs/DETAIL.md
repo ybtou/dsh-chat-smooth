@@ -26,6 +26,18 @@ When on, the first line of a new answer is brought to a fixed height in the view
 
 Rows outside the viewport skip layout at the height they last laid out at, which pays off as a conversation grows, and returning to a session does not shift because of an estimated height. This one is the floor under long sessions and has no switch.
 
+## Caret
+
+The composer's native caret is hidden and a two-pixel layer is drawn over the insertion point instead, so the bar slides to the new position over 80ms rather than jumping. Each move restarts the blink from the top. A contenteditable surface is measured from the selection range; a textarea or single-line input is measured with a hidden mirror copy of its text, so a soft-wrapped line and a line break are placed where the reader sees them.
+
+The layer falls back to the native caret whenever a measurement cannot be trusted — an empty line with no probe, a collapsed selection that left the field, a field scrolled out of view.
+
+## Online update
+
+Six hours after the page loads and every six hours after that, the plugin reads the published `package.json` and compares its version with the one this build was made from. A newer version puts a note at the lower right of the page.
+
+The update button asks the host's plugin inventory what kind of copy is installed. A registry copy is handed to the host's own updater and the note reports the result. A copy installed by path, or pinned to a commit, gets the command to run in its own folder instead. Closing the note remembers that version, and it is not offered again.
+
 ## Settings
 
 **Settings → Motion**
@@ -35,12 +47,19 @@ Rows outside the viewport skip layout at the height they last laid out at, which
 | Chat animations | On | The fold's roll and the follow's slide. Turned off, both land instantly. |
 | New-text fade | Fade in | Choosing "Appears at once" drops the opacity transition. |
 | Reasoning display | Two-line steps | "As it arrives" shows reasoning text as it streams, "Two-line steps" advances two lines at a time, "Keep collapsed" leaves the body closed until you open it. |
+| Caret motion | Typing | The caret layer following the insertion point. Off restores the host's native caret. |
 
 **Settings → Conversation**
 
 | Switch | Default | Effect |
 | --- | --- | --- |
 | Answer anchor | Off | See "Answer anchor" above. |
+
+**Settings → General**
+
+| Switch | Default | Effect |
+| --- | --- | --- |
+| Online update | Check | See "Online update" above. Off stops the version check entirely. |
 
 ## Reduced motion
 

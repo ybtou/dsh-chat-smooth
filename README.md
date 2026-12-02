@@ -22,8 +22,9 @@
 | Streaming follow | While still following the bottom, appended content slides in from the lower edge and the scroll position converges with critical damping | `data-conversation-scroll`, `data-chat-following-tail` |
 | Answer anchoring | Once on, a new reply starts with its first line parked at a fixed height in the viewport | `data-chat-flow-kind` |
 | Long-conversation layout | In a very long conversation, off-screen rows skip layout at their last real height | `data-chat-flow`, `data-row-key` |
+| Online update | When the published version is newer than the installed one, a note appears at the lower right; a copy the host can update is handed to the host, a copy installed by path is given the command to run | None in the conversation area; it reads the published `package.json` and the host plugin inventory |
 
-Three details of folding are worth stating on their own: on the way out the height finishes its run before the host unmounts the body, on the way in the host inserts the body first and the height rolls open from zero; duration follows the distance, about 330ms for short spans, 0.85px/ms with a 460ms ceiling for long ones, roughly 20 to 28 frames at 60Hz; the opening curve is eased, so a dropped frame never eats half the run.
+Three details of folding are worth stating on their own: on the way out the height finishes its run before the host unmounts the body, on the way in the host inserts the body first and the height rolls open from zero; duration follows the distance, about 287ms for short spans, 0.63px/ms with a 487ms ceiling for long ones, roughly 18 to 29 frames at 60Hz; the opening curve is eased, so a dropped frame never eats half the run.
 
 The package has no runtime dependencies. React and the host packages come from the host at runtime; the plugin takes over DOM and styles the host has already rendered and leaves the host layout algorithm alone.
 
@@ -72,6 +73,12 @@ A fresh clone has no build output yet: run `npm install && npm run build` once t
 | --- | --- | --- |
 | Answer anchoring | Off | It competes with theme plugins for the same scroll position, so it starts off. |
 
+**Settings → General**
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| Online update | Check | After startup it asks the published page for a newer version and notes it at the lower right; off means it never asks. |
+
 When the system reports `prefers-reduced-motion: reduce`, folds and scrolling land at once, the fade does not run, and the plugin keeps working.
 
 ## Host contract
@@ -93,7 +100,7 @@ Visual changes are checked on the live page: reload the window and read element 
 | `src/contracts` | Host selectors, host service types, preference definitions; the leaf layer, depending on no other layer |
 | `src/engine` | Mechanisms that talk to the host page without knowing any feature: scheduling, frames, scrolling, the bus, host seats |
 | `src/core` | Plugin assembly: installation, stylesheet mounting, preferences, i18n, assembly points |
-| `src/features` | The five features, each with a manifest, a runtime and a stylesheet |
+| `src/features` | The six features, each with a manifest, a runtime and a stylesheet |
 | `src/shared` | Small helpers with no host knowledge |
 | `src/theme` | The token table and theme variables |
 | `src/host` | The host half (Node side) entry |

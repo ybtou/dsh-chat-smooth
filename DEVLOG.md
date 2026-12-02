@@ -2,6 +2,32 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.3.5 — 2026-12-02
+
+### 新特性：有更新时在页面右下角提示
+
+页面每 6 小时向发布页读一次 `package.json`（`https://raw.githubusercontent.com/ybtou/dsh-chat-smooth/main/package.json`），启动后 8 秒做第一次；读出的版本比当前构建新时，在右下角挂一条提示，带「更新」与关闭两个按钮。
+
+分层（`src/features/chat-update/`，11 个文件）：
+
+- `feed.ts` 判版本、读远端，`installed.ts` 读页面上的构建版本（`data-dsh-chat-smooth-version`，0.3.2 起写出），`dismissed.ts` 记住关闭过的版本。
+- `check.ts` 管排期：递归 `setTimeout`，页面隐藏时排到下一个长间隔，`online` 事件立即重排，返回的函数停掉计时并中止在途请求。
+- `apply.ts` 决定这一份副本能不能由宿主更新：向宿主的插件清单问 `update` 能力，只有 `registry` 副本交给 `remote.pluginManager.updateBundle`，按路径（`link:`）安装的与按提交 pin 的副本都回 `manual`。
+- `banner.ts` 是那一条提示的全部状态机：`ready` → `busy` → `done` / `manual` / `failed`，`manual` 时按钮改成「复制命令」并复制 `git pull && npm run build`，`failed` 时按钮回到可重试。
+- `chat-update.ts` 把上面几件接起来，`chat-update.manifest.ts`、`chat-update.css`、`chat-update.copy.json` 是外壳。
+
+宿主侧只加了一个访问器：`src/engine/host-services.ts` 的 `updateProfileBundle`，宿主没给插件管理器或没给 `updateBundle` 时返回 `null`，让上层照着手动处理。`HostPluginBundle` 的契约补了 `update?: 'registry' | 'git'`。
+
+验证（127.0.0.1:3080，CDP 9447；把 `raw.githubusercontent.com` 的 `package.json` 伪造成 `{version:'9.9.9'}`）：
+
+- 启动 11 秒后提示出现：`state=ready`、`offered=9.9.9`、文案 `Version 9.9.9 is out`、按钮 `Update` 与 `×`。
+- 点更新：`busy`（文案 `Updating to 9.9.9…`，按钮禁用）→ 2.7 秒后 `manual`，文案 `This copy is installed by path; run git pull && npm run build in its folder`，按钮 `Copy the command`。本机是 `link:` 安装，宿主更新不到，判断正确。
+- 点关闭：提示立刻移除，`localStorage['dsh-chat-smooth:update-dismissed']='9.9.9'`；再重载并伪造同样响应，11 秒后页面无提示。
+- 正常线上版本（0.3.4 对 0.3.4）不挂提示；`fetch` 失败只写一条 `console` 之外的静默跳过，页面其余行为不变。
+
+`node node_modules/typescript/bin/tsc --noEmit` 与 `node scripts/build.mjs` 通过，`lib/client.js` 264847 bytes。
+
+设置里多一项「设置 → 通用 → 在线更新」，默认检查，关掉后不再查询。
 ## 0.3.4 — 2026-12-02
 
 ### 修复：常展开回合里的成员行点开一帧到位

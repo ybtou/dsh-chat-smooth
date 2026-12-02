@@ -12,12 +12,14 @@ import chatFold from './chat-fold/chat-fold.manifest'
 import chatReveal from './chat-reveal/chat-reveal.manifest'
 import rowSkip from './row-skip/row-skip.manifest'
 import caret from './caret/caret.manifest'
+import chatUpdate from './chat-update/chat-update.manifest'
 import chatFollowCss from './chat-follow/chat-follow.css'
 import foldCss from './chat-fold/fold.css'
 import foldMotionCss from './chat-fold/fold-motion.css'
 import messageFoldCss from './chat-fold/message-fold.css'
 import rowSkipCss from './row-skip/row-skip.css'
 import caretCss from './caret/caret.css'
+import chatUpdateCss from './chat-update/chat-update.css'
 
 /** The text behind every file a manifest names, keyed `<handle>/<file>`: two features may repeat a file name. */
 const SHEET_TEXT: Readonly<Record<string, string>> = {
@@ -27,6 +29,7 @@ const SHEET_TEXT: Readonly<Record<string, string>> = {
   'chatFold/message-fold.css': messageFoldCss,
   'chatFold/fold-motion.css': foldMotionCss,
   'caret/caret.css': caretCss,
+  'chatUpdate/chat-update.css': chatUpdateCss,
 }
 
 /** Every feature that declares a sheet, as the main element reads them. */
@@ -36,6 +39,7 @@ const DECLARING: readonly { id: HandleName, stylesheets: readonly FeatureStylesh
   chatFold,
   chatReveal,
   caret,
+  chatUpdate,
 ]
 
 /** One sheet the main element carries, before its text is looked up. */

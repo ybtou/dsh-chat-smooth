@@ -3,5 +3,9 @@
     "title": "Chat smooth motion",
     "description": "Eased scrolling, fading text, smooth folding and long-conversation layout for the chat area.",
     "detail": "docs/DETAIL.md"
-  }
+  },
+  "chatUpdateTitle": "Update check",
+  "chatUpdateDesc": "Asks the release feed for a newer build and offers it in a corner of the page; a copy installed by path is given the command to run.",
+  "chatUpdateOn": "Check",
+  "chatUpdateOff": "Off"
 }
