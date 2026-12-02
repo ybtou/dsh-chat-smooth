@@ -2,6 +2,17 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.3.7.6 — 2026-12-02
+
+### 重构：调度器拆出契约、事件路由、视口帧与相位执行
+
+`scheduler.ts` 470 行做了四件事：声明功能句柄的十四个钩子与调度器的输入形状、把页面级事件（按下、按键、焦点、输入框输入）分发给各个特性、把尺寸变化与滚动合并到一帧里、跑一趟 pass 的读写两相并统计连续失败。它们的变化频率完全不同——钩子契约随特性增减而变，事件路由随宿主的 DOM 结构而变，相位执行只在失败处理上动。
+
+拆成 `src/engine/scheduler/` 下的四个模块：`types.ts` 放三个关闭/重排原因、`FeatureHandle`、`SchedulerCalls`、`SchedulerUi`、`ChangeSource`、`SchedulerSources`、`FeatureHook`、`Dispatch`，以及被退休时打印那一行的 `reportFeatureFailure`；`routes.ts` 用 `createGlobalRoutes({ dispatch, each })` 交出 `add`/`remove`，六个监听器在同一个函数里成对出现；`viewport.ts` 用 `createViewportFrames(dispatch)` 交出 `add`/`remove`，把尺寸与滚动合并成一次读相与一次写相；`pass.ts` 用 `createPasses({ features, handleOf, retire })` 交出 `runSync`/`runMeasure`，两个失败计数留在里面，另导出 `contentOnlyOf(records)` 判断这一批是否只动了会话列。
+
+`scheduler.ts` 剩 239 行，只留装配：handleOf 与 dispatch、两份订阅（语言与偏好、账户与启动器）、pass 队列、输入框卡片的尺寸观察、每分钟一次的时钟 pass，以及一次性撤销全部订阅的拆卸。对外导出的名字一个不少，`core/feature.ts`、`core/handles.ts`、`core/scheduler.ts`、`core/install.ts` 四个引用点一行未改。
+
+验证：`tsc --noEmit` 通过；`node scripts/build.mjs` 通过，`lib/client.js` 267912 bytes（改前 267279）。真机（127.0.0.1:3080，CDP 9448）重载后折叠仍逐帧：「列出大文件导出与装配表 3 次工具调用」143px 走 19 帧（31 → 31 → 32.8 → 38.5 → 50.2 → 65.7 → 92.8 → 103.7 → 112.4 → 119.4 → 126.2 → 130.4 → 134.6 → 137.1 → 139.1 → 140.6 → 141.7 → 142.3 → 142.8）。滚动所有权走一遍：十四步滚轮把位置带到容器持有，滚回末尾后落在 12409（末尾 12410）且持有标记消失。控制台本插件 0 条，其余记录来自宿主的 React #185。
 ## 0.3.7.5 — 2026-12-02
 
 ### 重构：流式滑块的时长、动画、停滞判定与持有标记各归一个模块
