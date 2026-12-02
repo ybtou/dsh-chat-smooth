@@ -4,6 +4,29 @@ Visible changes in every release. A minor version adds features, a patch changes
 
 This file records every release from 0.1.3 onward; 0.1.1 and 0.1.2 are not listed separately.
 
+## [0.3.6] — 2026-12-02
+
+### Fixed
+
+* Long spans no longer unfold several times faster than short ones. Folding duration was capped at 487ms whatever the travel distance: a 174px row eased at 0.61px/ms while a 1100px one raced at 2.26px/ms, moving over 20px per frame on a 100fps-capped window and visibly stepping on 300Hz displays. The ceiling is now 700ms, so spans up to 441px keep the 0.63px/ms pace and longer ones settle near 15px per frame. The 287ms floor and short-fold feel are unchanged (measured: 1137px span 570ms → 700ms, 54px span still 287ms over 16 frames).
+
+## [0.3.5] — 2026-12-02
+
+### Added
+
+* Update notice in the bottom-right corner. The page reads the release page's `package.json` every 6 hours (first check 8 seconds after startup); when a newer build is out, a banner offers Update and Close. Registry copies hand the update to the host plugin manager, while path-linked and commit-pinned copies get a `git pull && npm run build` command to copy; dismissed versions are remembered in `localStorage`.
+* Settings → General → Online update, on by default, turns the check off when disabled.
+
+## [0.3.4] — 2026-12-02
+
+### Fixed
+
+* Member rows in always-expanded turns animate open too. Only genuine group headers are skipped now, so rows such as "思考" ease frame by frame instead of snapping.
+
+### Changed
+
+* `prepare` script added: `npm install` builds the plugin automatically, so git installs no longer need a manual `npm run build`.
+
 ## [0.3.3] — 2026-12-02
 
 ### Changed
