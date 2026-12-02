@@ -85,6 +85,14 @@ export const UPDATE_FIRST_CHECK_MS = 8 * 1000
 export const UPDATE_RETRY_MS = 10 * 60 * 1000
 /** The version a reader closed the banner on. */
 export const UPDATE_DISMISS_STORAGE_KEY = 'dsh-chat-smooth:update-dismissed'
+/**
+ * The commit the default branch stands at. A git copy is moved by a spec pinned
+ * to a full commit, and the manifest names the version without naming the commit
+ * that carries it, so the two are read apart.
+ */
+export const UPDATE_COMMIT_URL = 'https://api.github.com/repos/ybtou/dsh-chat-smooth/commits/main'
+/** The repository a git copy of this package is installed from. */
+export const UPDATE_REPO_SPEC = 'github:ybtou/dsh-chat-smooth'
 
 /** The reveal's own sheet: mounted with the feature, gone when it goes (D108). */
 export const REVEAL_STYLE_ID = 'dsh-chat-smooth-reveal'

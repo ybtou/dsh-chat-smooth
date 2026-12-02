@@ -32,8 +32,18 @@ export interface HostBundleListAnswer {
   value: HostPluginBundle[]
 }
 
+/** One update's own result: what the manager did, and the build approvals it still wants. */
+export interface HostBundleUpdate {
+  readonly from?: string
+  readonly to?: string
+  readonly step?: string
+  /** The run's outcome; `pendingBuilds` names the `allowBuilds` keys still undecided. */
+  readonly result?: { readonly changed?: boolean, readonly pendingBuilds?: unknown }
+}
+
 /** The plugin manager's answer to one update. */
 export interface HostPluginManagerAnswer {
   ok?: boolean
   error?: { message?: string }
+  value?: HostBundleUpdate
 }

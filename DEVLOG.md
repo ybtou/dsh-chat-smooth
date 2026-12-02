@@ -2,6 +2,21 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.1 — 2026-12-02
+
+### 功能：Git 安装的副本也能在插件内一键更新
+
+宿主只为两种来源画「版本 / 重新检查」区块：注册表里按自己名字装的，和 pin 到完整 40 位 commit 的 Git 副本。按路径装的（`link:`）两种都不是，详情页因而没有那一块。
+
+Git 副本即使 pin 到了 commit，宿主的「重新检查」也答不出新版本：`listVersions` 对 Git 来源直接拒绝，理由是它没有版本列表。于是宿主的界面能显示区块，却不能替你选一个版本。
+
+这一版把 Git 副本的更新交给插件自己的横幅：版本仍从仓库默认分支的 `package.json` 读，提交从 `commits/main` 读，两者一起组成 `github:ybtou/dsh-chat-smooth#<40 位 sha>` 交给 `updateBundle` 的 `spec`。宿主对 Git 更新要求调用方自己给出新提交与新版本，这个组合正好满足它。
+
+安装 Git 副本时还有一道关：pnpm 12 不给 Git 宿主包跑 `prepare`，除非它在 `allowBuilds` 里。实测 `pnpm add github:ybtou/dsh-chat-smooth#3f173e1…` 报 `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED`；把报错里给出的键写进 `pnpm-workspace.yaml` 的 `allowBuilds` 后，4.6 秒装完，`lib/client.js` 270115 bytes 由 `prepare` 构建出来。宿主把这道关做成两步：第一次更新返回 `pendingBuilds`（这些键已被记为未决），批准后再问一次才真的移动。插件在同一动作里完成这两步——读者按的是这个包自己的副本，批准的就是它自己的构建脚本。
+
+改动：`constants.ts` 加 `UPDATE_COMMIT_URL` 与 `UPDATE_REPO_SPEC`；`chat-update/feed.ts` 加 `fetchLatestCommit`；`chat-update/apply.ts` 按来源分岔（注册表、Git、按路径），Git 分支先读提交再按 spec 更新，`pendingBuilds` 非空时自动批准重试；`engine/host-services.ts` 的 `updateProfileBundle` 透传 `spec` 与 `approvedBuilds`，并把 `pendingBuilds` 报回调用方。
+
+验证：`tsc --noEmit` 通过；`node scripts/build.mjs` 通过，`lib/client.js` 271714 bytes（改前 270115）。
 ## 0.4.0 — 2026-12-02
 
 ### 重构收官：十处第二份真相合并，八批拆分完成

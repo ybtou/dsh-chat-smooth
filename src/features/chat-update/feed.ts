@@ -4,7 +4,7 @@
  * brings no token of its own, so the manifest is what a browser can read.
  */
 
-import { UPDATE_FEED_URL } from '../../constants'
+import { UPDATE_COMMIT_URL, UPDATE_FEED_URL } from '../../constants'
 
 /** A version's numeric parts, or null where the text carries none. */
 function numericParts(version: string): number[] | null {
@@ -46,4 +46,18 @@ export async function fetchPublishedVersion(signal: AbortSignal): Promise<string
   const body: unknown = await response.json()
   const version = body !== null && typeof body === 'object' ? (body as { version?: unknown }).version : undefined
   return typeof version === 'string' && version.trim() !== '' ? version.trim() : null
+}
+
+/**
+ * The commit the default branch stands at, or null where the answer names none.
+ * A git copy of this package is moved by a spec pinned to a full commit, so the
+ * address has to be read beside the version, not derived from it.
+ * @throws when the request itself fails or the API refuses the page.
+ */
+export async function fetchLatestCommit(signal: AbortSignal): Promise<string | null> {
+  const response = await fetch(UPDATE_COMMIT_URL, { cache: 'no-store', signal })
+  if (!response.ok) throw new Error(`the commit feed answered ${response.status}`)
+  const body: unknown = await response.json()
+  const sha = body !== null && typeof body === 'object' ? (body as { sha?: unknown }).sha : undefined
+  return typeof sha === 'string' && /^[0-9a-f]{40}$/i.test(sha) ? sha.toLowerCase() : null
 }

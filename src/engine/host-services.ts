@@ -169,21 +169,43 @@ export function profileBundles(lookup: HostServiceLookup | null | undefined): Pr
   })
 }
 
+/** What one update left behind: the build approvals the profile still asks for. */
+export interface BundleUpdateAnswer {
+  /** `allowBuilds` keys the profile marked undecided; empty where the run needed none. */
+  pendingBuilds: string[]
+}
+
+/** How one update names its target: a registry version, or a Git spec pinned to a commit. */
+export interface BundleUpdateOptions {
+  /** The spec a Git copy moves to; the manager refuses a copy whose spec it cannot pin. */
+  spec?: string
+  /** `allowBuilds` keys approved before the run, so a Git copy's build scripts execute. */
+  approvedBuilds?: string[]
+}
+
 /**
  * Move the profile's copy of one bundle to `version` through the plugin manager.
+ *
+ * A Git copy names no version the manager can read, so its spec arrives beside the
+ * version, pinned to the commit that carries it. A copy whose build scripts the
+ * profile has not approved yet answers with those keys instead of moving: the
+ * caller approves them and asks again.
  * @returns null where the host carries no manager, otherwise a promise settling once the manager answered; a refusal rejects with the manager's own reason.
  */
-export function updateProfileBundle(lookup: HostServiceLookup | null | undefined, name: string, version: string): Promise<void> | null {
+export function updateProfileBundle(lookup: HostServiceLookup | null | undefined, name: string, version: string, options?: BundleUpdateOptions): Promise<BundleUpdateAnswer> | null {
   const manager = hostRemotePluginManager(lookup)
   if (!manager || typeof manager.updateBundle !== 'function') return null
   let started: Promise<HostPluginManagerAnswer>
   try {
-    started = Promise.resolve(manager.updateBundle(name, version))
+    started = Promise.resolve(manager.updateBundle(name, version, options))
   } catch (error) {
     return Promise.reject(error)
   }
   return started.then((answer) => {
     if (answer?.ok === false) throw new Error(answer.error?.message ?? 'the plugin manager answered without a reason')
+    const asked = answer?.value?.result?.pendingBuilds
+    const pendingBuilds = Array.isArray(asked) ? asked.filter((key): key is string => typeof key === 'string') : []
+    return { pendingBuilds }
   })
 }
 
