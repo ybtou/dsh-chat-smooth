@@ -67,10 +67,6 @@ export const CARET_HOST_ATTR = 'data-dsh-claude-caret-host'
 /** A plain field the host laid in the composer seat; its caret is measured through a mirror. */
 export const CARET_FIELD_ATTR = 'data-dsh-claude-field'
 
-/** The update banner's marks: the published version it offers, and what it is doing. */
-export const UPDATE_BANNER_ATTR = 'data-dsh-claude-update'
-export const UPDATE_BANNER_STATE_ATTR = 'data-dsh-claude-update-state'
-
 /**
  * Where this project publishes: a GitHub release and a registry version. A page
  * reads both and keeps the newer, because either may be published first and
@@ -89,8 +85,6 @@ export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 export const UPDATE_FIRST_CHECK_MS = 8 * 1000
 /** A failed ask (offline, blocked origin) comes back sooner than the interval. */
 export const UPDATE_RETRY_MS = 10 * 60 * 1000
-/** The version a reader closed the banner on. */
-export const UPDATE_DISMISS_STORAGE_KEY = 'dsh-chat-smooth:update-dismissed'
 /** The repository a git copy of this package is installed from. */
 export const UPDATE_REPO_SPEC = 'github:ybtou/dsh-chat-smooth'
 

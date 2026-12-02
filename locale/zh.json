@@ -5,7 +5,7 @@
     "detail": "docs/DETAIL.zh.md"
   },
   "chatUpdateTitle": "在线更新",
-  "chatUpdateDesc": "启动后向发布页查询新版本，有新版时在页面右下角提示；按路径安装的副本给出手动更新命令。",
+  "chatUpdateDesc": "启动后向发布页查询新版本；查到更新版本时，在本插件的详情页里给出更新入口。",
   "chatUpdateOn": "检查",
   "chatUpdateOff": "关闭"
 }

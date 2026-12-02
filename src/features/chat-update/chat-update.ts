@@ -1,44 +1,25 @@
-import type { HostContext } from '@dsh-chat-smooth/engine/host'
-import { applyUpdate } from './apply'
-import { mountUpdateBanner } from './banner'
-import { startUpdateChecks } from './check'
-import { dismissedVersion, dismissVersion } from './dismissed'
-import { installedVersion } from './installed'
-import { installUpdateSection } from './detail/section'
-
 /**
- * Tell the reader when a later build of this package is published, and move the
- * profile's copy to it when the host manages that copy itself.
+ * Tell the reader, on this package's own detail page, whether a later build is
+ * published, and move the profile's copy to it when the host can move it.
  *
- * The check reads this package's own manifest from the repository: a page that
- * cannot reach it stays silent, and the next ask comes on the retry interval.
- * One banner stands at a time, and a version the reader closed is not raised
- * again on this browser.
+ * Nothing stands on the page's own surface: the check that runs off the page
+ * leaves its answer in `known.ts`, and the section asks on its own when a reader
+ * opens it. A page that cannot reach the feed says so in that section.
  */
+
+import type { HostContext } from '@dsh-chat-smooth/engine/host'
+import { startUpdateChecks } from './check'
+import { installUpdateSection } from './detail/section'
+import { installedVersion } from './installed'
+import { forgetKnownVersion, noteKnownVersion } from './known'
+
 export function install(ctx: HostContext) {
-  /** The banner on the page; cleared when the reader closes it or the feature leaves. */
-  let standing: (() => void) | null = null
-
-  const stopChecks = startUpdateChecks({
-    installed: installedVersion,
-    found: (version) => {
-      if (standing !== null || dismissedVersion() === version) return
-      standing = mountUpdateBanner(version, {
-        update: () => applyUpdate(ctx, version),
-        dismiss: () => {
-          dismissVersion(version)
-          standing = null
-        },
-      })
-    },
-  })
-
+  const stopChecks = startUpdateChecks({ installed: installedVersion, found: noteKnownVersion })
   const stopSection = installUpdateSection(ctx)
 
   return () => {
     stopChecks()
     stopSection()
-    if (standing !== null) standing()
-    standing = null
+    forgetKnownVersion()
   }
 }

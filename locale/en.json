@@ -5,7 +5,7 @@
     "detail": "docs/DETAIL.md"
   },
   "chatUpdateTitle": "Update check",
-  "chatUpdateDesc": "Asks the release feed for a newer build and offers it in a corner of the page; a copy installed by path is given the command to run.",
+  "chatUpdateDesc": "Asks the release feed for a newer build; a later one is offered in this plugin's own detail page.",
   "chatUpdateOn": "Check",
   "chatUpdateOff": "Off"
 }

@@ -1,40 +1,4 @@
 {
-  "updateReady": {
-    "zh": "有新版本 {version}",
-    "en": "Version {version} is out"
-  },
-  "updateAction": {
-    "zh": "更新",
-    "en": "Update"
-  },
-  "updateBusy": {
-    "zh": "正在更新到 {version}…",
-    "en": "Updating to {version}…"
-  },
-  "updateDone": {
-    "zh": "已更新到 {version}，重启后生效",
-    "en": "Updated to {version}; restart to load it"
-  },
-  "updateManual": {
-    "zh": "这份是按路径安装的，在源码目录执行 {command}",
-    "en": "This copy is installed by path; run {command} in its folder"
-  },
-  "updateCopy": {
-    "zh": "复制命令",
-    "en": "Copy the command"
-  },
-  "updateRetry": {
-    "zh": "重试",
-    "en": "Try again"
-  },
-  "updateFailed": {
-    "zh": "更新失败：{reason}",
-    "en": "The update failed: {reason}"
-  },
-  "updateClose": {
-    "zh": "关闭",
-    "en": "Close"
-  },
   "detailTitle": {
     "zh": "版本",
     "en": "Version"

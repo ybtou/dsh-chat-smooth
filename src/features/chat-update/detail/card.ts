@@ -15,6 +15,7 @@ import { PACKAGE_NAME, UPDATE_SECTION_ATTR } from '../../../constants'
 import { applyUpdate } from '../apply'
 import { copy } from '../copy'
 import { installedVersion } from '../installed'
+import { knownVersion } from '../known'
 import { readCopyAddress, readStanding } from './offer'
 import type { CopyAddress, UpdateStanding } from './offer'
 import { fetchRemoteRelease } from './remote'
@@ -82,7 +83,7 @@ export function createDetailSection(ctx: HostContext) {
 
     const standing = inspection === null ? null : inspection.standing
     const current = inspection?.address.installed ?? installedVersion() ?? '\u2014'
-    const latest = standing === null || standing.kind === 'unknown' ? null : standing.latest
+    const latest = standing === null || standing.kind === 'unknown' ? knownVersion() : standing.latest
 
     const press = () => {
       if (standing === null || standing.kind !== 'ready') return

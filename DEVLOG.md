@@ -2,6 +2,20 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.5 — 2026-12-02
+
+### 变更：去掉右下角的更新横幅
+
+横幅是插件自己在页面右下角画的一张固定卡片：查到比当前构建新的版本就出现，带一个更新按钮或一条手动命令，关掉后把版本记进 localStorage。它挡在会话区上方，与插件其余部分安静的风格也不一致，所以整个去掉。
+
+改动：
+
+- 删 `src/features/chat-update/banner.ts`，连它构造的卡片、五种状态与复制按钮一起；`chat-update.css` 只剩详情页区块的规则。
+- 删 `src/features/chat-update/dismissed.ts`，以及只给横幅用的 `UPDATE_BANNER_ATTR`、`UPDATE_BANNER_STATE_ATTR`、`UPDATE_DISMISS_STORAGE_KEY`。
+- 定时检查保留（设置里「通用 → 在线更新」仍控制它）：查到版本后写进新的 `known.ts`，详情页区块在自身请求还没回来或失败时，用这条记录填「最新版本」一栏，不再出现「未能读到远端版本」的空档。
+- `chat-update.copy.json` 去掉横幅的九条文案；插件元信息里的 `chatUpdateDesc` 改述为详情页入口。
+
+验证：`tsc --noEmit` 通过；`node scripts/build.mjs` 通过，`lib/client.js` 285279 bytes，产物里搜不到 `data-dsh-claude-update-state` 与 `update-dismissed`。临时 home（`.debug/g7-home`，端口 3200）装上这份构建后，页面上 `[data-dsh-claude-update]` 元素 0 个；插件详情页区块读作「版本 / 重新检查 / 当前版本 0.4.1 / 最新版本 0.4.1 / 已是最新版本」，点「重新检查」先回到「正在检查更新」再回落。
 ## 0.4.4 — 2026-12-02
 
 ### 修复：插件自己的文案跟随宿主语言，中文界面不再冒出英文
@@ -11,6 +25,7 @@
 把写入者按现在的形状补回来：`host-context.ts` 加 `adoptHostContext(ctx)`，`entry.ts` 的 `apply` 一进来就调用它。语言服务仍由 `hostLocale` 从这份上下文里取，取不到时照旧回退英文。
 
 验证：`tsc --noEmit` 通过；`node scripts/build.mjs` 通过，`lib/client.js` 290685 bytes。临时 home（`.debug/g7-home`）里换成新构建后打开插件详情页，区块读作「版本 / 重新检查 / 当前版本 / 最新版本 / 已是最新版本」，`重新检查` 可点。
+
 ## 0.4.3 — 2026-12-02
 
 ### 修复：更新只认公开发布的版本，不再拿分支最新提交当新版本
