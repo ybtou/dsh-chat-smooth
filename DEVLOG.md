@@ -2,6 +2,18 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.10 — 2026-12-03
+
+### 修复：长回答与总结输出时流式停顿（每批都重走整条消息 + 每帧重画两遍）
+
+两条都在淡入引擎里，都是「随消息变长而变贵」的工作，正好对上「越长的输出、越是带小标题/列表/表格的总结，停顿越明显」。
+
+索引。宿主的 markdown 层本身是增量的：`StreamingRenderer` 把已闭合的块冻结缓存，每片只重渲染最后一块。所以每片里唯一与消息长度成正比的是我们自己——`reveal-text.ts` 的 `appendRevealSnapshot` 只认「最后一个文本节点变长」，其余一律返回 null，`reveal-diff.ts` 就 `createTreeWalker` 把整条消息的文本节点重走一遍。而流式写总结时，**每一个小标题、每一个列表项、每一行的表格闭合，都是一次结构变更**，于是整条消息被反复重走。新增 `src/features/chat-reveal/reveal-extend.ts` 的 `extendRevealSnapshot`：一批变更只要「没有删除、文本只动到索引末尾那个节点且只增长、所有新增节点都排在它之后」，就在原索引上续接，不重走；任何一条不满足就退回整树重建（函数里逐条写明原因）。`reveal-diff.ts` 用 `reused = appended ?? extended` 取用，前缀/后缀与未落定片段的修剪只在真正重建时才算。
+
+重画。扫描末尾为了「新字符当帧就是最淡的一档」会同步 `paint` 一次，紧接着 `scheduleFrame()` 排的那一帧落在同一个渲染步里，把同一张画面又画一遍——而一遍就是给每个未落定片段建一个 `StaticRange` 再重建整套 8 档 highlight，长回答时是几千个 Range。`reveal-paint.ts` 的 `paint(now, fromFrame)` 在 `fromFrame` 且距上次绘制不到半帧（`CHAT_REVEAL_NOMINAL_FRAME_MS / 2`）时只 `scheduleFrame()` 后返回，不更新 `lastFrameAt`，循环不断。
+
+验证：`tsc --noEmit` 通过；`node scripts/build.mjs` 通过，7 个特性，`lib/client.js` 264410 bytes（0.4.9 是 262170）。索引那条用无头 Edge（`--headless=new`，独立 profile）跑了 12 个用例（`.debug/verify/`，esbuild 把 `reveal-extend.ts` 单独打成 IIFE，页面里造流式那种 DOM 并同步取 `MutationObserver.takeRecords()`）：7 个应当续接的形状——末尾长出新段落、块闭合开新块、列表追加一项、表格追加一行、嵌套插入、两条插入倒序上报、代理对与空白——返回的索引与「重新走一遍容器」的结果逐个文本节点比对，节点同一、起点同一、拼起来等于 `textContent`；5 个应当放弃的形状——中间插入、有删除、只有末尾文本增长、末尾被改写、插入到更早的兄弟节点里——都返回 null。真机上的停顿时长尚未采样，两条改动都只减少工作、不改观感（淡入档位、片段寿命、让路判据均未动）。
+
 ## 0.4.9 — 2026-12-02
 
 ### 变更：调用带来的块与组体成员行改用流式那套淡入，首次回答的跟随改成滑移落下

@@ -1,5 +1,6 @@
 import { STREAMING_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
 import { appendRevealSnapshot, revealEntryAt, revealTextSlice } from './reveal-text'
+import { extendRevealSnapshot } from './reveal-extend'
 import { addedCharacterRanges } from './diff/segments'
 import { matchedCharacters } from './diff/match'
 import { commonPrefix, commonSuffix } from './diff/text'
@@ -86,10 +87,19 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       const batchStart = createdRuns.length
       const previous = state.textSnapshots.get(container)
       const beforeLength = previous?.length ?? 0
-      const appended = appendRevealSnapshot(previous, changes?.get(container))
-      const entries: RevealTextEntry[] = appended?.entries ?? []
-      let length = appended?.length ?? 0
-      if (appended === null) {
+      const records = changes?.get(container)
+      const appended = appendRevealSnapshot(previous, records)
+      // A batch that only opened blocks past the end of the message extends the
+      // index where it stands (reveal-extend.ts holds the conditions). Without
+      // that, every batch closing a heading, a list item or a table row — the
+      // shape of a summary, and the reason those stream worse than a paragraph —
+      // re-walks the whole answer, which is the one cost here that grows with
+      // how much text is already on screen.
+      const extended = appended === null ? extendRevealSnapshot(previous, records) : null
+      const reused = appended ?? extended
+      const entries: RevealTextEntry[] = reused?.entries ?? []
+      let length = reused?.length ?? 0
+      if (reused === null) {
         // Structural changes rebuild the index; tail-only text mutations keep it.
         const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
         let node = walker.nextNode()
@@ -124,11 +134,11 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       // batch really touched are compared character by character. A streamed
       // append is the batch that matters most, and its check is the native
       // prefix test below rather than a loop over the whole answer.
-      const prefix = appended === null ? commonPrefix(previous, entries) : beforeLength
-      const suffix = appended === null ? commonSuffix(previous, entries, prefix) : 0
+      const prefix = reused === null ? commonPrefix(previous, entries) : beforeLength
+      const suffix = reused === null ? commonSuffix(previous, entries, prefix) : 0
       const stableFrom = beforeLength - suffix
       const shift = length - beforeLength
-      if (appended === null) {
+      if (reused === null) {
         let kept = 0
         for (let index = 0; index < state.liveRuns.length; index += 1) {
           const run = state.liveRuns[index]

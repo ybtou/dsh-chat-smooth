@@ -67,12 +67,24 @@ export function createRevealPainter(state: RevealState, hooks: RevealPaintHooks)
       clearHighlights()
       return
     }
+    // A scan paints synchronously the moment it queues its characters, and the
+    // frame it then scheduled lands in that same rendering step: the segments'
+    // ages have moved by less than one step, so the second pass draws the same
+    // picture while rebuilding every Range and the whole highlight set. On a
+    // long answer that is thousands of Ranges twice per frame, and it is work
+    // this plugin adds on top of the host's own. Skipped here — the loop stays
+    // alive by scheduling the next frame.
+    const lastPaintAt = state.lastFrameAt
+    if (fromFrame && lastPaintAt !== 0 && Math.abs(now - lastPaintAt) < CHAT_REVEAL_NOMINAL_FRAME_MS / 2) {
+      scheduleFrame()
+      return
+    }
     // No frame was drawn in a long gap — a hidden page stops rAF, and a busy
     // main thread skips frames while performance.now() keeps running. The
     // undrawn stretch is subtracted from every segment's age so they continue
     // their own fade after the page comes back, rather than all expiring in
     // one frame.
-    const previousFrameAt = state.lastFrameAt
+    const previousFrameAt = lastPaintAt
     state.lastFrameAt = now
     const gap = previousFrameAt === 0 ? 0 : now - previousFrameAt
     // Several slow frames in a row are a full main thread, not one long task:
