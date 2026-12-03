@@ -4,6 +4,19 @@ Visible changes in every release. A minor version adds features, a patch changes
 
 This file records every release from 0.1.3 onward; 0.1.1 and 0.1.2 are not listed separately.
 
+## [0.5.2] — 2026-12-03
+
+### Changed
+
+* The fade resolves an element's colour once per batch instead of once per element: the publisher now collects the batch, reads every colour it does not hold, and only then writes the marks and the colour variable — a batch that lands in a rebuilt block no longer pays a style resolution per run.
+* The two arrival subscriptions of the row-height cache share one scan of the batch: the list of rows a batch brought is found once and reused, instead of running `querySelectorAll` over every added subtree twice.
+
+## [0.5.1] — 2026-12-03
+
+### Fixed
+
+* The column no longer jumps up at the moment the answer finishes and the process group above it collapses. The fold used to write the old scroll offset back after the press; it now puts the reader back by the height the column actually lost, and pins to the floor when the reader was resting at the bottom.
+
 ## [0.5.0] — 2026-12-03
 
 ### Fixed
