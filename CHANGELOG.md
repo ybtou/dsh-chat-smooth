@@ -4,6 +4,22 @@ Visible changes in every release. A minor version adds features, a patch changes
 
 This file records every release from 0.1.3 onward; 0.1.1 and 0.1.2 are not listed separately.
 
+## [0.5.0] — 2026-12-03
+
+### Fixed
+
+* Long answers and summaries no longer stall mid-stream ("stops, then dumps the rest"). Two forced style resolutions sat on the per-chunk path — the layout signature reading the root font size on every batch, and the fade reading an element's colour whenever the host rebuilt the block it landed in. Both are cached now, so a chunk no longer drags the page's whole style recalc into its own task. Verified: both reads are gone from the per-chunk path; the shortening of a real stall is not measured yet.
+
+### Changed
+
+* The streaming marker no longer walks the whole message again: the text snapshot extends in place when the batch only appends, instead of rebuilding the tree. The synchronous repaint a scan does and the frame it schedules right after are merged into one pass.
+* Source layout: zero-reference contract types and dead links are gone, layers that only forwarded to one caller are back inside it, and the `engine` layer no longer knows chat semantics — the process-group reader, the bubble lookup and the colour parsing moved to the features that use them.
+
+### Added
+
+* Two test channels: `npm test` runs `node --test` over the spring formula, the stagger formula and the row-height key; `npm run test:dom` runs the twelve streaming-snapshot shapes in a real headless Chromium.
+* `npm run typecheck` checks `src` and `test` together.
+
 ## [0.4.9] — 2026-12-02
 
 ### Changed
