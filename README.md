@@ -19,6 +19,7 @@
 | Feature | When it shows | Host markers it relies on |
 | --- | --- | --- |
 | Folding | Thinking blocks, tool calls, process groups and disclosure rows grow or shrink frame by frame | `data-step-process` / `data-step-process-body`, `data-disclosure-row`, `data-turn-process` |
+| Row arrival | A row newly added to a process group (context note, thought, tool call) fades in from 6px below its place | `data-step-process-content`, `data-chat-flow-kind` |
 | Text fading in | Newly arrived characters in a reply turn solid; characters already solid do not fade again | `data-markdown-variant`, `data-streaming`, the CSS Custom Highlight API |
 | Streaming follow | While still following the bottom, appended content slides in from the lower edge and the scroll position converges with critical damping | `data-conversation-scroll`, `data-chat-following-tail` |
 | Answer anchoring | Once on, a new reply starts with its first line parked at a fixed height in the viewport | `data-chat-flow-kind` |
@@ -99,7 +100,7 @@ Visual changes are checked on the live page: reload the window and read element 
 | `src/contracts` | Host selectors, host service types, preference definitions; the leaf layer, depending on no other layer |
 | `src/engine` | Mechanisms that talk to the host page without knowing any feature: scheduling, frames, scrolling, the bus, host seats |
 | `src/core` | Plugin assembly: installation, stylesheet mounting, preferences, i18n, assembly points |
-| `src/features` | The six features, each with a manifest, a runtime and a stylesheet |
+| `src/features` | The seven features, each with a manifest, a runtime and a stylesheet |
 | `src/shared` | Small helpers with no host knowledge |
 | `src/theme` | The token table and theme variables |
 | `src/host` | The host half (Node side) entry |

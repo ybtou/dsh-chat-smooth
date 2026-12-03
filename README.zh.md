@@ -19,6 +19,7 @@
 | 特性 | 什么时候看得见 | 依赖的宿主标记 |
 | --- | --- | --- |
 | 折叠与展开 | 点思考块、工具调用、进程组、展开行时，高度逐帧长出来或收回去 | `data-step-process` / `data-step-process-body`、`data-disclosure-row`、`data-turn-process` |
+| 新行上浮 | 进程组里新到达的一行（上下文注入、思考、工具调用）从下方 6px 淡入到原位 | `data-step-process-content`、`data-chat-flow-kind` |
 | 新文字淡入 | 助手回答里新到达的字符由淡转实，已实化的字符不再淡入 | `data-markdown-variant`、`data-streaming`、CSS Custom Highlight API |
 | 流式跟随 | 仍在跟随底部时，追加的内容从下缘滑上来，滚动位置按临界阻尼收敛 | `data-conversation-scroll`、`data-chat-following-tail` |
 | 回答锚定 | 打开后，新一轮回答开始时把首行送到视口固定高度 | `data-chat-flow-kind` |
@@ -99,7 +100,7 @@ npm run build       # 生成 lib/client.js 与 lib/host/index.js
 | `src/contracts` | 宿主选择器、宿主服务类型、偏好定义，叶子层，不依赖其它层 |
 | `src/engine` | 与宿主页面打交道但不认字的机制：调度、帧、滚动、总线、宿主座位 |
 | `src/core` | 插件装配：安装、样式表挂载、偏好、i18n、装配点 |
-| `src/features` | 六个特性，各自 manifest + 运行时 + 样式表 |
+| `src/features` | 七个特性，各自 manifest + 运行时 + 样式表 |
 | `src/shared` | 与宿主无关的小工具 |
 | `src/theme` | token 表与主题变量 |
 | `src/host` | 宿主半（Node 侧）入口 |

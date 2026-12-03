@@ -4,6 +4,40 @@ Visible changes in every release. A minor version adds features, a patch changes
 
 This file records every release from 0.1.3 onward; 0.1.1 and 0.1.2 are not listed separately.
 
+## [0.5.0] — 2026-12-03
+
+### Fixed
+
+* Long answers and summaries no longer stall mid-stream ("stops, then dumps the rest"). Two forced style resolutions sat on the per-chunk path — the layout signature reading the root font size on every batch, and the fade reading an element's colour whenever the host rebuilt the block it landed in. Both are cached now, so a chunk no longer drags the page's whole style recalc into its own task. Verified: both reads are gone from the per-chunk path; the shortening of a real stall is not measured yet.
+
+### Changed
+
+* The streaming marker no longer walks the whole message again: the text snapshot extends in place when the batch only appends, instead of rebuilding the tree. The synchronous repaint a scan does and the frame it schedules right after are merged into one pass.
+* Source layout: zero-reference contract types and dead links are gone, layers that only forwarded to one caller are back inside it, and the `engine` layer no longer knows chat semantics — the process-group reader, the bubble lookup and the colour parsing moved to the features that use them.
+
+### Added
+
+* Two test channels: `npm test` runs `node --test` over the spring formula, the stagger formula and the row-height key; `npm run test:dom` runs the twelve streaming-snapshot shapes in a real headless Chromium.
+* `npm run typecheck` checks `src` and `test` together.
+
+## [0.4.9] — 2026-12-02
+
+### Changed
+
+* The block a tool call brings in, and the member rows of a process group, now fade in with the same eight-step ramp as streamed text: 240ms, no lift, linear through the steps.
+* The first answer's follow scroll rides a slide instead of landing at once. A write wider than the glide's carry, while the answer is being written and heading down, is spread over 560ms with a 1200px carry; a shrinking write is slid as well, instead of waiting for the streaming marker to disappear.
+## [0.4.8] — 2026-12-02
+
+### Fixed
+
+* The column no longer jumps up when a streamed answer finishes. The host collapses the live section by a few hundred pixels as the stream settles, and scroll anchoring had been off for the conversation container; it is on again, and a wide write inside the settling window is now slid over 600ms instead of landing in a single frame.
+
+## [0.4.7] — 2026-12-02
+
+### Added
+
+* A row newly added to a process group fades in from below. As a running turn grows a context note, a thought or a tool call, that row rises 6px into place over 200ms; a body mounted whole does not lift its rows. It follows the chat-animation switch.
+
 ## [0.4.6] — 2026-12-02
 
 ### Changed
