@@ -84,13 +84,16 @@ function createRevealHighlights(registry: HighlightRegistry, HighlightConstructo
  *
  * What matters is the colour the markdown layer actually paints — a link's
  * token, a syntax token, a list marker — not what this module last wrote.
- * The computed colour is read once per element and read again only when what
- * decides it changes: the element's own class (the markdown layer recolours a
- * token by renaming its class, or by replacing the element, which is a new
- * key) and the page's light or dark theme. The read is a forced style
- * resolution, and it lands right after the host's mutation has left the styles
- * stale; reading before this check put one into every scan and into every
- * paint that met a rebuilt node, for elements whose colour had not moved.
+ *
+ * The read is a forced style resolution, and it lands right after the host's
+ * mutation has left the page's styles stale, so it is kept out of the streamed
+ * path as far as the colour allows. What decides an element's colour is the
+ * page's light or dark theme and the element's place in the markdown layer's
+ * markup — its tag, its class, and its parent's. That shape is the key a colour
+ * is remembered under, once for every element shaped alike, rather than once
+ * per element: the markdown layer rebuilds the block a streamed chunk lands in,
+ * so a per-element memory missed on every chunk and read the same colour again
+ * and again.
  *
  * A value inherited from an ancestor already is its colour (bold inside a
  * paragraph, body text inside a list item), so nothing is written then: an
@@ -100,22 +103,39 @@ function createRevealHighlights(registry: HighlightRegistry, HighlightConstructo
  * @returns the publisher: give it the element a segment renders in.
  */
 function createRunColorPublisher() {
-  /** What decided each published element's colour when it was read: the theme and the element's class. */
-  const readUnder = new WeakMap<Element, string>()
+  /** The colour last read for each shape; see the note above. */
+  const colours = new Map<string, string>()
+  /** The shape each published element was last read under. */
+  const shipped = new WeakMap<Element, string>()
+
+  /** What decides an element's colour: the theme and its place in the markup. */
+  const shapeOf = (element: Element) => {
+    const theme = document.body.hasAttribute(DARK_THEME_ATTRIBUTE) ? 'dark' : 'light'
+    const parent = element.parentElement
+    const parentShape = parent === null ? '' : `${parent.tagName}.${parent.getAttribute('class') ?? ''}`
+    return `${theme}|${element.tagName}.${element.getAttribute('class') ?? ''}<${parentShape}`
+  }
 
   return (element: HTMLElement | null) => {
     // A detached element paints nothing and has no computed colour to keep.
     if (element === null || !element.isConnected) return
-    const decidedBy = (document.body.hasAttribute(DARK_THEME_ATTRIBUTE) ? 'dark ' : 'light ') + (element.getAttribute('class') ?? '')
-    if (readUnder.get(element) === decidedBy) return
-    readUnder.set(element, decidedBy)
+    const shape = shapeOf(element)
+    if (shipped.get(element) === shape) return
+    shipped.set(element, shape)
     // The step rules name this mark as their subject (D107): the element that
     // carries text is the only thing a highlight can be drawn on, and marking it
     // once is what keeps each batch from re-matching the streaming block whole.
     if (!element.hasAttribute(CHAT_REVEAL_RUN_ATTR)) element.setAttribute(CHAT_REVEAL_RUN_ATTR, '')
-    const style = window.getComputedStyle(element)
-    const color = style.color
-    if (style.getPropertyValue(CHAT_REVEAL_COLOR_VAR).trim() === color) return
+    let color = colours.get(shape)
+    if (color === undefined) {
+      color = window.getComputedStyle(element).color
+      colours.set(shape, color)
+    }
+    // Its own copy, or the one it would inherit from the element it sits in:
+    // either already paints the colour, and an inline style is a style
+    // invalidation nothing needs.
+    if (element.style.getPropertyValue(CHAT_REVEAL_COLOR_VAR) === color) return
+    if ((element.parentElement?.style.getPropertyValue(CHAT_REVEAL_COLOR_VAR) ?? '') === color) return
     element.style.setProperty(CHAT_REVEAL_COLOR_VAR, color)
   }
 }

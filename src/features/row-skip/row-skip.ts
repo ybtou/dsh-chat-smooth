@@ -45,6 +45,9 @@ const ROW_SELECTOR = `[${FLOW_KIND_ATTRIBUTE}]`
 /** How long the column's width stands still before every row is relayed: a width still moving is not the layout the rows will be laid out at. */
 const WIDTH_SETTLE_MS = 140
 
+/** How long the root text size read stands: reading it is a forced style resolution, and a streamed chunk asks every batch. */
+const ROOT_TEXT_TTL_MS = 500
+
 export function install() {
   const rows = observeMatches<HTMLElement>(ROW_SELECTOR)
   /** Rows that have not yet been through a layout without the mark. */
@@ -59,11 +62,27 @@ export function install() {
   /** The heights rows were last laid out at, and the layout those heights hold for. */
   const heights = createRowHeightCache()
   let layoutSignature = ''
+  /** The root text size last read, and when it was read: see rootTextSize. */
+  let rootText = 0
+  let rootTextAt = 0
 
-  /** The page's root text size: a change of it rewraps every row. */
+  /**
+   * The page's root text size: a change of it rewraps every row.
+   *
+   * Read at most once per ROOT_TEXT_TTL_MS. The batch that carries a streamed
+   * character asks for the signature on every chunk, and getComputedStyle on
+   * the document's root is a forced style resolution: it runs the page's stale
+   * style through inside that chunk, on top of whatever the host's own render
+   * already costs. The interface's text size moves when the reader changes it,
+   * which half a second notices soon enough.
+   */
   const rootTextSize = () => {
+    const at = performance.now()
+    if (rootText !== 0 && at - rootTextAt < ROOT_TEXT_TTL_MS) return rootText
     const size = Number.parseFloat(window.getComputedStyle(document.documentElement).fontSize)
-    return Number.isFinite(size) ? size : 0
+    rootText = Number.isFinite(size) ? size : 0
+    rootTextAt = at
+    return rootText
   }
 
   /** The things a kept height stands for: the column's width and the root text's size. */
