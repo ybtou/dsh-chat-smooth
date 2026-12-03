@@ -7,8 +7,15 @@ import { keepChatFoldBusy } from './busy'
 
 /** The stretch a roll without an animation is counted with; a running roll is counted with its own duration. */
 const FOLD_ROLL_MS = motionMs('--dsh-claude-duration-move')
-/** How many frames to wait at most for React to take the collapse before the shutdown animation is withdrawn. */
-const FOLD_SHUT_CONFIRM_FRAMES = 3
+/**
+ * How many frames to wait for React to take the collapse before the shutdown
+ * animation is withdrawn. The wait is a backstop, not a budget: withdrawing the
+ * pinned height while the host still holds the full one snaps the body back to
+ * its open height for the frame it takes React to collapse it, and that snap is
+ * the answer's last line jumping up as the answer finishes. The settle of a
+ * finished answer is a heavy frame for the host, so the window is generous.
+ */
+const FOLD_SHUT_CONFIRM_FRAMES = 12
 
 /** Record reader scroll events during the fold; composer input events do not count as scrolling. */
 export function foldWatchReader(atBottom: boolean) {

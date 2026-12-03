@@ -62,6 +62,7 @@ export function createProcessFold() {
       let composerCaret: ReturnType<typeof captureComposerCaret> = null
       const scroller = header.closest<HTMLElement>(CONVERSATION_SCROLL_SELECTOR)
       let scrollTop: number | null = null
+      let floor: number | null = null
       let wasAtBottom = false
       return {
         control: header,
@@ -70,14 +71,26 @@ export function createProcessFold() {
           previousFocus = document.activeElement
           composerCaret = captureComposerCaret()
           scrollTop = scroller?.scrollTop ?? null
+          floor = scroller === null ? null : scroller.scrollHeight - scroller.clientHeight
           wasAtBottom = scroller !== null
             && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= FOLLOW_THRESHOLD_PX
         },
         settled: () => body.hasAttribute('hidden') === desiredHidden,
         retryAfterSettlement: true,
         afterPress() {
-          if (scroller !== null && scrollTop !== null && scroller.scrollTop !== scrollTop) {
-            writeScroll(scroller, wasAtBottom ? scroller.scrollHeight : scrollTop, 'fold')
+          // The press takes height off the column: the group's body is above the
+          // reader, so the text he is reading moves up by exactly that much. The
+          // position is put back for the content, not for the number: the end
+          // moves by the height the press took, and a reader held at the end is
+          // written to the end that stands now. Writing the old number back
+          // would undo both the clamp and the browser's own anchoring, and land
+          // the shrink as the frame that shows it (the answer's last line
+          // jumping up as the answer finishes).
+          const floorNow = scroller === null ? null : scroller.scrollHeight - scroller.clientHeight
+          if (scroller !== null && scrollTop !== null && floor !== null && floorNow !== null) {
+            const taken = floorNow - floor
+            const target = wasAtBottom ? floorNow : Math.max(0, Math.min(scrollTop + taken, floorNow))
+            if (Math.abs(scroller.scrollTop - target) >= 0.5) writeScroll(scroller, target, 'fold')
           }
           if (previousFocus instanceof HTMLElement && previousFocus.isConnected) focusKeepingComposerCaret(previousFocus, composerCaret)
           if (document.activeElement === header) header.blur()
