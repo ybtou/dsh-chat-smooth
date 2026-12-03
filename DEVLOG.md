@@ -2,6 +2,23 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.5.2 — 2026-12-03
+
+### 流式批次：一次读、一次写，别在写之后再读
+
+通读 `src/engine/bus/`、`src/engine/scheduler*`、`src/engine/frame.ts`、`src/features/{chat-reveal,row-skip,chat-rise,caret}`、`src/features/{chat-fold,chat-follow,chat-anchor}` 后改的两处，都与「同一件事做了两遍」有关。
+
+- **取色改成先读后写**（新增 `features/chat-reveal/reveal-colour.ts`，`reveal-engine.ts` 里的内联实现搬出去）。原来是每个元素一串：写 `data-dsh-claude-reveal-run` → `getComputedStyle` 读颜色 → 写 `--dsh-claude-run-color`。两次写都让样式失效，中间的读于是每次都重新解析一遍样式；而 `reveal-paint.ts` 在一个宿主重建块的帧里会为几十个 run 依次走这条路。现在 `queue()` 只收集元素，`flush()` 先把这个批次所有形状的颜色读完，再统一写标记与变量：一批一次样式解析，不是每个元素一次。`reveal-diff.ts` 在同步 paint 之前 flush，`reveal-paint.ts` 在写高亮之前 flush，会话切换时 `forget()` 丢掉上一棵树留下的队列。
+- **两个到达订阅共用一次行扫描**（`features/row-skip/row-skip.ts` 的 `rowsOf`）。`onCachedArrivals`（beforePaint，给缓存里已有高度的行先打标记）与 `onArrivals`（排队等第一次布局）原本各自对同一批新增子树跑一遍 `querySelectorAll('[data-chat-flow-kind]')`。批次的 additions 本来就是共享对象（`engine/bus/additions.ts`），按它缓存行列表即可，同一批只查一次。
+
+### 量过但没改
+
+合成页上量「交错读写 vs 先读后写」：2409 元素 / 14 条规则时两者都是 0–0.1ms，规则加到 1812 条、元素 2914 个仍是 0–0.1ms（`performance.now()` 精度下不可分辨）。也就是说 Chromium 的样式解析是增量的，这两处改动的收益在于**不再一帧里解析几十次**，不在于单次解析有多贵——单次在合成页上量不出来，真机上的量级要靠宿主那套样式表。行扫描那处的收益是可数的：每批少一半 `querySelectorAll`。
+
+### 规模与验证
+
+137 个源文件 / 11 444 行 / 521 个 export 行；`lib/client.js` 264 873 字节。`tsc --noEmit`、`node --test` 19 例、`scripts/test-dom.mjs` 12 例、`scripts/build.mjs` 7 特性、零引用导出复查 0。
+
 ## 0.5.1 — 2026-12-03
 
 ### 答案写完的那一帧：不再向上跳一下

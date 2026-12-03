@@ -11,12 +11,13 @@ import {
   CHAT_REVEAL_YIELD_MS,
 } from './reveal-params'
 import type { RevealState } from './reveal-params'
+import type { RunColourPublisher } from './reveal-colour'
 
 /** What the paint loop needs from the rest of the engine: the step table and the colour publisher. */
 interface RevealPaintHooks {
   clearHighlights: () => void
   showStep: (step: number, ranges: StaticRange[]) => void
-  publishRunColor: (element: HTMLElement | null) => void
+  runColour: RunColourPublisher
 }
 
 /**
@@ -27,7 +28,7 @@ interface RevealPaintHooks {
  * @returns paint.
  */
 export function createRevealPainter(state: RevealState, hooks: RevealPaintHooks) {
-  const { clearHighlights, publishRunColor, showStep } = hooks
+  const { clearHighlights, runColour, showStep } = hooks
 
   /**
    * The main thread is full: the segments in hand are settled, and new
@@ -163,7 +164,7 @@ export function createRevealPainter(state: RevealState, hooks: RevealPaintHooks)
       // changed (nearly all of them) need one comparison.
       const element = firstEntry.node.parentElement
       if (element !== run.colorElement) {
-        publishRunColor(element)
+        runColour.queue(element)
         run.colorElement = element
       }
 
@@ -185,6 +186,10 @@ export function createRevealPainter(state: RevealState, hooks: RevealPaintHooks)
       bucket.push(segment)
     }
     state.liveRuns.length = kept
+    // Every colour this frame needs is read now, before the marks and the
+    // inline variables below make the styles stale: a read after a write
+    // resolves the page's styles again, once per element.
+    runColour.flush()
     for (let step = 0; step < CHAT_REVEAL_STEPS; step += 1) {
       const list = buckets[step] ?? []
       // A StaticRange does not track DOM changes, and every frame builds them

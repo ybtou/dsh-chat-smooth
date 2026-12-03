@@ -61,6 +61,8 @@ export function install() {
   let settleTimer: number | null = null
   /** The heights rows were last laid out at, and the layout those heights hold for. */
   const heights = createRowHeightCache()
+  /** The rows each batch brought, shared by the two arrival subscriptions that ask. */
+  const rowsByBatch = new WeakMap<ReturnType<typeof batchAdditions>, HTMLElement[]>()
   let layoutSignature = ''
   /** The root text size last read, and when it was read: see rootTextSize. */
   let rootText = 0
@@ -243,25 +245,39 @@ export function install() {
   }
 
   /**
+   * The rows one batch brought, gathered once. Two subscriptions hear the same
+   * batch — the one that marks what the cache already holds before paint, and
+   * the one that queues the rest — and each used to walk every added subtree
+   * for `[data-chat-flow-kind]` on its own. The batch's additions are already
+   * one shared object (bus/additions), so the rows found in them are shared
+   * with the same scope.
+   */
+  const rowsOf = (records: MutationRecord[]) => {
+    const additions = batchAdditions(records)
+    const known = rowsByBatch.get(additions)
+    if (known !== undefined) return known
+    const found: HTMLElement[] = []
+    for (const node of additions.added) {
+      if (!(node instanceof HTMLElement)) continue
+      if (node.matches(ROW_SELECTOR)) found.push(node)
+      for (const row of node.querySelectorAll<HTMLElement>(ROW_SELECTOR)) found.push(row)
+    }
+    const rows = [...new Set(found)]
+    rowsByBatch.set(additions, rows)
+    return rows
+  }
+
+  /**
    * A batch's additions are the rows to wait for. The registry's own change
    * callback fires on removals too, and a conversation that streams replaces
    * nodes constantly: re-reading every row for one that left is the page's
    * size paid on every batch.
    */
   const onArrivals = (records: MutationRecord[]) => {
-    let added = false
-    for (const node of batchAdditions(records).added) {
-      if (node.matches(ROW_SELECTOR)) {
-        waiting.add(node as HTMLElement)
-        added = true
-      }
-      for (const row of node.querySelectorAll<HTMLElement>(ROW_SELECTOR)) {
-        waiting.add(row)
-        added = true
-      }
-    }
+    const arrived = rowsOf(records)
+    for (const row of arrived) waiting.add(row)
     followWidth()
-    if (added) schedule()
+    if (arrived.length > 0) schedule()
   }
 
   /**
@@ -273,10 +289,7 @@ export function install() {
   const onCachedArrivals = (records: MutationRecord[]) => {
     if (heights.size === 0) return
     syncSignature()
-    for (const node of batchAdditions(records).added) {
-      if (node.matches(ROW_SELECTOR)) applyCached(node as HTMLElement)
-      for (const row of node.querySelectorAll<HTMLElement>(ROW_SELECTOR)) applyCached(row)
-    }
+    for (const row of rowsOf(records)) applyCached(row)
   }
 
   const stopHidden = subscribeMutations(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] }, onHiddenFlip)

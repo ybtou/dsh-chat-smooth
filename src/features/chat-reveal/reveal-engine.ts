@@ -2,11 +2,11 @@ import { subscribeMutations } from '@dsh-chat-smooth/engine/bus'
 import { requestFrame } from '@dsh-chat-smooth/engine/frame'
 import { inCurrentConversation, observeSession } from '@dsh-chat-smooth/engine/host'
 import { isChatFoldToggle } from '../../shared/fold-toggle'
-import { DARK_THEME_ATTRIBUTE, STREAMING_ATTRIBUTE, STREAMING_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
-import { CHAT_REVEAL_RUN_ATTR } from '../../constants'
+import { STREAMING_ATTRIBUTE, STREAMING_SELECTOR } from '@dsh-chat-smooth/contracts/dom'
+import { createRunColourPublisher } from './reveal-colour'
 import { createRevealScanner } from './reveal-diff'
 import { createRevealPainter } from './reveal-paint'
-import { CHAT_REVEAL_COLOR_VAR, CHAT_REVEAL_FOLD_QUIET_MS, CHAT_REVEAL_HIGHLIGHT_PREFIX, CHAT_REVEAL_STEPS, createRevealState } from './reveal-params'
+import { CHAT_REVEAL_FOLD_QUIET_MS, CHAT_REVEAL_HIGHLIGHT_PREFIX, CHAT_REVEAL_STEPS, createRevealState } from './reveal-params'
 import type { RevealState } from './reveal-params'
 
 /**
@@ -79,66 +79,6 @@ function createRevealHighlights(registry: HighlightRegistry, HighlightConstructo
   return { clearHighlights, showStep }
 }
 
-/**
- * Publish an element's own colour to CHAT_REVEAL_COLOR_VAR.
- *
- * What matters is the colour the markdown layer actually paints — a link's
- * token, a syntax token, a list marker — not what this module last wrote.
- *
- * The read is a forced style resolution, and it lands right after the host's
- * mutation has left the page's styles stale, so it is kept out of the streamed
- * path as far as the colour allows. What decides an element's colour is the
- * page's light or dark theme and the element's place in the markdown layer's
- * markup — its tag, its class, and its parent's. That shape is the key a colour
- * is remembered under, once for every element shaped alike, rather than once
- * per element: the markdown layer rebuilds the block a streamed chunk lands in,
- * so a per-element memory missed on every chunk and read the same colour again
- * and again.
- *
- * A value inherited from an ancestor already is its colour (bold inside a
- * paragraph, body text inside a list item), so nothing is written then: an
- * inline style is a style invalidation, and it would wake anything else on
- * the page watching style attributes.
- *
- * @returns the publisher: give it the element a segment renders in.
- */
-function createRunColorPublisher() {
-  /** The colour last read for each shape; see the note above. */
-  const colours = new Map<string, string>()
-  /** The shape each published element was last read under. */
-  const shipped = new WeakMap<Element, string>()
-
-  /** What decides an element's colour: the theme and its place in the markup. */
-  const shapeOf = (element: Element) => {
-    const theme = document.body.hasAttribute(DARK_THEME_ATTRIBUTE) ? 'dark' : 'light'
-    const parent = element.parentElement
-    const parentShape = parent === null ? '' : `${parent.tagName}.${parent.getAttribute('class') ?? ''}`
-    return `${theme}|${element.tagName}.${element.getAttribute('class') ?? ''}<${parentShape}`
-  }
-
-  return (element: HTMLElement | null) => {
-    // A detached element paints nothing and has no computed colour to keep.
-    if (element === null || !element.isConnected) return
-    const shape = shapeOf(element)
-    if (shipped.get(element) === shape) return
-    shipped.set(element, shape)
-    // The step rules name this mark as their subject (D107): the element that
-    // carries text is the only thing a highlight can be drawn on, and marking it
-    // once is what keeps each batch from re-matching the streaming block whole.
-    if (!element.hasAttribute(CHAT_REVEAL_RUN_ATTR)) element.setAttribute(CHAT_REVEAL_RUN_ATTR, '')
-    let color = colours.get(shape)
-    if (color === undefined) {
-      color = window.getComputedStyle(element).color
-      colours.set(shape, color)
-    }
-    // Its own copy, or the one it would inherit from the element it sits in:
-    // either already paints the colour, and an inline style is a style
-    // invalidation nothing needs.
-    if (element.style.getPropertyValue(CHAT_REVEAL_COLOR_VAR) === color) return
-    if ((element.parentElement?.style.getPropertyValue(CHAT_REVEAL_COLOR_VAR) ?? '') === color) return
-    element.style.setProperty(CHAT_REVEAL_COLOR_VAR, color)
-  }
-}
 
 /**
  * Install the reveal engine: the step rules' mark, the scan observer, the
@@ -157,9 +97,9 @@ export function createChatRevealEngine() {
   for (const container of document.querySelectorAll(STREAMING_SELECTOR)) state.historyContainers.add(container)
 
   const { clearHighlights, showStep } = createRevealHighlights(registry, HighlightConstructor)
-  const publishRunColor = createRunColorPublisher()
-  const paint = createRevealPainter(state, { clearHighlights, showStep, publishRunColor })
-  const scan = createRevealScanner(state, { publishRunColor, paint, accepts: inCurrentConversation })
+  const runColour = createRunColourPublisher()
+  const paint = createRevealPainter(state, { clearHighlights, showStep, runColour })
+  const scan = createRevealScanner(state, { runColour, paint, accepts: inCurrentConversation })
   let cancelBaseline: (() => void) | null = null
   // Per session: snapshots, text nodes, ranges and pending frames end on the broadcast (D91).
   const releaseSession = () => {
@@ -167,6 +107,8 @@ export function createChatRevealEngine() {
     cancelBaseline = null
     state.cancelPaintFrame?.()
     Object.assign(state, createRevealState())
+    // Queued colours belong to the tree that is leaving.
+    runColour.forget()
     clearHighlights()
   }
   const stopSession = observeSession(() => {

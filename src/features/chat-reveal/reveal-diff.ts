@@ -11,10 +11,11 @@ import {
 } from './reveal-params'
 import type { RevealRun, RevealState, RevealTextEntry } from './reveal-params'
 import { revealStagger } from './reveal-stagger'
+import type { RunColourPublisher } from './reveal-colour'
 
 /** What a scan needs from the rest of the engine: the colour it publishes and the repaint it forces. */
 interface RevealScanHooks {
-  publishRunColor: (element: HTMLElement | null) => void
+  runColour: RunColourPublisher
   paint: (now: number, fromFrame: boolean) => void
   accepts?: (container: Element) => boolean
 }
@@ -27,7 +28,7 @@ interface RevealScanHooks {
  * @returns scan.
  */
 export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) {
-  const { paint, publishRunColor } = hooks
+  const { paint, runColour } = hooks
 
   /**
    * Compare the streaming containers against their last snapshots and queue
@@ -226,7 +227,7 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
             // at once costs a few reads.
             if (element !== null && !touchedElements.has(element)) {
               touchedElements.add(element)
-              publishRunColor(element)
+              runColour.queue(element)
             }
             const run: RevealRun = {
               container,
@@ -292,6 +293,9 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       state.cancelPaintFrame()
       state.cancelPaintFrame = null
     }
+    // Read this batch's colours while the styles are still the ones the host
+    // left, and before the paint below writes any mark of its own.
+    runColour.flush()
     paint(performance.now(), false)
   }
 }
