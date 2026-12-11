@@ -643,21 +643,19 @@ function createRevealScanner(state, hooks) {
     if (createdRuns.length === 0) return
     // A new character has to carry the faintest step within the same frame: a
     // scheduled frame would leave one frame of full-strength text, which the eye
-    // reads as a flash.
-    if (state.cancelPaintFrame !== null) {
-      state.cancelPaintFrame()
-      state.cancelPaintFrame = null
-    }
-    // This call runs between animation frames, to cover what was just queued in the
-    // same turn. It must not count as a frame of the fade: the frame loop measures its
-    // interval from `lastFrameAt`, and leaving this call's timestamp there made every
-    // real frame measure three milliseconds instead of sixteen — measured — which
-    // divided the reveal rate by five and left the pace independent of how fast the
-    // answer was arriving. The stamp is put back so the next frame measures the whole
-    // interval it really waited.
-    const frameAt = state.lastFrameAt
+    // reads as a flash. So the covering is drawn now rather than waiting.
+    //
+    // The pending frame is NOT cancelled first. Cancelling it and drawing here meant
+    // the real frame was re-requested at the end of this call, cancelled again by the
+    // next arrival, and so never ran: every paint the engine made was one of these
+    // in-between calls, the frame clock never advanced, and the queue was never
+    // drained. Measured: a thousand characters queued and not one of them revealed
+    // until the arrivals stopped.
+    //
+    // This call measures nothing and advances nothing — it only paints what the scan
+    // just queued, and the frame that follows still owns the interval it really
+    // waited.
     hooks.paint(performance.now(), true)
-    state.lastFrameAt = frameAt
   }
 }
 

@@ -211,6 +211,10 @@ function createRevealPainter(state, hooks) {
    *   which made the pace independent of the arrival rate it is supposed to follow.
    */
   const paint = (now, redrawOnly = false) => {
+    // The handle is cleared either way: it names the frame this call is running in, and
+    // leaving it set while scheduling the next one made `scheduleFrame` cancel a task
+    // that had already run — which `requestFrame` rejects as already requested, and the
+    // rejection was swallowed, so the loop stopped for good and the queue never drained.
     state.cancelPaintFrame = null
     // The fade runs on a clock of its own, advanced by one bounded slice a frame.
     // A long task, a GC pause or a heavy paint hands the wall clock a couple of
@@ -230,10 +234,14 @@ function createRevealPainter(state, hooks) {
     // own, and standing the fade down for it only turns a busy patch into an
     // answer that appears in one piece.
     const previousFrameAt = state.lastFrameAt
-    // A redraw keeps the frame the loop is in the middle of: it measures nothing and
-    // advances nothing, it only paints what is already decided.
-    state.lastFrameAt = now
-    const gap = previousFrameAt === 0 ? 0 : now - previousFrameAt
+    // A redraw measures nothing and advances nothing: it paints what the scan just
+    // queued, so the reader never sees a frame of full-strength text, and it is not a
+    // frame of the fade. It must leave the frame clock exactly as it found it — the
+    // real frame that follows measures its interval from `lastFrameAt`, and a redraw
+    // that stamped its own timestamp there made every real frame measure zero, so the
+    // reveal never consumed anything at all.
+    const gap = redrawOnly ? 0 : (previousFrameAt === 0 ? 0 : now - previousFrameAt)
+    if (!redrawOnly) state.lastFrameAt = now
     // A frame the page is slow enough to produce is followed as it is, so the
     // fade keeps its wall-clock length when the host is busy; a single hitch is
     // still repaid over the frames that follow instead of in one jump.
