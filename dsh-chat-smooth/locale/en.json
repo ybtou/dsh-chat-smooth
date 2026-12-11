@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Chat motion",
+    "description": "Message flight, smooth tail follow, character fade-in, the waiting line, row arrival and departure fades, and a following caret for the chat area.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,38 @@
+# NOTICE
+
+本插件的会话区特性移植自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style)（MIT License），版本 0.22.6 至 master `e44138f`：
+
+- `packages/client/src/features/chat-reveal/` → `src/features/chat-reveal/`
+- `packages/client/src/features/chat-fold/` → `src/features/chat-fold/`
+- `packages/client/src/features/chat-follow/` → `src/features/chat-follow/`
+- `packages/client/src/features/caret/` → `src/features/caret/`
+- `packages/client/src/features/chat-send/` → `src/features/chat-send/`
+- `packages/client/src/features/row-skip/` → `src/features/row-skip/`
+- `packages/engine/src/`（frame、bus、size-bus、scroll-ease、scroll-owner、chat-dom、host-seats、stylesheet、skin）→ `src/engine/`
+The model picker, the reasoning-level slider and their vendor lockups were ported
+from the same package and have since been removed: the host's own picker stands
+in that seat again, so nothing of `packages/client/src/features/model/`,
+`shared/popover.css` or `packages/assets/src/icons/combine/*.svg` remains in this
+repository, and the lobe-icons attribution that went with it is no longer owed.
+
+上游自身注明：对话区的增强动效改自 [alm-allen/dsh-chat-ux](https://github.com/alm-allen/dsh-chat-ux)（MIT）；reasoning-stream 改自 transitions.dev 的 "Reasoning stream"（MIT）。
+
+移植时的改动（历史基线；当前状态见文末「上游对齐」，其中部分条目已被后来的对齐推翻）：
+
+- 去掉了偏好系统与设置页；动画答案恒为「总是」，思考显示恒为「逐字跟随」。
+- 去掉了 message-fold、process-summary、chat-anchor、turn-nav 等非本插件范围的特性，以及整个 scheduler 层（本插件没有需要调度 pass 的特性）。
+- chat-send 只留了「飞行」这一个入口：上游的「原地生长」（`send-grow.ts`）没有移植，`startMorph` 的 `capped` 与 `chatSendTextWindows` 的 `held` 参数（依赖消息折叠）一并去掉。
+- 元素级标记保留 `data-dsh-claude-*` 拼写（折叠、淡入、跟随通过它们协商），页面印章与样式表标签是本插件自己的 `data-dsh-smooth-chat` / `dsh-smooth-chat`，与主题包同页时两套规则互不干扰。
+
+节奏（pacing）曾移植自 [timho1047/dsh-stream-focus](https://github.com/timho1047/dsh-stream-focus)（MIT License，Copyright (c) 2026 Tim HO）：`src/client/useSmoothStreamContent.ts` 的 `computeRevealStep` 曾是 `src/features/chat-tempo/pace.ts`。该特性后来因为每帧改写 `blocks[].text`、迫使宿主增量 Markdown 解析器每帧重解析而删除；现在完全跟随上游的做法，只由 `chat-reveal` 的 `::highlight()` 淡入新字符，不改文本。
+
+## 上游对齐（当前状态）
+
+本插件的会话区特性实现已按上游 `dsh-claude-style` 的 master `2c5f43ce` 提交对齐：
+
+- 8 个共有特性（`chat-reveal`、`chat-fold`、`chat-follow`、`chat-send`、`caret`、`chat-wait`、`row-skip`、`chat-anchor`）的运行时源码采用上游实现，按本插件作用域适配（`@dsh-claude-style/*` → `@dsh-smooth-chat/*`、CSS 页面印章改为 `data-dsh-smooth-chat`）。此前历史基线里「未移植」的 `message-fold.ts`、`process-summary.ts`、`chat-anchor`、`send-grow.ts`、`follow-tail.ts` 等现已随上游实现带回。
+- 上游的偏好系统、设置页、主题/皮肤/资产、品牌选择、i18n 表单绑定未引入；`src/core/prefs.ts` 把上游偏好字段投影到本插件自己的开关，`src/core/i18n.ts`、`src/core/scheduler.ts` 只保留会话特性运行所需的部分。manifest 不携带 `settingsRows`。
+- 本地独有的 3 个特性保留：`chat-rise`、`chat-table`、`chat-table-tail`。
+- 淡入档数跟随上游为 8；本地曾长期用 32 档，现已回退。上游没有 reveal 诊断计数，本地原有的 `reveal-tally.ts` / `window.__dshSmoothChatReveal` 也已删除；`CHAT_REVEAL_SKIP_SELECTOR` 当前源码不存在（历史文档曾提及，现已不生效）。
+- 构建期虚拟模块已接入上游机制：`virtual:dsh-smooth-chat/generated` 由 `scripts/generated.mjs` 生成 `MOTION`、`STYLESHEET`、`FEATURE_STYLESHEETS`（含 reveal 的 8 档 step 规则，生成逻辑同上游 `scripts/build/feature-sheets.mjs`）；`shared/motion.ts`、`core/stylesheet.ts`、`chat-reveal.ts` 经该模块取 token 与表，不再在运行时拼 step 规则。上游的 settings/prefs/part-classes 主题体系未随之引入。
+- 运行引擎 `bus/frame/scroll-owner` 等保持本地结构；为上游特性补齐的 host/dom/chat-dom 符号在对应 engine 模块内，未引入上游整页 scheduler 与皮肤 seam 之外的机制。

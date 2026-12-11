@@ -1,0 +1,82 @@
+/* Shared presets read generated tokens; features override their custom properties locally (D9).
+   Presets end at the resting pose so reduced motion leaves no intermediate state (D40). */
+
+body[data-dsh-smooth-chat] {
+  --dsh-claude-swap-distance: var(--dsh-claude-distance-travel);
+  --dsh-claude-swap-blur: var(--dsh-claude-blur-soft);
+  --dsh-claude-swap-duration: var(--dsh-claude-duration-swap);
+  --dsh-claude-swap-gap: var(--dsh-claude-duration-swap-gap);
+  --dsh-claude-swap-ease: var(--dsh-claude-ease-in-out);
+  --dsh-claude-band-mask: linear-gradient(105deg, transparent 0%, #000 40% 60%, transparent 100%);
+}
+
+/* A message the reader sends growing into its row: the bubble from nothing,
+   about the bottom-right corner its own sheet names as the transform-origin,
+   while the row itself stays where it lands. The whole of it is a scale, so
+   nothing beside the message moves (features/chat-send/send-flight.css, and
+   the Motion tab's card in settings-cards.css). */
+@keyframes dsh-claude-enter-grow {  from { transform: scale(0); }
+  to { transform: scale(1); }}
+
+/* One half of a wording swap, for a swap driven by mounting rather than by
+   shared/swapping-text.ts: the old words leave upward through the blur, the new
+   ones rise from below, both over the same distance. */
+@keyframes dsh-claude-swap-out {  from { opacity: 1; filter: blur(0); transform: translateY(0); }
+  to { opacity: 0; filter: blur(var(--dsh-claude-swap-blur)); transform: translateY(calc(-1 * var(--dsh-claude-swap-distance))); }}
+
+@keyframes dsh-claude-swap-in {  from { opacity: 0; filter: blur(var(--dsh-claude-swap-blur)); transform: translateY(var(--dsh-claude-swap-distance)); }
+  to { opacity: 1; filter: blur(0); transform: translateY(0); }}
+
+/* The highlight band, the host's own TextShimmer: a window carrying the band's
+   mask crosses the words while the tinted copy inside it crosses back by the
+   same distance, so the copy's glyphs stand exactly over the words and only the
+   mask moves. Both halves are transforms, which the compositor plays without
+   repainting a frame; the band rests over the last third of each pass, at the
+   host's period, steps and delay. */
+@keyframes dsh-claude-sweep-window {  0% { transform: translateX(-100%); }
+  66.6667%, 100% { transform: translateX(100%); }}
+
+@keyframes dsh-claude-sweep-glyphs {  0% { transform: translateX(100%); }
+  66.6667%, 100% { transform: translateX(-100%); }}
+
+/* The band's window clips the moving mask to the box it lies over, so the
+   travel never widens any scrolling ancestor; the copy inside it is laid out the
+   way a one-line owner lays out its words, and an owner whose words are laid
+   out otherwise says so in its own sheet. */
+body[data-dsh-smooth-chat] .dsh-claude-sweep-band {  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  color: var(--dsw-alias-label-shimmer, var(--dsw-alias-label-primary));
+  mask-image: var(--dsh-claude-band-mask);
+  transform: translateX(-100%);
+  animation: dsh-claude-sweep-window var(--dsh-claude-period-host-sweep) var(--dsh-claude-ease-host-sweep) var(--dsh-claude-duration-host-sweep-delay) infinite var(--dsh-claude-loop-play-state, running);}
+
+body[data-dsh-smooth-chat] .dsh-claude-sweep-glyphs {  display: block;
+  height: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transform: translateX(100%);
+  animation: dsh-claude-sweep-glyphs var(--dsh-claude-period-host-sweep) var(--dsh-claude-ease-host-sweep) var(--dsh-claude-duration-host-sweep-delay) infinite var(--dsh-claude-loop-play-state, running);}
+
+/* A one-line owner's copy is generated from `data-text`, so the words are
+   written once in the document and the owner's own text stays its only text. */
+body[data-dsh-smooth-chat] .dsh-claude-sweep-glyphs[data-text]::after {  content: attr(data-text);}
+
+/* The waiting line builds the band on every copy carrying words. Upstream gates
+   it on the paint the reader picked in its settings; this plugin ships the
+   sweep alone and writes no paint mark of its own, so only the animation
+   choice is left to answer for. */
+body[data-dsh-smooth-chat] .dsh-claude-chat-wait .dsh-claude-sweep-band {  display: none;}
+
+body[data-dsh-smooth-chat]:not([data-dsh-claude-motion="reduced"]) .dsh-claude-chat-wait .dsh-claude-sweep-band {  display: block;}
+
+/* The reader's animation choice (D40): the band is left out and the wash holds
+   its still frame. The band has nothing to show once it stops; the reduced net
+   in theme/chrome.css would only run it once and leave it off the words, so it
+   is taken out of the page here. A pseudo-element is no element for that net to
+   reach, so the wash answers the choice itself, and its own first frame is the
+   pose it rests in: holding it there is a pause rather than a rewrite. */
+body[data-dsh-smooth-chat][data-dsh-claude-motion="reduced"] .dsh-claude-sweep-band {  display: none;}

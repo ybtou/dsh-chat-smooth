@@ -1,0 +1,47 @@
+{
+  "name": "dsh-chat-smooth",
+  "version": "0.2.0-dev.1",
+  "private": true,
+  "type": "module",
+  "description": "Chat motion for DeepSeekRuntime: message flight, smooth follow, character fade-in, waiting-line sweep, caret follow.",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "engines": {
+    "dsh": "^0.2.3-alpha.4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-chat"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build-vendor.mjs && node scripts/build.mjs",
+    "check": "node scripts/build-vendor.mjs --check && node scripts/build.mjs --check",
+    "smoke": "node scripts/smoke.mjs",
+    "verify": "node scripts/check-reveal.mjs",
+    "bench": "node scripts/bench-reveal.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

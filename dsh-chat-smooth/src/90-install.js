@@ -1,0 +1,196 @@
+/**
+ * Install every motion this bundle carries, and take them all down again.
+ *
+ * Each motion is switched on its own preference, and the reader's animation
+ * choice is the floor: a page that asks for no motion keeps no motion, whatever
+ * the stored choice says. The two entrances — a flight and a growth in place —
+ * are one preference with two answers, because a message cannot both fly and
+ * grow.
+ */
+/**
+ * Answer the copied features' own preference names from this plugin's switches.
+ *
+ * The copied sources ask one vocabulary — `caretMotion`, `statusDetail`, and the
+ * gates their installer reads — and this plugin asks another: five named motions
+ * of its own. Two stores would let a reader turn an effect off in one place and
+ * watch it keep running, so the bridge is the only answer they get.
+ *
+ * @returns the copied features' preference fields, as they stand now.
+ */
+function readVendorPrefs() {
+  const current = readPrefs()
+  const animate = !motionReduced()
+  return {
+    // The drawn caret is upstream's `typing` answer: motion while the reader types.
+    caretMotion: current.caretFollow && animate ? 'typing' : 'off',
+    // The fade, the flight and the fold stay this plugin's own: no copied feature
+    // is installed for them, so these only have to be values upstream compares against.
+    chatReveal: 'off',
+    chatSend: false,
+    // The copied follow is installed from this plugin's own switch, so the value
+    // here only has to agree with it for the guard's own reads.
+    chatFollow: current.smoothFollow && animate,
+    chatAnimations: false,
+    messageFold: false,
+    reasoningDisplay: 'collapsed',
+    messageEnter: 'flight',
+    // Exact wording is what lets the line name the call in flight.
+    statusDetail: true,
+    statusMotion: 'sweep',
+    chatWait: current.statusSweep && animate,
+    brand: 'deepseek',
+  }
+}
+
+/**
+ * Publish the bridge the copied sources read.
+ * @returns the release, which leaves the next install to publish its own.
+ */
+function installVendorPrefsBridge() {
+  const host = globalThis
+  host[VENDOR_PREFS_KEY] = {
+    prefs: readVendorPrefs,
+    subscribe: (listener) => subscribePrefs(() => { listener(readVendorPrefs()) }),
+    reduced: motionReduced,
+  }
+  return () => {
+    delete host[VENDOR_PREFS_KEY]
+  }
+}
+
+/**
+ * @param ctx - the Client module's context; `slots` is injected, though nothing
+ *     here renders through it: every motion is a DOM effect over host content.
+ * @returns the teardown, which restores every row, caret and mark it touched.
+ */
+function installMotion(ctx) {
+  loadPrefs()
+
+  const body = document.body
+  body.setAttribute(BODY_ATTR, '')
+  const syncMotionMark = () => {
+    if (prefs.reducedMotion) body.setAttribute(MOTION_ATTR, 'reduced')
+    else body.removeAttribute(MOTION_ATTR)
+  }
+  syncMotionMark()
+
+  const stopStyles = mountStylesheet()
+  // The three copied features carry their own sheets, tokens and swapping-text
+  // parts; they mount once for the bundle's life and come off with it.
+  const stopVendorStyles = __DSH_CHAT_SMOOTH_VENDOR__.mountSheet()
+  const stopVendorPrefs = installVendorPrefsBridge()
+
+  /** The motions in force right now, each with its own teardown. */
+  const running = new Map()
+  /** The object the flight publishes its entrance answer on, and the copied features publish their handles on. */
+  const ui = {}
+
+  const wants = {
+    smoothFollow: () => readPrefs().smoothFollow && !motionReduced(),
+    charFade: () => readPrefs().charFade && !motionReduced(),
+    statusSweep: () => readPrefs().statusSweep && !motionReduced(),
+    caretFollow: () => readPrefs().caretFollow && !motionReduced(),
+    rowFade: () => readPrefs().rowFade && !motionReduced(),
+    messageEnter: () => !motionReduced(),
+  }
+
+  const start = {
+    smoothFollow() {
+      // The copied follow: a spring on the scroller and a compositor glide on the
+      // column. Its own guards stand it down for the reader's takeover, for the
+      // reader's own message taking its place, and for a door rolling; this
+      // bundle carries no fold, and the flight publishes `isEntering` for the
+      // message half.
+      return __DSH_CHAT_SMOOTH_VENDOR__.installFollow(ctx, ui) ?? (() => {})
+    },
+    charFade() {
+      const stop = createRevealEngine()
+      return stop === null ? () => {} : stop
+    },
+    statusSweep() {
+      // The live turn's row is the copied waiting line: its loader, wording, live
+      // clock, sweep band and the pin that keeps it still under a stream.
+      return __DSH_CHAT_SMOOTH_VENDOR__.installWait(ctx, ui) ?? (() => {})
+    },
+    caretFollow() {
+      return __DSH_CHAT_SMOOTH_VENDOR__.installCaret(ctx, ui) ?? (() => {})
+    },
+    rowFade() {
+      // Rows arriving into a process group or a call fade in, and a row the host
+      // unmounts is put back for the length of its fade so the rows under it do
+      // not jump.
+      return __DSH_CHAT_SMOOTH_VENDOR__.installRise(ctx, ui) ?? (() => {})
+    },
+    messageEnter() {
+      return installMessageSend(ui)
+    },
+  }
+
+  const reconcile = () => {
+    for (const [name, stop] of Array.from(running)) {
+      if (wants[name] === undefined || wants[name]()) continue
+      stop()
+      running.delete(name)
+    }
+    for (const name of Object.keys(start)) {
+      if (running.has(name)) continue
+      if (!wants[name]()) continue
+      running.set(name, start[name]())
+    }
+  }
+
+  reconcile()
+
+  const stopPrefs = subscribePrefs(() => {
+    syncMotionMark()
+    reconcile()
+  })
+
+  const media = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null
+  const onMedia = () => {
+    prefs.reducedMotion = mediaReduced() || readStoredPrefs().reducedMotion === true
+    syncMotionMark()
+    reconcile()
+  }
+  if (media !== null) media.addEventListener('change', onMedia)
+
+  /**
+   * A small handle for a reader or a verification script: read or change the
+   * motions without a reload, which is also how a still page is checked.
+   */
+  const api = {
+    prefs: () => ({ ...readPrefs() }),
+    set: (patch) => writePrefs(patch),
+    reset: () => writePrefs({ ...DEFAULT_PREFS, reducedMotion: mediaReduced() }),
+    motions: () => Array.from(running.keys()),
+    version: API_VERSION,
+  }
+  globalThis.__DSH_CHAT_SMOOTH__ = api
+
+  return () => {
+    if (media !== null) media.removeEventListener('change', onMedia)
+    stopPrefs()
+    for (const [name, stop] of Array.from(running)) {
+      stop()
+      running.delete(name)
+    }
+    delete globalThis.__DSH_CHAT_SMOOTH__
+    body.removeAttribute(BODY_ATTR)
+    body.removeAttribute(MOTION_ATTR)
+    stopStyles()
+    stopVendorStyles()
+    stopVendorPrefs()
+    // Anything a rejected flight or a copied feature's torn-down layer left
+    // behind is taken off here, so a disabled bundle leaves the page as it found it.
+    for (const row of document.querySelectorAll('[' + FLYING_ATTR + ']')) row.removeAttribute(FLYING_ATTR)
+    for (const ghost of document.querySelectorAll('[' + GHOST_ATTR + ']')) ghost.remove()
+    for (const row of document.querySelectorAll('[' + ENTER_ATTR + ']')) row.removeAttribute(ENTER_ATTR)
+    for (const layer of document.querySelectorAll('[' + VENDOR_CARET_LAYER_ATTR + ']')) layer.remove()
+    for (const scroller of document.querySelectorAll('[' + READER_HOLD_ATTR + ']')) scroller.removeAttribute(READER_HOLD_ATTR)
+    for (const column of document.querySelectorAll('[' + FOLLOW_HOLD_ATTR + ']')) column.removeAttribute(FOLLOW_HOLD_ATTR)
+    for (const node of document.querySelectorAll('[' + REVEAL_RUN_ATTR + ']')) {
+      node.removeAttribute(REVEAL_RUN_ATTR)
+      node.style.removeProperty(REVEAL_COLOR_VAR)
+    }
+  }
+}

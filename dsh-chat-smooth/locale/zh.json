@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "对话动效",
+    "description": "对话区的消息飞入、平滑跟随、逐字符淡入、等待行、行淡入淡出与跟随光标。",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,151 @@
+/**
+ * The stylesheet, injected once for the bundle's whole life.
+ *
+ * Every rule is scoped under the body mark this bundle writes, so a page without
+ * the bundle carries none of them. Transform-only rules run on the compositor;
+ * the two animated properties that cannot (a corner radius) say so where they
+ * are written.
+ */
+const STYLE_ID = 'dsh-chat-smooth-style'
+/** The fade's step rules, mounted with the reveal engine and taken off with it. */
+const REVEAL_STYLE_ID = 'dsh-chat-smooth-reveal-steps'
+/**
+ * How much of its own colour a character already shows at the faintest step.
+ *
+ * Upstream starts from nothing, which is right for a renderer that writes the
+ * characters itself: there, a character that has not been written yet does not
+ * exist. Here the host writes and lays them out first, so a step at zero alpha
+ * is a hole in a line whose place is already reserved — the blank region grows
+ * under text that arrives faster than it is revealed. A quarter is faint enough
+ * to read as "just arrived" and solid enough that a queued character is seen.
+ */
+const REVEAL_FLOOR = 0.25
+
+/**
+ * The step table, generated from the fade's own curve so the two cannot
+ * disagree: a step that has reached `t` of the fade holds `1 - (1 - t)²` of the
+ * character's colour.
+ */
+const REVEAL_STEP_RULES = (() => {
+  const scope = 'body[data-dsh-motion-smooth] [data-streaming] [data-dsh-motion-reveal-run]'
+  const rules = []
+  for (let step = 0; step < 8; step += 1) {
+    const reached = step / 7
+    const alpha = ((REVEAL_FLOOR + (1 - REVEAL_FLOOR) * (1 - (1 - reached) ** 2)) * 100).toFixed(2)
+    rules.push(scope + '::highlight(dsh-motion-reveal-' + step + ') { color: color-mix(in srgb, var(--dsh-motion-reveal-color, currentColor) ' + alpha + '%, transparent); }')
+  }
+  return rules.join('\n')
+})()
+
+const STYLES = `
+:root {
+  --dsh-claude-duration-instant: 80ms;
+  --dsh-claude-duration-reveal: 120ms;
+  --dsh-claude-duration-stream-fade: 240ms;
+  --dsh-claude-duration-enter: 320ms;
+  --dsh-claude-duration-surface: 150ms;
+  --dsh-claude-duration-slide: 240ms;
+  --dsh-claude-duration-flight: 400ms;
+  --dsh-claude-period-host-sweep: 1500ms;
+  --dsh-claude-duration-host-sweep-delay: 300ms;
+  --dsh-claude-period-blink: 1000ms;
+  --dsh-claude-ease-out: ease-out;
+  --dsh-claude-ease-enter: cubic-bezier(0.34, 1.3, 0.64, 1);
+  --dsh-claude-ease-glide: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --dsh-claude-ease-standard: ease;
+  --dsh-claude-ease-host-sweep: steps(48, end);
+}
+
+/* ---------- the message flight ---------- */
+
+/* The destination keeps its box and its layout, so the stand-in measures the
+   place it is flying to; only its paint is taken away. */
+body[data-dsh-motion-smooth] [data-dsh-motion-send-flight] {
+  visibility: hidden;
+}
+
+/* The stand-in sits above the page's stacking contexts for the length of one
+   flight, and is inert: it is a picture, never a handle. */
+body[data-dsh-motion-smooth] [data-dsh-motion-send-ghost] {
+  z-index: 60;
+  pointer-events: none;
+}
+
+/* The imitation ancestor chain carries an ancestor's classes so its descendant
+   rules match again; its own pseudo-elements would paint across the stand-in. */
+body[data-dsh-motion-smooth] [data-dsh-motion-send-ghost] [data-dsh-motion-send-link]::before,
+body[data-dsh-motion-smooth] [data-dsh-motion-send-ghost] [data-dsh-motion-send-link]::after {
+  content: none;
+}
+
+/* The other answer to the same question: the row grows where it landed. Only a
+   fresh replacement row carries the mark, never a row restored from history. */
+body[data-dsh-motion-smooth] [data-dsh-motion-message-enter] {
+  transform-origin: 100% 100%;
+  animation: dsh-motion-enter-grow var(--dsh-claude-duration-enter) var(--dsh-claude-ease-enter) both;
+}
+
+@keyframes dsh-motion-enter-grow {
+  from { transform: scale(0.92); opacity: 0.35; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+/* ---------- the character fade's step rules ---------- */
+/* ::highlight() accepts no opacity, so the fade rides on colour, one rule per
+   step, walked evenly in time; the curve is the square of the remaining share.
+   Eight steps already read as continuous, and every step is another rule the
+   page re-matches. The subject is the element the reveal paints text in, never
+   "anything under the streaming block": a broader subject re-matches every
+   element below it on each batch, which measures as the whole page's style
+   recalculation while a stream runs.
+
+   These rules mount with the reveal engine and come off with it, so a page that
+   shows no fade carries none of them. */
+
+/* ---------- the reader's animation choice ---------- */
+/* A page that asks for no motion keeps every position and loses every
+   animation: the band has nothing to show once it stops, so it leaves the page
+   rather than resting over words it no longer crosses. */
+
+body[data-dsh-motion-smooth][data-dsh-motion="reduced"] [data-dsh-motion-message-enter] {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body[data-dsh-motion-smooth] [data-dsh-motion-message-enter] {
+    animation: none;
+  }
+}
+`
+
+/** Mount the stylesheet; the answer unmounts it. */
+function mountStylesheet() {
+  const existing = document.getElementById(STYLE_ID)
+  if (existing !== null) return () => {}
+  const style = document.createElement('style')
+  style.id = STYLE_ID
+  style.textContent = STYLES
+  document.head.appendChild(style)
+  return () => {
+    style.remove()
+  }
+}
+
+/**
+ * Mount the fade's step rules; the answer takes them off again.
+ *
+ * They mount with the reveal engine and come off with it, so a page that shows
+ * no fade carries none of them: each rule is one more thing the browser
+ * re-matches over the streaming answer's elements.
+ */
+function mountRevealSteps() {
+  const existing = document.getElementById(REVEAL_STYLE_ID)
+  if (existing !== null) return () => {}
+  const style = document.createElement('style')
+  style.id = REVEAL_STYLE_ID
+  style.textContent = REVEAL_STEP_RULES
+  document.head.appendChild(style)
+  return () => {
+    style.remove()
+  }
+}
