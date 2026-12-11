@@ -411,6 +411,12 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
         return
       }
       glide.lag = next
+      // Draw it now, in the same turn as the growth. The host's pin has already
+      // moved the scroll position by this much, so until the offset is written the
+      // picture sits short by the whole growth — and the next frame is when it would
+      // otherwise be written, which puts the settled text a whole growth down for
+      // one frame before the spring starts paying it back.
+      writeOffset(glide)
       return
     }
     // Only growth leaves content that needs putting back.
