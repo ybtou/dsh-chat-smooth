@@ -35,6 +35,8 @@ const REVEAL_RUN_ATTR = 'data-dsh-motion-reveal-run'
 const REVEAL_COLOR_VAR = '--dsh-motion-reveal-color'
 /** One highlight per step, registered once and re-filled every frame. */
 const REVEAL_HIGHLIGHT_PREFIX = 'dsh-motion-reveal-'
+/** The characters whose turn has not come yet: drawn in no colour, so they appear one by one. */
+const REVEAL_PENDING_HIGHLIGHT = 'dsh-motion-reveal-pending'
 /** A probe host or a stand-in fragment: the shared bus must not treat it as page change. */
 const QUIET_ATTR = 'data-dsh-motion-quiet'
 /** Keeps a probe or a one-shot fragment out of every page query. */

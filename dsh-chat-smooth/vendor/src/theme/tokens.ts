@@ -23,7 +23,7 @@ export const MOTION = {
   // The fade the streamed characters take: characters arrive many per second, so
   // a fade as short as an entrance's ends before the next arrival and reads as a
   // swap.
-  '--dsh-claude-duration-stream-fade': '240ms',
+  '--dsh-claude-duration-stream-fade': '360ms',
   // A process summary's count rolling from one figure to the next.
   '--dsh-claude-duration-roll': '160ms',
   '--dsh-claude-duration-step': '500ms',

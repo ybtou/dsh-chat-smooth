@@ -7,7 +7,7 @@ const MOTION = {
   '--dsh-claude-duration-instant': '80ms',
   '--dsh-claude-duration-feedback': '120ms',
   '--dsh-claude-duration-reveal': '120ms',
-  '--dsh-claude-duration-stream-fade': '240ms',
+  '--dsh-claude-duration-stream-fade': '360ms',
   '--dsh-claude-duration-enter': '320ms',
   '--dsh-claude-duration-surface': '150ms',
   '--dsh-claude-duration-slide': '240ms',

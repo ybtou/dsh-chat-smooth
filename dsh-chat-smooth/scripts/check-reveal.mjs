@@ -139,9 +139,9 @@ if (api === undefined) throw new Error('check: the factory did not expose its sc
 function makeEngine(container) {
   const state = api.createRevealState()
   const registry = new Map()
-  const { clearHighlights, showStep } = api.createRevealHighlights(registry, globalThis.Highlight)
+  const { clearHighlights, showStep, showPending, keepLast } = api.createRevealHighlights(registry, globalThis.Highlight)
   const publishRunColor = api.createRunColorPublisher()
-  const paint = api.createRevealPainter(state, { clearHighlights, showStep, publishRunColor })
+  const paint = api.createRevealPainter(state, { clearHighlights, showStep, showPending, publishRunColor, keepLast })
   const scan = api.createRevealScanner(state, { publishRunColor, paint })
   return { state, scan }
 }
@@ -247,7 +247,7 @@ const switchRegistry = new Map()
 const switchHooks = api.createRevealHighlights(switchRegistry, globalThis.Highlight)
 const switchColor = api.createRunColorPublisher()
 const switchState = api.createRevealState()
-const switchPaint = api.createRevealPainter(switchState, { clearHighlights: switchHooks.clearHighlights, showStep: switchHooks.showStep, publishRunColor: switchColor })
+const switchPaint = api.createRevealPainter(switchState, { clearHighlights: switchHooks.clearHighlights, showStep: switchHooks.showStep, showPending: switchHooks.showPending, publishRunColor: switchColor, keepLast: switchHooks.keepLast })
 const switchScan = api.createRevealScanner(switchState, { publishRunColor: switchColor, paint: switchPaint })
 
 // The first conversation has an answer on the page that is still arriving.
@@ -290,7 +290,7 @@ const lateRegistry = new Map()
 const lateHooks = api.createRevealHighlights(lateRegistry, globalThis.Highlight)
 const lateColor = api.createRunColorPublisher()
 const lateState = api.createRevealState()
-const latePaint = api.createRevealPainter(lateState, { clearHighlights: lateHooks.clearHighlights, showStep: lateHooks.showStep, publishRunColor: lateColor })
+const latePaint = api.createRevealPainter(lateState, { clearHighlights: lateHooks.clearHighlights, showStep: lateHooks.showStep, showPending: lateHooks.showPending, publishRunColor: lateColor, keepLast: lateHooks.keepLast })
 const lateScan = api.createRevealScanner(lateState, { publishRunColor: lateColor, paint: latePaint })
 
 // The conversation stands; the engine takes its baseline with no container yet.
@@ -313,7 +313,7 @@ const blockRegistry = new Map()
 const blockHooks = api.createRevealHighlights(blockRegistry, globalThis.Highlight)
 const blockColor = api.createRunColorPublisher()
 const blockState = api.createRevealState()
-const blockPaint = api.createRevealPainter(blockState, { clearHighlights: blockHooks.clearHighlights, showStep: blockHooks.showStep, publishRunColor: blockColor })
+const blockPaint = api.createRevealPainter(blockState, { clearHighlights: blockHooks.clearHighlights, showStep: blockHooks.showStep, showPending: blockHooks.showPending, publishRunColor: blockColor, keepLast: blockHooks.keepLast })
 const blockScan = api.createRevealScanner(blockState, { publishRunColor: blockColor, paint: blockPaint })
 
 streaming.length = 0
@@ -325,10 +325,10 @@ streaming.push(table)
 blockScan(null)
 
 // A batch is cut into at most sixteen slots by where its characters stand in it,
-// so a single-node arrival sweeps like a wider one, and a block mounted whole
-// does not ask for one moment per character.
+// so a single-node arrival sweeps like a wider one, and a block mounted whole is
+// paced character by character rather than lit as one block.
 const slotMoments = new Set(blockState.liveRuns.map((run) => run.bornAt.toFixed(3)))
-report('a batch is cut into at most sixteen moments', slotMoments.size > 1 && slotMoments.size <= 16, slotMoments.size + ' distinct moments for ' + blockState.liveRuns.length + ' characters')
+report('a batch sweeps rather than lighting at once', slotMoments.size === blockState.liveRuns.length, slotMoments.size + ' distinct moments for ' + blockState.liveRuns.length + ' characters')
 
 // The case a reader reported: a short answer arrives a few characters at a time,
 // and then the rest appears in one go. The stream's commonest batch appends to
@@ -338,7 +338,7 @@ const shortState = api.createRevealState()
 const shortRegistry = new Map()
 const shortHooks = api.createRevealHighlights(shortRegistry, globalThis.Highlight)
 const shortColor = api.createRunColorPublisher()
-const shortPaint = api.createRevealPainter(shortState, { clearHighlights: shortHooks.clearHighlights, showStep: shortHooks.showStep, publishRunColor: shortColor })
+const shortPaint = api.createRevealPainter(shortState, { clearHighlights: shortHooks.clearHighlights, showStep: shortHooks.showStep, showPending: shortHooks.showPending, publishRunColor: shortColor, keepLast: shortHooks.keepLast })
 const shortScan = api.createRevealScanner(shortState, { publishRunColor: shortColor, paint: shortPaint })
 streaming.length = 0
 shortScan(null)
@@ -395,7 +395,7 @@ const endState = api.createRevealState()
 const endRegistry = new Map()
 const endHooks = api.createRevealHighlights(endRegistry, globalThis.Highlight)
 const endColor = api.createRunColorPublisher()
-const endPaint = api.createRevealPainter(endState, { clearHighlights: endHooks.clearHighlights, showStep: endHooks.showStep, publishRunColor: endColor })
+const endPaint = api.createRevealPainter(endState, { clearHighlights: endHooks.clearHighlights, showStep: endHooks.showStep, showPending: endHooks.showPending, publishRunColor: endColor, keepLast: endHooks.keepLast })
 const endScan = api.createRevealScanner(endState, { publishRunColor: endColor, paint: endPaint })
 streaming.length = 0
 endScan(null)
@@ -427,7 +427,7 @@ const tableState = api.createRevealState()
 const tableRegistry = new Map()
 const tableHooks = api.createRevealHighlights(tableRegistry, globalThis.Highlight)
 const tableColor = api.createRunColorPublisher()
-const tablePaint = api.createRevealPainter(tableState, { clearHighlights: tableHooks.clearHighlights, showStep: tableHooks.showStep, publishRunColor: tableColor })
+const tablePaint = api.createRevealPainter(tableState, { clearHighlights: tableHooks.clearHighlights, showStep: tableHooks.showStep, showPending: tableHooks.showPending, publishRunColor: tableColor, keepLast: tableHooks.keepLast })
 const tableScan = api.createRevealScanner(tableState, { publishRunColor: tableColor, paint: tablePaint })
 streaming.length = 0
 tableScan(null)
@@ -477,12 +477,36 @@ for (let extra = 1; extra <= 4; extra += 1) {
 report('every new row of a re-rendered table fades', rounds.every((one) => one.got === one.want),
   rounds.map((one) => one.got + '/' + one.want).join(' '))
 
-// The spread a batch may take is capped at half a fade. A character waiting for
-// its turn is already laid out by the host, so a longer spread is a region the
-// reader watches arrive late — which is the stutter of a fade that cannot keep
-// up with the layout.
-const blockSpan = Math.max(...blockState.liveRuns.map((run) => run.bornAt)) - Math.min(...blockState.liveRuns.map((run) => run.bornAt))
-report('a batch never spreads past half a fade', blockSpan > 0 && blockSpan <= 120, blockSpan.toFixed(1) + ' ms for ' + blockState.liveRuns.length + ' characters')
+// A batch is paced by its own size, not swept past in a fixed slice.
+//
+// A fenced code block is mounted as one batch, and with a fixed ceiling a
+// thousand characters and a hundred both finished their fade in the same fifth
+// of a second: the whole block appeared to be dumped. The spread now follows the
+// rate the curve computes, and every character gets its own moment on it.
+const spanOf = (state) => {
+  const born = state.liveRuns.map((run) => run.bornAt)
+  return born.length === 0 ? 0 : Math.max(...born) - Math.min(...born)
+}
+const blockSpan = spanOf(blockState)
+const blockStarts = new Set(blockState.liveRuns.map((run) => run.bornAt)).size
+report('a batch spreads in proportion to its size', blockSpan > 120, blockSpan.toFixed(0) + ' ms for ' + blockState.liveRuns.length + ' characters')
+report('every character of a batch has its own moment', blockStarts === blockState.liveRuns.length, blockStarts + ' starts for ' + blockState.liveRuns.length + ' characters')
+
+// And the spread still has a ceiling, so a pathological dump — a restored
+// transcript, a rejected answer — does not take half a minute to settle.
+const hugeState = api.createRevealState()
+const hugeScan = api.createRevealScanner(hugeState, { publishRunColor: api.createRunColorPublisher(), paint: () => {} })
+streaming.length = 0
+hugeScan(null)
+const hugeBlock = new FakeElement('div')
+hugeBlock.setAttribute('data-streaming', '')
+streaming.push(hugeBlock)
+hugeScan(null)
+const hugeText = new FakeText('长'.repeat(4000))
+hugeBlock.appendChild(hugeText)
+hugeScan(new Set([hugeBlock]), new Map([[hugeBlock, [{ type: 'childList', target: hugeBlock, addedNodes: [hugeText], removedNodes: [] }]]]))
+const hugeSpan = spanOf(hugeState)
+report('a huge batch is still bounded in time', hugeSpan > 0 && hugeSpan <= 2400, hugeSpan.toFixed(0) + ' ms for ' + hugeState.liveRuns.length + ' characters')
 
 // A later batch never waits behind an earlier one: every arrival starts on the
 // clock as it stands, so the fade can never fall behind the host's layout.
@@ -490,7 +514,7 @@ const queueState = api.createRevealState()
 const queueRegistry = new Map()
 const queueHooks = api.createRevealHighlights(queueRegistry, globalThis.Highlight)
 const queueColor = api.createRunColorPublisher()
-const queuePaint = api.createRevealPainter(queueState, { clearHighlights: queueHooks.clearHighlights, showStep: queueHooks.showStep, publishRunColor: queueColor })
+const queuePaint = api.createRevealPainter(queueState, { clearHighlights: queueHooks.clearHighlights, showStep: queueHooks.showStep, showPending: queueHooks.showPending, publishRunColor: queueColor, keepLast: queueHooks.keepLast })
 const queueScan = api.createRevealScanner(queueState, { publishRunColor: queueColor, paint: queuePaint })
 streaming.length = 0
 queueScan(null)
@@ -519,59 +543,68 @@ report('a later batch does not queue behind an earlier one', laterStarts.length 
 const stallHook = api.createRevealHighlights(new Map(), globalThis.Highlight)
 const stallColor = api.createRunColorPublisher()
 const stallState = api.createRevealState()
-const stallPaint = api.createRevealPainter(stallState, { clearHighlights: stallHook.clearHighlights, showStep: stallHook.showStep, publishRunColor: stallColor })
+const stallPaint = api.createRevealPainter(stallState, { clearHighlights: stallHook.clearHighlights, showStep: stallHook.showStep, showPending: stallHook.showPending, publishRunColor: stallColor, keepLast: stallHook.keepLast })
 const stallContainer = new FakeElement('div')
 stallState.liveRuns.push({ container: stallContainer, start: 0, length: 1, bornAt: 0, colorElement: null, group: 1 })
 stallState.lastFrameAt = 1000
 stallPaint(1200, true)
 report('a stalled frame advances the fade clock by one slice', Math.round(stallState.clock) === 32, 'clock ' + stallState.clock.toFixed(1) + ' ms after a 200 ms gap')
 
-// --- a yield expires and the fade comes back -------------------------------
-// Every deadline the engine keeps is written on its own fade clock. Written on
-// the wall clock instead, it would be unreachable: the fade clock starts at zero
-// and gains at most 32 ms a frame, so one slow stretch would end the fade for the
-// rest of the session and every later answer would appear whole.
-const yieldHook = api.createRevealHighlights(new Map(), globalThis.Highlight)
-const yieldColor = api.createRunColorPublisher()
-const yieldState = api.createRevealState()
-const yieldPaint = api.createRevealPainter(yieldState, { clearHighlights: yieldHook.clearHighlights, showStep: yieldHook.showStep, publishRunColor: yieldColor })
-const yieldScan = api.createRevealScanner(yieldState, { publishRunColor: yieldColor, paint: yieldPaint })
+// --- a slow stretch of frames does not stand the fade down --------------
+// The engine used to give way after eight slow frames and queue nothing while it
+// stood down, so every character that arrived in a busy patch was shown at full
+// strength: a pause, then the whole block. Measured with the real artifact in a
+// real browser, a machine behind on every frame kept 14% of the idle fade.
+//
+// Its own work is a handful of highlight ranges — one to four milliseconds for
+// ten thousand of them — so a machine that is behind is behind for reasons of its
+// own. The gate is gone; what is left is that the clock still advances a bounded
+// slice per frame, so a stall is repaid over the frames that follow instead of
+// in one.
+const slowRegistry = new Map()
+const slowHook = api.createRevealHighlights(slowRegistry, globalThis.Highlight)
+const slowColor = api.createRunColorPublisher()
+const slowState = api.createRevealState()
+const slowPaint = api.createRevealPainter(slowState, { clearHighlights: slowHook.clearHighlights, showStep: slowHook.showStep, showPending: slowHook.showPending, publishRunColor: slowColor, keepLast: slowHook.keepLast })
+const slowScan = api.createRevealScanner(slowState, { publishRunColor: slowColor, paint: slowPaint })
 
 streaming.length = 0
-yieldScan(null)
-const yieldBlock = new FakeElement('div')
-yieldBlock.setAttribute('data-streaming', '')
-const yieldTail = new FakeText('开头。')
-yieldBlock.appendChild(yieldTail)
-streaming.push(yieldBlock)
-yieldScan(null)
-const charRecord = { type: 'characterData', target: yieldTail, addedNodes: [], removedNodes: [] }
-yieldTail.data += '这一批还在正常淡入。'
-yieldScan(new Set([yieldBlock]), new Map([[yieldBlock, [charRecord]]]))
-report('a batch fades before any stall', yieldState.liveRuns.length > 0, yieldState.liveRuns.length + ' runs')
+slowScan(null)
+const slowBlock = new FakeElement('div')
+slowBlock.setAttribute('data-streaming', '')
+const slowTail = new FakeText('开头。')
+slowBlock.appendChild(slowTail)
+streaming.push(slowBlock)
+slowScan(null)
+const slowRecord = { type: 'characterData', target: slowTail, addedNodes: [], removedNodes: [] }
+slowTail.data += '这一批在卡顿之前到达。'
+slowScan(new Set([slowBlock]), new Map([[slowBlock, [slowRecord]]]))
+report('a batch fades before any stall', slowState.liveRuns.length > 0, slowState.liveRuns.length + ' runs')
 
-// Eight slow frames in a row make the engine give way.
-let stallNow = 5000
-for (let frame = 0; frame < 12; frame += 1) {
-  stallNow += 120
-  yieldPaint(stallNow, true)
+// Sixty frames at 200 ms each: far past the eight slow frames that used to make
+// the engine give way for 1.2 seconds of its own clock.
+let slowNow = 5000
+for (let frame = 0; frame < 60; frame += 1) {
+  slowNow += 200
+  slowPaint(slowNow)
 }
-report('a stall makes the engine give way', yieldState.yieldUntil > yieldState.clock, 'deadline ' + yieldState.yieldUntil.toFixed(0) + ' on a clock at ' + yieldState.clock.toFixed(0))
 
-yieldTail.data += '让位期间到达的一批。'
-yieldScan(new Set([yieldBlock]), new Map([[yieldBlock, [charRecord]]]))
-report('an arrival during the yield is not faded', yieldState.liveRuns.length === 0, yieldState.liveRuns.length + ' runs')
+// An arrival in the middle of that stretch is queued like any other.
+slowTail.data += '卡顿期间到达的一批。'
+const knownInStall = new Set(slowState.liveRuns)
+slowScan(new Set([slowBlock]), new Map([[slowBlock, [slowRecord]]]))
+const queuedInStall = slowState.liveRuns.filter((run) => !knownInStall.has(run)).length
+report('an arrival during a slow stretch is still faded', queuedInStall > 0, queuedInStall + ' runs queued')
+report('a slow stretch does not empty the queue', slowState.liveRuns.length > 0, slowState.liveRuns.length + ' runs live')
 
-// The clock gains at most 32 ms a frame, so the deadline needs a couple of dozen
-// frames to come round. A deadline on the wall clock would never come round here.
-for (let frame = 0; frame < 200; frame += 1) {
-  stallNow += 40
-  yieldPaint(stallNow, false)
+// And the fade still finishes: the clock is a budget of drawn time, so the
+// characters run out of it over the frames that follow.
+for (let frame = 0; frame < 60; frame += 1) {
+  slowNow += 40
+  slowPaint(slowNow)
 }
-yieldTail.data += '让位结束后到达的一批。'
-yieldScan(new Set([yieldBlock]), new Map([[yieldBlock, [charRecord]]]))
-report('the fade comes back after the yield', yieldState.liveRuns.length > 0, yieldState.liveRuns.length + ' runs after the deadline passed')
+report('the fade finishes after a slow stretch', slowState.liveRuns.length === 0, slowState.liveRuns.length + ' runs left')
+report('nothing is left painted once the fade is over', slowRegistry.size === 0, slowRegistry.size + ' highlights registered')
 
-console.log('')
 console.log(failures === 0 ? 'all checks passed' : failures + ' check(s) failed')
 process.exit(failures === 0 ? 0 : 1)

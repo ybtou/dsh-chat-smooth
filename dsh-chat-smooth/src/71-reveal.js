@@ -8,12 +8,58 @@
 function createRevealHighlights(registry, HighlightConstructor) {
   /** One highlight per step: registered once, its segments swapped every frame. */
   const highlights = new Array(CHAT_REVEAL_STEPS).fill(null)
+  /** The characters still waiting for their turn: drawn in no colour at all. */
+  let pending = null
 
   const clearHighlights = () => {
     for (let step = 0; step < CHAT_REVEAL_STEPS; step += 1) {
       if (highlights[step] === null) continue
       registry.delete(REVEAL_HIGHLIGHT_PREFIX + step)
       highlights[step] = null
+    }
+    if (pending !== null) {
+      registry.delete(REVEAL_PENDING_HIGHLIGHT)
+      pending = null
+    }
+  }
+
+  /**
+   * Keep every step's highlight after every other plugin's.
+   *
+   * Where two highlights cover the same text and both set `color`, the one
+   * registered later wins — measured in Chromium, a second highlight's `color`
+   * replaces the first one's outright. An inline-code renderer that colours its
+   * spans through its own highlights therefore erases this fade from every span
+   * it owns, and it registers its highlights when it starts while these are
+   * registered the first time a step is used, so which comes last is a matter of
+   * when each plugin happened to run.
+   *
+   * One pass over the registry answers it: if the last highlight that is not
+   * this engine's own sits after all of this engine's, they are moved to the end
+   * — deleting and setting a highlight again puts it last, which was measured to
+   * change who paints. A page with no rival highlights never moves anything, and
+   * a page where the rivals already came first pays one pass and nothing else.
+   */
+  const keepLast = () => {
+    let at = 0
+    let lastForeign = -1
+    let lastOwn = -1
+    for (const key of registry.keys()) {
+      if (key.startsWith(REVEAL_HIGHLIGHT_PREFIX)) lastOwn = at
+      else lastForeign = at
+      at += 1
+    }
+    if (lastForeign < 0 || lastOwn > lastForeign) return
+    for (let step = 0; step < CHAT_REVEAL_STEPS; step += 1) {
+      const highlight = highlights[step]
+      if (highlight === null) continue
+      const name = REVEAL_HIGHLIGHT_PREFIX + step
+      registry.delete(name)
+      registry.set(name, highlight)
+    }
+    if (pending !== null) {
+      registry.delete(REVEAL_PENDING_HIGHLIGHT)
+      registry.set(REVEAL_PENDING_HIGHLIGHT, pending)
     }
   }
 
@@ -38,7 +84,22 @@ function createRevealHighlights(registry, HighlightConstructor) {
     for (const range of ranges) highlight.add(range)
   }
 
-  return { clearHighlights, showStep }
+  /** The same swap for the characters whose turn has not come. */
+  const showPending = (ranges) => {
+    if (ranges.length === 0) {
+      if (pending !== null && pending.size > 0) pending.clear()
+      return
+    }
+    if (pending === null) {
+      pending = new HighlightConstructor()
+      registry.set(REVEAL_PENDING_HIGHLIGHT, pending)
+    } else {
+      pending.clear()
+    }
+    for (const range of ranges) pending.add(range)
+  }
+
+  return { clearHighlights, showStep, showPending, keepLast }
 }
 
 /**
@@ -68,23 +129,7 @@ function createRunColorPublisher() {
 
 /** The frame loop, with the engine's timestamps in `state`. */
 function createRevealPainter(state, hooks) {
-  const { clearHighlights, publishRunColor, showStep } = hooks
-
-  /**
-   * The main thread is full: the segments in hand are settled, and new
-   * characters arrive at full strength for a while. The fade would not paint
-   * smoothly anyway, and its per-frame work is stacked on what is already slow.
-   */
-  const revealYield = () => {
-    // The deadline is written on the fade's own clock, the one `paint` advances
-    // and the scan reads. A wall-clock deadline compared against that clock is
-    // never reached — the clock starts at zero and gains at most 32 ms a frame —
-    // so one yielding would silently end the fade for the rest of the session.
-    state.yieldUntil = state.clock + CHAT_REVEAL_YIELD_MS
-    state.slowFrames = 0
-    state.liveRuns.length = 0
-    clearHighlights()
-  }
+  const { clearHighlights, publishRunColor, showStep, showPending, keepLast } = hooks
 
   const scheduleFrame = () => {
     // Only ever one frame queued: a second would repaint the same steps in the
@@ -96,12 +141,12 @@ function createRevealPainter(state, hooks) {
     }
     state.cancelPaintFrame = requestFrame({
       write(now) {
-        paint(now, true)
+        paint(now)
       },
     })
   }
 
-  const paint = (now, fromFrame) => {
+  const paint = (now) => {
     state.cancelPaintFrame = null
     // The fade runs on a clock of its own, advanced by one bounded slice a frame.
     // A long task, a GC pause or a heavy paint hands the wall clock a couple of
@@ -109,29 +154,42 @@ function createRevealPainter(state, hooks) {
     // at once, which is the catch-up lurch a reader sees as the answer being
     // dumped. The stall is repaid over the frames that follow instead.
     //
-    // It advances even with nothing queued, because the deadlines written on it —
-    // a yield, a fold's quiet — have to come round while an answer is still
-    // arriving and nothing of it is being painted. A page that was hidden simply
-    // does not advance it: the clock is a budget of drawn time, and a stretch
-    // nobody watched is not part of it.
+    // It advances even with nothing queued, because a fold's quiet deadline is
+    // written on it and has to come round while an answer is still arriving and
+    // nothing of it is being painted. A page that was hidden simply does not
+    // advance it: the clock is a budget of drawn time, and a stretch nobody
+    // watched is not part of it.
+    //
+    // A slow frame costs this engine nothing it can spare. Its own work is a
+    // handful of highlight ranges — measured at one to four milliseconds for ten
+    // thousand of them — so a machine that is behind is behind for reasons of its
+    // own, and standing the fade down for it only turns a busy patch into an
+    // answer that appears in one piece.
     const previousFrameAt = state.lastFrameAt
     state.lastFrameAt = now
     const gap = previousFrameAt === 0 ? 0 : now - previousFrameAt
     if (gap > 0 && gap < CHAT_REVEAL_HIDDEN_GAP_MS) state.clock += Math.min(gap, CHAT_REVEAL_MAX_FRAME_STEP_MS)
-    if (fromFrame && gap > CHAT_REVEAL_SLOW_FRAME_MS && gap < CHAT_REVEAL_HIDDEN_GAP_MS) state.slowFrames += 1
-    else if (fromFrame && gap > 0) state.slowFrames = 0
-    if (state.slowFrames >= CHAT_REVEAL_SLOW_FRAME_RUN) {
-      revealYield()
-      return
-    }
     if (state.liveRuns.length === 0) {
       clearHighlights()
+      // Nothing is drawn any more, so the next fade must draw its steps again
+      // whether or not its text index changed.
+      state.paintedRevision = -1
+      state.paintedStepRuns = []
       return
     }
     /** The segment each step has already drawn this frame; a following segment that touches it is merged in. */
-    const drawn = new Array(CHAT_REVEAL_STEPS).fill(null)
+    const drawn = new Array(CHAT_REVEAL_STEPS + 1).fill(null)
     const buckets = []
-    for (let step = 0; step < CHAT_REVEAL_STEPS; step += 1) buckets.push([])
+    const stepRuns = []
+    for (let step = 0; step < CHAT_REVEAL_STEPS; step += 1) {
+      buckets.push([])
+      stepRuns.push([])
+    }
+    // One more slot for the characters still waiting: they are drawn in no colour
+    // at all, so they are a step of the same shape with a rule of its own.
+    const pendingSlot = CHAT_REVEAL_STEPS
+    buckets.push([])
+    stepRuns.push([])
     /** Live segments are compacted in place: splice would move every later element. */
     let kept = 0
     let lastContainer = null
@@ -185,9 +243,16 @@ function createRevealPainter(state, hooks) {
         run.colorElement = element
       }
 
-      const step = age <= 0 ? 0 : Math.floor((age / CHAT_REVEAL_MS) * CHAT_REVEAL_STEPS)
+      // A character whose turn has not come is not drawn at all, rather than
+      // drawn at the faintest step: the host lays a whole batch out in one frame,
+      // and showing all of it faint at once is the paragraph of grey placeholders
+      // a reader sees instead of an answer arriving character by character.
+      const step = age <= 0
+        ? pendingSlot
+        : Math.min(CHAT_REVEAL_STEPS - 1, Math.floor((age / CHAT_REVEAL_MS) * CHAT_REVEAL_STEPS))
       const bucket = buckets[step]
       if (bucket === undefined) continue
+      stepRuns[step].push(run)
       const previous = drawn[step]
       if (previous !== null && lastNode === firstEntry.node && previous.endNode === firstEntry.node && previous.end === start) {
         previous.end = lastEnd
@@ -198,7 +263,20 @@ function createRevealPainter(state, hooks) {
       bucket.push(segment)
     }
     state.liveRuns.length = kept
-    for (let step = 0; step < CHAT_REVEAL_STEPS; step += 1) {
+    // A step's highlight is rewritten only when what it holds has changed. Its
+    // characters sit in the same step for a whole step's length — 45 ms at the
+    // current fade — so most frames find every list as it was. Writing them again
+    // anyway repaints the whole faded region every frame, which is what a reader
+    // scrolling during an answer sees as the text shimmering: the layer under the
+    // scroll is rebuilt while the compositor is still moving it.
+    const textChanged = state.paintedRevision !== state.snapshotRevision
+    for (let step = 0; step <= CHAT_REVEAL_STEPS; step += 1) {
+      const runs = stepRuns[step]
+      const before = state.paintedStepRuns[step]
+      const same = !textChanged && before !== undefined && before.length === runs.length
+        && runs.every((run, at) => before[at] === run)
+      state.paintedStepRuns[step] = runs
+      if (same) continue
       const list = buckets[step]
       const ranges = list.map((segment) => new StaticRange({
         startContainer: segment.startNode,
@@ -206,8 +284,13 @@ function createRevealPainter(state, hooks) {
         endContainer: segment.endNode,
         endOffset: segment.end,
       }))
-      showStep(step, ranges)
+      if (step === pendingSlot) showPending(ranges)
+      else showStep(step, ranges)
     }
+    state.paintedRevision = state.snapshotRevision
+    // Once a frame, after the steps are filled: another plugin may have
+    // registered a highlight since the last one, and it would paint over these.
+    keepLast()
     if (state.liveRuns.length > 0) scheduleFrame()
     else clearHighlights()
   }
@@ -233,9 +316,9 @@ function createRevealEngine() {
   const state = createRevealState()
   for (const container of document.querySelectorAll(DOM.STREAMING)) state.historyContainers.add(container)
 
-  const { clearHighlights, showStep } = createRevealHighlights(registry, HighlightConstructor)
+  const { clearHighlights, showStep, showPending, keepLast } = createRevealHighlights(registry, HighlightConstructor)
   const publishRunColor = createRunColorPublisher()
-  const paint = createRevealPainter(state, { clearHighlights, showStep, publishRunColor })
+  const paint = createRevealPainter(state, { clearHighlights, showStep, showPending, publishRunColor, keepLast })
   const scan = createRevealScanner(state, { publishRunColor, paint })
 
   /**

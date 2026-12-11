@@ -25,10 +25,25 @@ const REVEAL_FLOOR = 0.25
  * The step table, generated from the fade's own curve so the two cannot
  * disagree: a step that has reached `t` of the fade holds `1 - (1 - t)²` of the
  * character's colour.
+ *
+ * The subject is the element this engine marked, and nothing else. It used to
+ * also require a streaming ancestor, so that a page with no stream carried no
+ * matching rules; but the host takes the streaming mark off the moment an answer
+ * ends, while the characters of that answer are still partway through their fade.
+ * Every step rule stopped matching at once and the whole answer dropped to its
+ * solid colour in one frame — the tail of every answer flashed. The mark this
+ * engine writes is only ever on the elements it is painting, which is the scope
+ * the rule actually needs.
  */
 const REVEAL_STEP_RULES = (() => {
-  const scope = 'body[data-dsh-motion-smooth] [data-streaming] [data-dsh-motion-reveal-run]'
+  const scope = 'body[data-dsh-motion-smooth] [data-dsh-motion-reveal-run]'
   const rules = []
+  // A character whose turn has not come yet is drawn in no colour at all. The
+  // host lays the whole batch out at once, so without this the entire arrival
+  // appears in one frame at the faintest step — a paragraph of grey placeholders
+  // that then crisps up. Invisible until its turn is what makes the answer arrive
+  // character by character, with the space already reserved for it.
+  rules.push(scope + '::highlight(' + REVEAL_PENDING_HIGHLIGHT + ') { color: transparent; }')
   for (let step = 0; step < 8; step += 1) {
     const reached = step / 7
     const alpha = ((REVEAL_FLOOR + (1 - REVEAL_FLOOR) * (1 - (1 - reached) ** 2)) * 100).toFixed(2)
@@ -41,7 +56,7 @@ const STYLES = `
 :root {
   --dsh-claude-duration-instant: 80ms;
   --dsh-claude-duration-reveal: 120ms;
-  --dsh-claude-duration-stream-fade: 240ms;
+  --dsh-claude-duration-stream-fade: 360ms;
   --dsh-claude-duration-enter: 320ms;
   --dsh-claude-duration-surface: 150ms;
   --dsh-claude-duration-slide: 240ms;

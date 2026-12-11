@@ -27,21 +27,22 @@ const CHAT_REVEAL_BASE_CPS = 90
 const CHAT_REVEAL_ACCEL_EXPONENT = 1.25
 const CHAT_REVEAL_PRESSURE = 0.85
 const CHAT_REVEAL_MAX_CPS = 600
-/** The longest one slot of a batch waits behind the slot before it. */
-const CHAT_REVEAL_GROUP_STAGGER_MAX_MS = 24
-/** The shortest, so adjacent blocks are always separated by something the eye can follow. */
-const CHAT_REVEAL_GROUP_STAGGER_MIN_MS = 1
-/** The longest a whole batch may be spread over. */
-const CHAT_REVEAL_BATCH_SPREAD_MAX_MS = 120
 /**
- * How many distinct moments one batch is cut into.
+ * The longest a whole batch may be spread over.
  *
- * A stream appending to one text node is the common case, and it has to sweep
- * like a wider arrival does; a block mounted whole must not ask for one moment
- * per character. A fixed number of slots gives every batch the same readable
- * sweep, and bounds how many highlight ranges a frame can hold.
+ * A batch is spread by the rate above, and the spread is what a reader sees as
+ * the block arriving: with a short ceiling, a thousand characters and a hundred
+ * both swept past in the same fifth of a second, and the rate the curve computed
+ * for the larger one was thrown away. The ceiling is what keeps a pathological
+ * dump — a restored transcript, a rejected answer — from taking half a minute,
+ * not what paces an answer.
+ *
+ * A long spread is safe here in a way it would not be for a reveal that writes
+ * characters itself: these characters are already laid out and are drawn at
+ * REVEAL_FLOOR of their colour until their turn comes, so a queue that lasts is
+ * a block the reader watches settle, not a blank region.
  */
-const CHAT_REVEAL_SLOTS_MAX = 16
+const CHAT_REVEAL_BATCH_SPREAD_MAX_MS = 1600
 /** Folding rewrites a still-streaming container; skip it until the host's mutations settle. */
 const CHAT_REVEAL_FOLD_QUIET_MS = 400
 /** Oversized batches are shown without reveal. */
@@ -63,21 +64,8 @@ const CHAT_REVEAL_NOMINAL_FRAME_MS = 16.7
  * over the frames that follow it instead of in one.
  */
 const CHAT_REVEAL_MAX_FRAME_STEP_MS = 32
-/**
- * A frame this long means the main thread was busy, not merely busy-ish: the
- * fade's own steps would sit for tens of milliseconds each.
- */
-const CHAT_REVEAL_SLOW_FRAME_MS = 70
-/** How many such frames in a row before the fade gives way. One heavy render is not a stall. */
-const CHAT_REVEAL_SLOW_FRAME_RUN = 8
 /** A gap this long is a hidden page (rAF stopped), not a busy main thread. */
 const CHAT_REVEAL_HIDDEN_GAP_MS = 1000
-/**
- * How long after giving way new characters are let through at full strength.
- * Short: while it stands, every arrival is shown solid, so a long window turns a
- * burst of slow frames into what reads as the answer being dumped.
- */
-const CHAT_REVEAL_YIELD_MS = 1200
 /** The most characters the rewritten middle may hold and still be diffed. */
 const CHAT_REVEAL_REWRITE_DIFF_BUDGET = 4096
 /** The most characters a diffed rewrite may add and still animate. */
@@ -97,9 +85,12 @@ function createRevealState() {
      */
     clock: 0,
     lastFrameAt: 0,
-    slowFrames: 0,
-    yieldUntil: 0,
     cancelPaintFrame: null,
+    /** Bumped whenever a container's text index is rewritten; the painter skips a step whose text changed. */
+    snapshotRevision: 0,
+    /** The revision the painted steps were built from, and what each step held. */
+    paintedRevision: -1,
+    paintedStepRuns: [],
     baselinePending: false,
     /** The conversation the state belongs to; a new one makes everything on the page history. */
     sessionId: null,
@@ -250,13 +241,11 @@ function createRevealScanner(state, hooks) {
       state.foldQuietUntil = new WeakMap()
       state.liveContainers = []
       // The fade clock keeps running across a switch: it is a monotonic budget of
-      // drawn time, and the deadlines written on it (the yield, a fold's quiet)
-      // would land in the past if it were put back to zero.
-      state.yieldUntil = 0
+      // drawn time, and a fold's quiet deadline written on it would land in the
+      // past if it were put back to zero.
       state.lastFrameAt = 0
-      state.slowFrames = 0
       for (const container of document.querySelectorAll(DOM.STREAMING)) state.historyContainers.add(container)
-      hooks.paint(performance.now(), false)
+      hooks.paint(performance.now())
     }
     let containers
     if (only === null) {
@@ -301,7 +290,6 @@ function createRevealScanner(state, hooks) {
       state.baselinePending = false
     }
     if (containers.length === 0) return
-    const yielding = now < state.yieldUntil
     const createdRuns = []
     for (const container of containers) {
       const batchStart = createdRuns.length
@@ -315,6 +303,7 @@ function createRevealScanner(state, hooks) {
       const entries = snapshot.entries
       const length = snapshot.length
       state.textSnapshots.set(container, snapshot)
+      state.snapshotRevision += 1
 
       // Only a container the engine met before the answer started arriving is
       // history: the baseline taken at install, at a session switch and at the
@@ -350,7 +339,6 @@ function createRevealScanner(state, hooks) {
         }
         state.liveRuns.length = kept
       }
-      if (yielding) continue
       // The reader just folded something: this change came from that reflow,
       // not from the model emitting characters.
       const quietUntil = state.foldQuietUntil.get(container)
@@ -359,11 +347,33 @@ function createRevealScanner(state, hooks) {
       const oldMiddleLength = beforeLength - prefix - suffix
       const newMiddleLength = length - prefix - suffix
       if (newMiddleLength === 0) continue
+      // A batch larger than the queue's ceiling is not dropped: it is cut to what
+      // the queue can hold. Dropping it whole is what made an answer that arrives
+      // in large pieces — a summarisation, a restored block — show no fade at all,
+      // while the same characters arriving a few at a time faded normally.
       const available = Math.max(0, CHAT_REVEAL_ACTIVE_LIMIT - state.liveRuns.length)
-      if (oldMiddleLength === 0 && newMiddleLength > Math.min(CHAT_REVEAL_BURST_LIMIT, available)) continue
-      if (oldMiddleLength > 0 && oldMiddleLength * newMiddleLength > CHAT_REVEAL_REWRITE_DIFF_BUDGET) continue
-      const oldMiddle = oldMiddleLength === 0 || previous === undefined ? '' : revealTextSlice(previous.entries, prefix, stableFrom)
-      const newMiddle = revealTextSlice(entries, prefix, length - suffix)
+      /**
+       * This rewrite is too large to align character by character, so only the
+       * text it added at the end is faded.
+       *
+       * Skipping the batch instead is what made a streaming fenced block flash:
+       * the markdown layer re-renders the code and the text it gained appears at
+       * full strength, then the next chunk fades a little and the one after that
+       * does not, so the block flickers between solid and faint. A re-render that
+       * grew by a few characters is an append as far as a reader is concerned, and
+       * the tail it grew by is cheap to fade whether or not the alignment is
+       * affordable.
+       */
+      let tailOnly = false
+      if (oldMiddleLength > 0 && oldMiddleLength * newMiddleLength > CHAT_REVEAL_REWRITE_DIFF_BUDGET) {
+        tailOnly = true
+      }
+      let oldMiddle = ''
+      let newMiddle = ''
+      if (!tailOnly) {
+        oldMiddle = oldMiddleLength === 0 || previous === undefined ? '' : revealTextSlice(previous.entries, prefix, stableFrom)
+        newMiddle = revealTextSlice(entries, prefix, length - suffix)
+      }
 
       // Whether each new character matches one in the old text. With an empty old
       // middle every character is new and no alignment is needed.
@@ -405,28 +415,53 @@ function createRevealScanner(state, hooks) {
           }
           at += 1
         }
-        if (matchedCount === 0 || newMiddle.length - matchedCount > CHAT_REVEAL_LOCAL_REWRITE_LIMIT) continue
+        // The alignment found almost nothing in common: this is a re-render, not
+        // an append, and fading the whole middle would re-fade text that is
+        // already on the screen. The tail it grew by is still new text.
+        if (matchedCount === 0 || newMiddle.length - matchedCount > CHAT_REVEAL_LOCAL_REWRITE_LIMIT) tailOnly = true
       }
 
       // The unmatched new characters are the batch; consecutive ones merge into
-      // one stretch.
+      // one stretch. A rewrite too large to align fades the tail it grew by.
       const addedRanges = []
-      let rangeStart = -1
-      for (let index = 0; index < newMiddle.length; index += 1) {
-        if (matched[index] === 1) {
-          if (rangeStart >= 0) addedRanges.push({ start: rangeStart + prefix, end: index + prefix })
-          rangeStart = -1
+      if (tailOnly) {
+        const grown = length - beforeLength
+        if (grown <= 0) continue
+        addedRanges.push({ start: length - grown, end: length })
+      } else {
+        let rangeStart = -1
+        for (let index = 0; index < newMiddle.length; index += 1) {
+          if (matched[index] === 1) {
+            if (rangeStart >= 0) addedRanges.push({ start: rangeStart + prefix, end: index + prefix })
+            rangeStart = -1
+            continue
+          }
+          if (rangeStart < 0) rangeStart = index
+        }
+        if (rangeStart >= 0) addedRanges.push({ start: rangeStart + prefix, end: newMiddle.length + prefix })
+      }
+      if (addedRanges.length === 0) continue
+      // A batch the queue cannot hold whole is cut to what it can hold, not
+      // dropped: the characters past the cut are shown solid, which is a seam in
+      // one answer, where dropping the batch was no fade at all.
+      const room = Math.min(CHAT_REVEAL_BURST_LIMIT, available)
+      if (room <= 0) continue
+      let addedLength = 0
+      for (let index = 0; index < addedRanges.length; index += 1) {
+        const range = addedRanges[index]
+        if (range === undefined) continue
+        const length = range.end - range.start
+        if (addedLength + length <= room) {
+          addedLength += length
           continue
         }
-        if (rangeStart < 0) rangeStart = index
+        if (addedLength < room) {
+          range.end = range.start + (room - addedLength)
+          addedLength = room
+        }
+        addedRanges.length = index + 1
+        break
       }
-      if (rangeStart >= 0) addedRanges.push({ start: rangeStart + prefix, end: newMiddle.length + prefix })
-      if (addedRanges.length === 0) continue
-      // Too many characters at once do not fade: thousands together read as a
-      // blur, and the segment count is the character count in every frame.
-      let addedLength = 0
-      for (const range of addedRanges) addedLength += range.end - range.start
-      if (addedLength > Math.min(CHAT_REVEAL_BURST_LIMIT, available)) continue
 
       const touchedElements = new Set()
       for (const range of addedRanges) {
@@ -456,12 +491,6 @@ function createRevealScanner(state, hooks) {
       // The pace is set by everything still waiting, not by this batch alone. A
       // fast stream delivers many small batches, and each one measured on its own
       // reads as "a few characters" and gets the base rate.
-      //
-      // What bounds the spread is not the rate but the wait: a character waiting
-      // for its turn is already laid out by the host, so a queue longer than a
-      // moment is a region the reader watches arrive late. The whole spread of a
-      // batch is capped at half a fade, and nothing queues behind an earlier
-      // batch at all.
       const batchChars = createdRuns.length - batchStart
       const waiting = Math.max(1, state.liveRuns.length)
       const revealCps = Math.min(
@@ -470,26 +499,21 @@ function createRevealScanner(state, hooks) {
       )
       const batchMs = revealCps <= 0 ? 0 : ((batchChars / revealCps) * 1000)
       const spreadMs = Math.min(batchMs, CHAT_REVEAL_BATCH_SPREAD_MAX_MS)
-      // The batch is cut into a fixed number of slots by where its characters
-      // stand in it, not by which text node they came from. Per node, a single
-      // node — the common case of a stream appending to one text node — had one
-      // slot and so lit as one block after a few characters had arrived on their
-      // own. Per character, a block mounted whole asks for hundreds of steps and
-      // the spread collapses. Slots give every batch the same readable sweep at a
-      // bounded cost.
-      const slots = Math.min(batchChars, CHAT_REVEAL_SLOTS_MAX)
-      const step = slots <= 1
-        ? 0
-        : Math.min(
-          CHAT_REVEAL_GROUP_STAGGER_MAX_MS,
-          Math.max(CHAT_REVEAL_GROUP_STAGGER_MIN_MS, spreadMs / (slots - 1)),
-        )
+      // Every character gets its own moment, laid evenly across the spread: the
+      // rate above is a rate per character, so cutting the batch into a fixed
+      // number of slots is what made a block mounted whole sweep past in one
+      // burst — a thousand characters and a hundred shared the same sixteen
+      // moments, and the larger batch ran ten times faster than the curve said.
+      // The cost does not follow: the paint buckets these runs by age into a
+      // fixed number of steps, so more distinct moments make a smoother wave, not
+      // more highlight ranges.
+      const spacing = batchChars <= 1 ? 0 : spreadMs / (batchChars - 1)
       // Every batch starts on the clock as it stands: a character never waits
       // behind a batch that arrived before it.
       for (let rank = 0; rank < batchChars; rank += 1) {
         const run = createdRuns[batchStart + rank]
         if (run === undefined) continue
-        run.bornAt = now + Math.floor((rank * slots) / batchChars) * step
+        run.bornAt = now + Math.round(rank * spacing)
       }
     }
     if (createdRuns.length === 0) return
@@ -500,7 +524,7 @@ function createRevealScanner(state, hooks) {
       state.cancelPaintFrame()
       state.cancelPaintFrame = null
     }
-    hooks.paint(performance.now(), false)
+    hooks.paint(performance.now())
   }
 }
 
