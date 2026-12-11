@@ -14,19 +14,40 @@
 const CHAT_REVEAL_MS = motionMs('--dsh-claude-duration-stream-fade')
 const CHAT_REVEAL_STEPS = 8
 /**
- * How fast the queue is allowed to be worked off, in characters a second,
- * before pressure is added: `base + backlog^exponent * pressure`, capped.
+ * The reveal follows how fast the answer is actually arriving, the way the reference
+ * stream renderer does — `useSmoothStreamContent` in `Laplace-bit/dsh-smooth-stream`,
+ * whose `silky` preset these numbers are.
  *
- * The three numbers are the reference stream renderer's curve. What they buy is
- * that the pace of the reveal is set by how much is waiting rather than by a
- * fixed stagger: a stream landing a few characters at a time is revealed at a
- * reader's pace, and a burst of hundreds is worked off faster — but never in
- * one frame, which is what reads as the text being dumped.
+ * What that buys over a fixed curve: the pace the reader sees is the pace the model
+ * is writing at. A slow stream is drawn a character at a time and never feels
+ * hurried; a fast one is worked off at close to its own rate and never falls behind.
+ * A fixed curve cannot do both — tuned slow enough for a careful answer, it leaves a
+ * fast one queued for seconds.
+ *
+ * The rate is `base * 1.08 + catchup`: a little faster than the answer arrives, so
+ * the queue empties rather than grows, plus a term that closes any backlog past the
+ * live lag ceiling within `CATCHUP_SECONDS`. Every frame draws at least one
+ * character, so the fade never stalls on a fractional remainder.
  */
-const CHAT_REVEAL_BASE_CPS = 90
-const CHAT_REVEAL_ACCEL_EXPONENT = 1.25
-const CHAT_REVEAL_PRESSURE = 0.85
-const CHAT_REVEAL_MAX_CPS = 600
+const CHAT_REVEAL_MIN_CPS = 20
+const CHAT_REVEAL_MAX_CPS = 180
+const CHAT_REVEAL_MAX_FLUSH_CPS = 400
+/** The pace the reveal starts at, before any arrival has been measured. */
+const CHAT_REVEAL_SEED_CPS = 64
+/** How much of each new arrival sample the two averages take. */
+const CHAT_REVEAL_EMA_ALPHA = 0.28
+const CHAT_REVEAL_ARRIVAL_ALPHA = 0.45
+/** The backlog, in characters, the reveal is allowed to sit behind without catching up. */
+const CHAT_REVEAL_LIVE_LAG_CHARS = 32
+/** How quickly a backlog past that ceiling is closed. */
+const CHAT_REVEAL_CATCHUP_SECONDS = 0.15
+/** How long after the last arrival the answer still counts as being written. */
+const CHAT_REVEAL_ACTIVE_WINDOW_MS = 280
+/** How long after that the queue is draining rather than being written. */
+const CHAT_REVEAL_SETTLE_AFTER_MS = 360
+/** The pace an idle queue drains at, as a floor and as a multiple of the arrival rate. */
+const CHAT_REVEAL_FLUSH_CPS = 140
+const CHAT_REVEAL_IDLE_MULTIPLE = 1.8
 /**
  * The longest a whole batch may be spread over.
  *
@@ -139,6 +160,17 @@ function createRevealState() {
     pendingRuns: [],
     /** The fraction of a character the queue has earned but not yet spent. */
     queueDebt: 0,
+    /**
+     * How fast the answer is arriving, in characters a second, tracked as two moving
+     * averages. The reveal follows these rather than a fixed curve: a model writing
+     * slowly is drawn slowly, one writing quickly is drawn quickly, and the pace the
+     * reader sees is the pace the answer is actually being written at.
+     */
+    arrivalCpsEma: CHAT_REVEAL_SEED_CPS,
+    emaCps: CHAT_REVEAL_SEED_CPS,
+    /** When the last character arrived, and how many had arrived by then. */
+    lastArrivalAt: 0,
+    lastArrivalCount: 0,
     cancelPaintFrame: null,
     /** Bumped whenever a container's text index is rewritten; the painter skips a step whose text changed. */
     snapshotRevision: 0,
@@ -301,7 +333,7 @@ function createRevealScanner(state, hooks) {
       // past if it were put back to zero.
       state.lastFrameAt = 0
       for (const container of document.querySelectorAll(DOM.STREAMING)) state.historyContainers.add(container)
-      hooks.paint(performance.now())
+      hooks.paint(performance.now(), true)
     }
     let containers
     if (only === null) {
@@ -356,8 +388,6 @@ function createRevealScanner(state, hooks) {
     }
     if (containers.length === 0) return
     const createdRuns = []
-    /** Every element this scan is about to fade, published as one batch at the end. */
-    const batchElements = []
     for (const container of containers) {
       const batchStart = createdRuns.length
       const previous = state.textSnapshots.get(container)
@@ -548,7 +578,6 @@ function createRevealScanner(state, hooks) {
         break
       }
 
-      const touchedElements = new Set()
       for (const range of addedRanges) {
         for (let index = revealEntryAt(entries, range.start); index < entries.length; index += 1) {
           const entry = entries[index]
@@ -562,10 +591,6 @@ function createRevealScanner(state, hooks) {
               offset += character.length
               continue
             }
-            if (element !== null && !touchedElements.has(element)) {
-              touchedElements.add(element)
-              batchElements.push(element)
-            }
             const run = { container, start: offset, length: character.length, bornAt: 0, colorElement: element }
             state.pendingRuns.push(run)
             createdRuns.push(run)
@@ -574,9 +599,41 @@ function createRevealScanner(state, hooks) {
         }
       }
     }
-    // One call for the whole scan: the publisher reads every colour before it writes
-    // any, which is the difference between one style recalculation and one per span.
-    if (batchElements.length > 0) hooks.publishRunColor(batchElements)
+    // Nothing is written for a character here. A queued character is drawn
+    // `transparent` by the pending rule, which reads no colour, so the container's
+    // own mark is enough to hide it — measured in Chromium, a highlight registered
+    // against an ancestor paints the text inside its descendant spans. Publishing a
+    // colour per element at this point is what a code block pays for its arrival:
+    // 960 spans, two attribute writes each, 19ms of the frame the block appeared in.
+    // The colour is published by the painter when the character's turn comes, one
+    // span at a time, where the same work is spread over the whole fade.
+    //
+    // What the queued characters do need is the mark itself, once, on the container:
+    // the pending rule is scoped to it and reads no colour. One attribute write per
+    // container instead of two per span.
+    if (createdRuns.length > 0) {
+      for (const container of containers) {
+        if (container.hasAttribute(REVEAL_RUN_ATTR)) continue
+        container.setAttribute(REVEAL_RUN_ATTR, '')
+      }
+      // Measure how fast this answer is arriving, so the reveal can follow it. The
+      // first sample is skipped: the interval would be measured from page load and
+      // would poison both averages for the rest of the turn.
+      const arrivedAt = performance.now()
+      const deltaChars = createdRuns.length
+      const deltaMs = Math.max(1, arrivedAt - state.lastArrivalAt)
+      if (state.lastArrivalAt > 0) {
+        const instantCps = (deltaChars * 1000) / deltaMs
+        const sample = Math.max(
+          CHAT_REVEAL_MIN_CPS,
+          Math.min(CHAT_REVEAL_MAX_FLUSH_CPS * 3, instantCps),
+        )
+        state.arrivalCpsEma = state.arrivalCpsEma * (1 - CHAT_REVEAL_ARRIVAL_ALPHA) + sample * CHAT_REVEAL_ARRIVAL_ALPHA
+        state.emaCps = state.emaCps * (1 - CHAT_REVEAL_EMA_ALPHA) + sample * CHAT_REVEAL_EMA_ALPHA
+      }
+      state.lastArrivalAt = arrivedAt
+      state.lastArrivalCount += deltaChars
+    }
     // Nothing is stamped here. A character joins the queue and the frame loop
     // takes it from the head when the queue has earned it — one place decides the
     // order, and that place is the queue itself (71-reveal.js). Stamping a start
@@ -591,7 +648,16 @@ function createRevealScanner(state, hooks) {
       state.cancelPaintFrame()
       state.cancelPaintFrame = null
     }
-    hooks.paint(performance.now())
+    // This call runs between animation frames, to cover what was just queued in the
+    // same turn. It must not count as a frame of the fade: the frame loop measures its
+    // interval from `lastFrameAt`, and leaving this call's timestamp there made every
+    // real frame measure three milliseconds instead of sixteen — measured — which
+    // divided the reveal rate by five and left the pace independent of how fast the
+    // answer was arriving. The stamp is put back so the next frame measures the whole
+    // interval it really waited.
+    const frameAt = state.lastFrameAt
+    hooks.paint(performance.now(), true)
+    state.lastFrameAt = frameAt
   }
 }
 

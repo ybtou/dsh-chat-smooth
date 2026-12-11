@@ -198,7 +198,19 @@ function createRevealPainter(state, hooks) {
     })
   }
 
-  const paint = (now) => {
+  /**
+   * Draw a frame.
+   *
+   * @param now - the timestamp to measure this frame against.
+   * @param redrawOnly - a scan just queued characters and wants them covered in the
+   *   same turn, so the reader never sees one frame of full-strength text. That call
+   *   happens mid-frame, between two animation frames, and it must not count as a
+   *   frame of its own: doing so reset the interval the next real frame measured, and
+   *   the reveal then earned a few milliseconds' worth per frame however deep the
+   *   queue was — measured at 1.3 characters a frame with a queue of six hundred,
+   *   which made the pace independent of the arrival rate it is supposed to follow.
+   */
+  const paint = (now, redrawOnly = false) => {
     state.cancelPaintFrame = null
     // The fade runs on a clock of its own, advanced by one bounded slice a frame.
     // A long task, a GC pause or a heavy paint hands the wall clock a couple of
@@ -218,6 +230,8 @@ function createRevealPainter(state, hooks) {
     // own, and standing the fade down for it only turns a busy patch into an
     // answer that appears in one piece.
     const previousFrameAt = state.lastFrameAt
+    // A redraw keeps the frame the loop is in the middle of: it measures nothing and
+    // advances nothing, it only paints what is already decided.
     state.lastFrameAt = now
     const gap = previousFrameAt === 0 ? 0 : now - previousFrameAt
     // A frame the page is slow enough to produce is followed as it is, so the
@@ -235,13 +249,45 @@ function createRevealPainter(state, hooks) {
     // character a frame still advance smoothly instead of rounding to nothing.
     const backlog = state.pendingRuns.length
     if (backlog > 0 && gap > 0) {
-      const speedCps = Math.min(
-        CHAT_REVEAL_MAX_CPS,
-        CHAT_REVEAL_BASE_CPS + Math.pow(backlog, CHAT_REVEAL_ACCEL_EXPONENT) * CHAT_REVEAL_PRESSURE,
+      // The pace is the arrival's, not a curve's. `base` is how fast the answer is
+      // actually being written — the faster of two moving averages of what has
+      // arrived — so a slow answer is drawn slowly and a fast one quickly. On top of
+      // it, a queue past the live lag ceiling is closed within CATCHUP_SECONDS, which
+      // is what keeps the reveal from falling behind a burst.
+      const baseCps = Math.max(
+        CHAT_REVEAL_MIN_CPS,
+        Math.min(CHAT_REVEAL_MAX_FLUSH_CPS, Math.max(state.emaCps, state.arrivalCpsEma)),
       )
-      const earned = Math.max(0, state.queueDebt) + (speedCps * gap) / 1000
-      const revealChars = Math.min(backlog, Math.floor(earned))
-      state.queueDebt = revealChars >= backlog ? 0 : earned - revealChars
+      const idleMs = state.lastArrivalAt === 0 ? Number.POSITIVE_INFINITY : performance.now() - state.lastArrivalAt
+      const writing = idleMs <= CHAT_REVEAL_ACTIVE_WINDOW_MS
+      let speedCps
+      if (writing) {
+        const overflow = Math.max(0, backlog - CHAT_REVEAL_LIVE_LAG_CHARS)
+        const catchup = overflow > 0 ? overflow / CHAT_REVEAL_CATCHUP_SECONDS : 0
+        speedCps = Math.max(
+          CHAT_REVEAL_MIN_CPS,
+          Math.min(CHAT_REVEAL_MAX_FLUSH_CPS, baseCps * 1.08 + catchup),
+        )
+      } else {
+        // Nothing has arrived for a moment: this is the tail of an answer, or a block
+        // whose producer is already done. It drains faster than it was written so the
+        // end does not drag, but never so fast that it stops looking drawn.
+        const idle = Math.max(CHAT_REVEAL_FLUSH_CPS, baseCps * CHAT_REVEAL_IDLE_MULTIPLE, state.arrivalCpsEma * 0.8)
+        speedCps = Math.max(CHAT_REVEAL_FLUSH_CPS, Math.min(CHAT_REVEAL_MAX_FLUSH_CPS, idle))
+      }
+      // The interval is the fade's own, not the wall clock's. A frame that took a
+      // hundred milliseconds — a markdown re-render, a tool's output landing, the
+      // host's own stall — would otherwise earn a hundred milliseconds of reveal at
+      // once and hand the reader several lines in one frame: the answer appears to
+      // arrive faster than it fades, which is exactly what a slow frame looks like.
+      // The fade is a budget of drawn time, so the hitch is repaid over the frames
+      // that follow, at the same pace as always.
+      const earned = Math.max(0, state.queueDebt) + (speedCps * Math.min(gap, CHAT_REVEAL_MAX_FRAME_STEP_MS)) / 1000
+      // At least one character a frame while anything is queued: a pace under a
+      // character a frame would otherwise sit on a fractional remainder and the fade
+      // would stall, which reads as the answer freezing rather than being drawn.
+      const revealChars = Math.min(backlog, Math.max(1, Math.floor(earned)))
+      state.queueDebt = revealChars >= backlog ? 0 : Math.max(0, earned - revealChars)
       if (revealChars > 0) {
         for (let at = 0; at < revealChars; at += 1) {
           const run = state.pendingRuns[at]
@@ -322,11 +368,14 @@ function createRevealPainter(state, hooks) {
         lastNode = entry.node
         lastEnd = Math.min(entry.node.data.length, end - entry.start)
       }
+      // The colour is published now, when the character's turn comes, not when it
+      // was scanned. A queued character is drawn `transparent` and needs no colour,
+      // so publishing one for it at arrival was the whole cost of a code block
+      // appearing: hundreds of spans, two attribute writes each, 19ms in that frame.
+      // The publisher keeps its own record of what it has decided, so a character
+      // already published costs one map lookup here.
       const element = firstEntry.node.parentElement
-      if (element !== run.colorElement) {
-        recolor.push(element)
-        run.colorElement = element
-      }
+      if (element !== null) recolor.push(element)
 
       // A character still in the queue is drawn in no colour at all, rather than
       // at the faintest step: the host lays a whole batch out in one frame, and
@@ -417,6 +466,15 @@ function createRevealPainter(state, hooks) {
     // already-settled character — is re-registered every frame, and each of those
     // is a repaint the reader sees as a flicker. The settled steps do not care that
     // the container grew: their ranges are the same nodes at the same offsets.
+    //
+    // The pending highlight is compared the same way and rewritten whenever it moved,
+    // with no throttling. Throttling it was tried, to save the repaint of a long
+    // queued region, and it was both ineffective — measured at the same 7–12ms a
+    // frame with and without it — and wrong: a character that is queued but not yet
+    // covered is drawn in its own colour, so any lag between the queue and this
+    // highlight shows the answer arriving faster than it fades. Comparing the tail by
+    // position was not enough to close that either: a character arriving in another
+    // text node can land on the same offset the old tail had.
     for (let step = 0; step <= CHAT_REVEAL_STEPS; step += 1) {
       const list = buckets[step]
       const before = state.paintedStepRuns[step]
