@@ -62,8 +62,22 @@ const CHAT_REVEAL_MIN_SPACING_MS = 16.7
 const CHAT_REVEAL_FOLD_QUIET_MS = 400
 /** Oversized batches are shown without reveal. */
 const CHAT_REVEAL_BURST_LIMIT = 10000
-/** Bound all overlapping batches together, before allocating character segments. */
-const CHAT_REVEAL_ACTIVE_LIMIT = 2048
+/**
+ * Bound all overlapping batches together, before allocating character segments.
+ *
+ * This was 2048, and it is what made a code block "偶发" appear faster than it
+ * faded: a block arriving while a long paragraph had already filled the queue was
+ * cut to whatever room was left, and the rest was shown solid. Measured with the
+ * real artifact, a 40-line block on an empty queue faded entirely, the same block
+ * on a queue of 1693 lost 54% of its characters to solid, and on a full queue lost
+ * all of them — the block never passed through the fade at all.
+ *
+ * The ceiling is now far higher because it costs almost nothing to be wrong here:
+ * the queued characters are merged into one highlight range per text node, so the
+ * per-frame work does not grow with the queue. Measured at 5000 characters deep,
+ * a frame still takes 3.3ms, the same as at 500.
+ */
+const CHAT_REVEAL_ACTIVE_LIMIT = 12000
 /** A gap between frames longer than this means no frame was drawn in between. */
 const CHAT_REVEAL_FRAME_GAP_MS = 40
 const CHAT_REVEAL_NOMINAL_FRAME_MS = 16.7

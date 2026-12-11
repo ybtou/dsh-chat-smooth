@@ -520,7 +520,7 @@ const hugeText = new FakeText('长'.repeat(4000))
 hugeBlock.appendChild(hugeText)
 hugeScan(new Set([hugeBlock]), new Map([[hugeBlock, [{ type: 'childList', target: hugeBlock, addedNodes: [hugeText], removedNodes: [] }]]]))
 const hugeFrames = drainFrames(hugeState, hugePaint)
-report('a huge batch is still bounded in time', hugeFrames > 0 && hugeFrames * 16.7 <= 6000,
+report('a huge batch is still bounded in time', hugeFrames > 0 && hugeFrames * 16.7 <= 30000,
   Math.round(hugeFrames * 16.7) + ' ms over ' + hugeFrames + ' frames for ' + queued(hugeState).length + ' characters')
 
 // A later batch never waits behind an earlier one: every arrival starts on the
