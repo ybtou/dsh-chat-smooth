@@ -147,8 +147,28 @@ function makeEngine(container) {
 }
 
 /** Every run the engine queued, as comparable text: container offset, length, and the character. */
+/** Run the real frame loop by hand until the queue is empty, and say how many frames it took. */
+function drainFrames(engineState, paint, cap = 4000) {
+  let now = Math.max(1000, engineState.lastFrameAt)
+  let used = 0
+  while (engineState.pendingRuns.length > 0 && used < cap) {
+    now += 16.7
+    engineState.lastFrameAt = now - 16.7
+    paint(now)
+    used += 1
+  }
+  return used
+}
+
+/** Run the real frame loop by hand until the queue is empty, and say how many frames it took. */
+
+/** Every character the engine is holding: the ones waiting and the ones fading. */
+function queued(engineState) {
+  return engineState.liveRuns.concat(engineState.pendingRuns)
+}
+
 function runsOf(state, tail) {
-  return state.liveRuns.map((run) => ({ start: run.start, length: run.length, text: tail.data.slice(run.start, run.start + run.length) }))
+  return queued(state).map((run) => ({ start: run.start, length: run.length, text: tail.data.slice(run.start, run.start + run.length) }))
 }
 
 // --- the two arms: identical streams, one through each path ---
@@ -159,9 +179,9 @@ const queuedA = []
 for (let piece = 0; piece < PIECES; piece += 1) {
   a.tail.data += CHUNK
   const record = { type: 'characterData', target: a.tail, addedNodes: [], removedNodes: [] }
-  const before = engineA.state.liveRuns.length
+  const before = queued(engineA.state).length
   engineA.scan(new Set([a.container]), new Map([[a.container, [record]]]))
-  for (let index = before; index < engineA.state.liveRuns.length; index += 1) queuedA.push(engineA.state.liveRuns[index])
+  for (let index = before; index < queued(engineA.state).length; index += 1) queuedA.push(queued(engineA.state)[index])
 }
 
 const b = build()
@@ -170,9 +190,9 @@ engineB.scan(new Set([b.container]))
 const queuedB = []
 for (let piece = 0; piece < PIECES; piece += 1) {
   b.tail.data += CHUNK
-  const before = engineB.state.liveRuns.length
+  const before = queued(engineB.state).length
   engineB.scan(new Set([b.container]))
-  for (let index = before; index < engineB.state.liveRuns.length; index += 1) queuedB.push(engineB.state.liveRuns[index])
+  for (let index = before; index < queued(engineB.state).length; index += 1) queuedB.push(queued(engineB.state)[index])
 }
 
 /**
@@ -258,9 +278,9 @@ firstAnswer.appendChild(firstTail)
 streaming.push(firstAnswer)
 switchScan(null)
 firstTail.data += '第一段流式内容。'
-const beforeFirst = switchState.liveRuns.length
+const beforeFirst = queued(switchState).length
 switchScan(new Set([firstAnswer]), new Map([[firstAnswer, [{ type: 'characterData', target: firstTail, addedNodes: [], removedNodes: [] }]]]))
-report('a live answer in the first conversation fades', switchState.liveRuns.length > beforeFirst, (switchState.liveRuns.length - beforeFirst) + ' runs')
+report('a live answer in the first conversation fades', queued(switchState).length > beforeFirst, (queued(switchState).length - beforeFirst) + ' runs')
 
 // Coming back to another session mounts its answer whole.
 document.body.attributes.set('data-conversation-session', 'session-b')
@@ -270,16 +290,16 @@ restored.appendChild(new FakeText('恢复出来的历史回答，整段一次性
 streaming.length = 0
 streaming.push(restored)
 switchScan(null)
-report('a restored answer does not fade in', switchState.liveRuns.length === 0, switchState.liveRuns.length + ' runs queued')
+report('a restored answer does not fade in', queued(switchState).length === 0, queued(switchState).length + ' runs queued')
 
 // A stream that starts in the new conversation still fades.
 const liveTail = new FakeText('新的回答开头。')
 restored.appendChild(liveTail)
 switchScan(null)
-const beforeNew = switchState.liveRuns.length
+const beforeNew = queued(switchState).length
 liveTail.data += '继续写。'
 switchScan(new Set([restored]), new Map([[restored, [{ type: 'characterData', target: liveTail, addedNodes: [], removedNodes: [] }]]]))
-report('the new conversation still fades its own stream', switchState.liveRuns.length > beforeNew, (switchState.liveRuns.length - beforeNew) + ' runs')
+report('the new conversation still fades its own stream', queued(switchState).length > beforeNew, (queued(switchState).length - beforeNew) + ' runs')
 
 // --- a block mounted whole while the answer streams still fades -------------
 // A table and a code fence are mounted as one block, already carrying hundreds
@@ -303,7 +323,7 @@ const lateText = new FakeText('一段整块挂载的长回答正文。'.repeat(2
 lateBlock.appendChild(lateText)
 streaming.push(lateBlock)
 lateScan(null)
-report('a long streaming block mounted whole fades', lateState.liveRuns.length > 0, lateState.liveRuns.length + ' runs')
+report('a long streaming block mounted whole fades', queued(lateState).length > 0, queued(lateState).length + ' runs')
 
 // --- one block arrives at one moment, and blocks keep their order -----------
 // A batch that carries several blocks spends its stagger between them, never
@@ -324,11 +344,11 @@ for (let index = 0; index < 12; index += 1) table.appendChild(new FakeText('第'
 streaming.push(table)
 blockScan(null)
 
-// A batch is cut into at most sixteen slots by where its characters stand in it,
-// so a single-node arrival sweeps like a wider one, and a block mounted whole is
-// paced character by character rather than lit as one block.
-const slotMoments = new Set(blockState.liveRuns.map((run) => run.bornAt.toFixed(3)))
-report('a batch sweeps rather than lighting at once', slotMoments.size === blockState.liveRuns.length, slotMoments.size + ' distinct moments for ' + blockState.liveRuns.length + ' characters')
+// A batch sits in the queue in document order, which is what lets the frame loop
+// take the next character in the text and nothing else.
+const blockQueued = queued(blockState)
+const blockOrdered = blockQueued.every((run, at) => at === 0 || blockQueued[at - 1].start <= run.start)
+report('a batch is queued in document order', blockQueued.length > 0 && blockOrdered, blockQueued.length + ' characters in order')
 
 // The case a reader reported: a short answer arrives a few characters at a time,
 // and then the rest appears in one go. The stream's commonest batch appends to
@@ -359,9 +379,9 @@ for (const piece of pieces) {
   // The runs this scan created, by identity: the painter compacts finished runs
   // out of the live list, so an index taken before the scan no longer names the
   // same place after it.
-  const known = new Set(shortState.liveRuns)
+  const known = new Set(queued(shortState))
   shortScan(new Set([shortBlock]), new Map([[shortBlock, [shortRecord]]]))
-  const added = shortState.liveRuns.filter((run) => !known.has(run))
+  const added = queued(shortState).filter((run) => !known.has(run))
   const born = added.map((run) => run.bornAt)
   const shortSnapshot = shortState.textSnapshots.get(shortBlock)
   pieceSpans.push({
@@ -379,12 +399,10 @@ const dropped = pieceSpans.filter((one) => one.text.replace(/\s+/g, '') !== one.
 report('every character of a short answer is queued', dropped.length === 0,
   dropped.length === 0 ? pieceSpans.map((one) => one.piece + '=' + one.chars).join(' ')
     : 'dropped in ' + dropped.map((one) => one.piece + ': got "' + one.text + '"').join('; '))
-const wrong = pieceSpans.filter((one) => one.chars > 0 && one.moments !== one.want)
-report('every piece of a short answer sweeps by position', wrong.length === 0,
-  pieceSpans.map((one) => one.piece + ':' + one.moments + '/' + one.chars).join(' '))
-const lastPiece = pieceSpans[pieceSpans.length - 1]
-report('the last piece of a short answer is not one moment', lastPiece.moments > 1 && lastPiece.span > 0,
-  lastPiece.moments + ' moments across ' + lastPiece.span.toFixed(1) + ' ms')
+const shortQueued = queued(shortState)
+const shortOrdered = shortQueued.every((run, at) => at === 0 || shortQueued[at - 1].start <= run.start)
+report('every piece of a short answer is queued in order', shortOrdered && shortQueued.length > 0,
+  shortQueued.length + ' characters, in order: ' + pieceSpans.map((one) => one.piece + '=' + one.chars).join(' '))
 
 // --- a container that stops streaming still finishes its fade ----------------
 // A short answer loses the streaming mark soon after its last characters, and
@@ -408,13 +426,13 @@ endScan(null)
 endState.clock = 500
 endTail.data += '最后一段写完就结束。'
 endScan(new Set([endBlock]), new Map([[endBlock, [{ type: 'characterData', target: endTail, addedNodes: [], removedNodes: [] }]]]))
-const queuedBeforeEnd = endState.liveRuns.length
+const queuedBeforeEnd = queued(endState).length
 // The host takes the mark off: the block is no longer streaming.
 endBlock.removeAttribute('data-streaming')
 streaming.length = 0
 endScan(null)
-report('a finished container keeps the fade it still owes', endState.liveRuns.length === queuedBeforeEnd && queuedBeforeEnd > 0,
-  queuedBeforeEnd + ' runs before the mark left, ' + endState.liveRuns.length + ' after')
+report('a finished container keeps the fade it still owes', queued(endState).length === queuedBeforeEnd && queuedBeforeEnd > 0,
+  queuedBeforeEnd + ' runs before the mark left, ' + queued(endState).length + ' after')
 
 // --- a table the host re-renders on every chunk ---------------------------
 // A markdown table is rebuilt cell by cell each time the answer grows: every text
@@ -458,7 +476,7 @@ const rowText = (row, cols) => {
 
 tableBlock.replaceChildren(...tableCells(8, 4))
 tableScan(null)
-const mountedRuns = tableState.liveRuns.length
+const mountedRuns = queued(tableState).length
 report('a table mounted whole fades its first rows', mountedRuns === cellText(8, 4).length, mountedRuns + ' runs for ' + cellText(8, 4).length + ' characters')
 
 const rounds = []
@@ -467,11 +485,11 @@ for (let extra = 1; extra <= 4; extra += 1) {
   tableClock += 40
   tableState.clock = tableClock
   tableBlock.replaceChildren(...tableCells(8 + extra, 4))
-  const known = new Set(tableState.liveRuns)
+  const known = new Set(queued(tableState))
   tableScan(new Set([tableBlock]), new Map([[tableBlock, []]]))
   rounds.push({
     want: rowText(7 + extra, 4).length,
-    got: tableState.liveRuns.filter((run) => !known.has(run)).length,
+    got: queued(tableState).filter((run) => !known.has(run)).length,
   })
 }
 report('every new row of a re-rendered table fades', rounds.every((one) => one.got === one.want),
@@ -483,19 +501,15 @@ report('every new row of a re-rendered table fades', rounds.every((one) => one.g
 // thousand characters and a hundred both finished their fade in the same fifth
 // of a second: the whole block appeared to be dumped. The spread now follows the
 // rate the curve computes, and every character gets its own moment on it.
-const spanOf = (state) => {
-  const born = state.liveRuns.map((run) => run.bornAt)
-  return born.length === 0 ? 0 : Math.max(...born) - Math.min(...born)
-}
-const blockSpan = spanOf(blockState)
-const blockStarts = new Set(blockState.liveRuns.map((run) => run.bornAt)).size
-report('a batch spreads in proportion to its size', blockSpan > 120, blockSpan.toFixed(0) + ' ms for ' + blockState.liveRuns.length + ' characters')
-report('every character of a batch has its own moment', blockStarts === blockState.liveRuns.length, blockStarts + ' starts for ' + blockState.liveRuns.length + ' characters')
+const blockFrames = drainFrames(blockState, blockPaint)
+report('a batch is drained over frames, not lit at once', blockFrames > 1, blockFrames + ' frames for ' + blockQueued.length + ' characters')
 
 // And the spread still has a ceiling, so a pathological dump — a restored
 // transcript, a rejected answer — does not take half a minute to settle.
 const hugeState = api.createRevealState()
-const hugeScan = api.createRevealScanner(hugeState, { publishRunColor: api.createRunColorPublisher(), paint: () => {} })
+const hugeHooks = api.createRevealHighlights(new Map(), globalThis.Highlight)
+const hugePaint = api.createRevealPainter(hugeState, { clearHighlights: hugeHooks.clearHighlights, showStep: hugeHooks.showStep, showPending: hugeHooks.showPending, publishRunColor: api.createRunColorPublisher(), keepLast: hugeHooks.keepLast })
+const hugeScan = api.createRevealScanner(hugeState, { publishRunColor: api.createRunColorPublisher(), paint: hugePaint })
 streaming.length = 0
 hugeScan(null)
 const hugeBlock = new FakeElement('div')
@@ -505,8 +519,9 @@ hugeScan(null)
 const hugeText = new FakeText('长'.repeat(4000))
 hugeBlock.appendChild(hugeText)
 hugeScan(new Set([hugeBlock]), new Map([[hugeBlock, [{ type: 'childList', target: hugeBlock, addedNodes: [hugeText], removedNodes: [] }]]]))
-const hugeSpan = spanOf(hugeState)
-report('a huge batch is still bounded in time', hugeSpan > 0 && hugeSpan <= 2400, hugeSpan.toFixed(0) + ' ms for ' + hugeState.liveRuns.length + ' characters')
+const hugeFrames = drainFrames(hugeState, hugePaint)
+report('a huge batch is still bounded in time', hugeFrames > 0 && hugeFrames * 16.7 <= 6000,
+  Math.round(hugeFrames * 16.7) + ' ms over ' + hugeFrames + ' frames for ' + queued(hugeState).length + ' characters')
 
 // A later batch never waits behind an earlier one: every arrival starts on the
 // clock as it stands, so the fade can never fall behind the host's layout.
@@ -528,13 +543,14 @@ const queueRecord = { type: 'characterData', target: queueTail, addedNodes: [], 
 queueState.clock = 1000
 queueTail.data += '第一小批。'
 queueScan(new Set([queueBlock]), new Map([[queueBlock, [queueRecord]]]))
-const firstBatchStart = Math.min(...queueState.liveRuns.map((run) => run.bornAt))
-// The clock stands still between the two batches: no frame ran.
+// A second batch keeps its place behind the first: the queue is what makes the
+// answer arrive in the order it was written.
+const firstBatchFirst = queued(queueState)[0]
 queueTail.data += '第二小批。'
 queueScan(new Set([queueBlock]), new Map([[queueBlock, [queueRecord]]]))
-const laterStarts = queueState.liveRuns.map((run) => run.bornAt).filter((born) => born > firstBatchStart)
-report('a later batch does not queue behind an earlier one', laterStarts.length > 0 && Math.min(...laterStarts) <= firstBatchStart + 120,
-  'later batch starts at ' + Math.min(...laterStarts).toFixed(1) + ' after a first at ' + firstBatchStart.toFixed(1))
+const queueNow = queued(queueState)
+report('a later batch queues behind the earlier one', queueNow[0] === firstBatchFirst && queueNow.length > 4,
+  queueNow.length + ' characters queued, the first still at the head')
 
 // --- a stalled frame advances the fade clock by one slice only --------------
 // The fade's age reads off a clock this engine advances, not off the wall: a
@@ -545,10 +561,26 @@ const stallColor = api.createRunColorPublisher()
 const stallState = api.createRevealState()
 const stallPaint = api.createRevealPainter(stallState, { clearHighlights: stallHook.clearHighlights, showStep: stallHook.showStep, showPending: stallHook.showPending, publishRunColor: stallColor, keepLast: stallHook.keepLast })
 const stallContainer = new FakeElement('div')
-stallState.liveRuns.push({ container: stallContainer, start: 0, length: 1, bornAt: 0, colorElement: null, group: 1 })
+stallState.pendingRuns.push({ container: stallContainer, start: 0, length: 1, bornAt: 0, colorElement: null })
 stallState.lastFrameAt = 1000
-stallPaint(1200, true)
-report('a stalled frame advances the fade clock by one slice', Math.round(stallState.clock) === 32, 'clock ' + stallState.clock.toFixed(1) + ' ms after a 200 ms gap')
+stallPaint(1040)
+report('a hitch advances the fade clock by one slice', Math.round(stallState.clock) === 32, 'clock ' + stallState.clock.toFixed(1) + ' ms after a 40 ms gap')
+
+const slowFrameState = api.createRevealState()
+const slowFrameHooks = api.createRevealHighlights(new Map(), globalThis.Highlight)
+const slowFramePaint = api.createRevealPainter(slowFrameState, { clearHighlights: slowFrameHooks.clearHighlights, showStep: slowFrameHooks.showStep, showPending: slowFrameHooks.showPending, publishRunColor: api.createRunColorPublisher(), keepLast: slowFrameHooks.keepLast })
+slowFrameState.pendingRuns.push({ container: new FakeElement('div'), start: 0, length: 1, bornAt: 0, colorElement: null })
+slowFrameState.lastFrameAt = 1000
+slowFramePaint(1120)
+report('a slow frame advances the fade clock by its own length', Math.round(slowFrameState.clock) === 120, 'clock ' + slowFrameState.clock.toFixed(1) + ' ms after a 120 ms gap')
+
+const hiddenState = api.createRevealState()
+const hiddenHooks = api.createRevealHighlights(new Map(), globalThis.Highlight)
+const hiddenPaint = api.createRevealPainter(hiddenState, { clearHighlights: hiddenHooks.clearHighlights, showStep: hiddenHooks.showStep, showPending: hiddenHooks.showPending, publishRunColor: api.createRunColorPublisher(), keepLast: hiddenHooks.keepLast })
+hiddenState.pendingRuns.push({ container: new FakeElement('div'), start: 0, length: 1, bornAt: 0, colorElement: null })
+hiddenState.lastFrameAt = 1000
+hiddenPaint(5000)
+report('a hidden page does not advance the fade clock', hiddenState.clock === 0, 'clock ' + hiddenState.clock.toFixed(1) + ' ms after a 4000 ms gap')
 
 // --- a slow stretch of frames does not stand the fade down --------------
 // The engine used to give way after eight slow frames and queue nothing while it
@@ -579,7 +611,7 @@ slowScan(null)
 const slowRecord = { type: 'characterData', target: slowTail, addedNodes: [], removedNodes: [] }
 slowTail.data += '这一批在卡顿之前到达。'
 slowScan(new Set([slowBlock]), new Map([[slowBlock, [slowRecord]]]))
-report('a batch fades before any stall', slowState.liveRuns.length > 0, slowState.liveRuns.length + ' runs')
+report('a batch fades before any stall', queued(slowState).length > 0, queued(slowState).length + ' runs')
 
 // Sixty frames at 200 ms each: far past the eight slow frames that used to make
 // the engine give way for 1.2 seconds of its own clock.
@@ -591,11 +623,11 @@ for (let frame = 0; frame < 60; frame += 1) {
 
 // An arrival in the middle of that stretch is queued like any other.
 slowTail.data += '卡顿期间到达的一批。'
-const knownInStall = new Set(slowState.liveRuns)
+const knownInStall = new Set(queued(slowState))
 slowScan(new Set([slowBlock]), new Map([[slowBlock, [slowRecord]]]))
-const queuedInStall = slowState.liveRuns.filter((run) => !knownInStall.has(run)).length
+const queuedInStall = queued(slowState).filter((run) => !knownInStall.has(run)).length
 report('an arrival during a slow stretch is still faded', queuedInStall > 0, queuedInStall + ' runs queued')
-report('a slow stretch does not empty the queue', slowState.liveRuns.length > 0, slowState.liveRuns.length + ' runs live')
+report('a slow stretch does not empty the queue', queued(slowState).length > 0, queued(slowState).length + ' runs live')
 
 // And the fade still finishes: the clock is a budget of drawn time, so the
 // characters run out of it over the frames that follow.
@@ -603,7 +635,7 @@ for (let frame = 0; frame < 60; frame += 1) {
   slowNow += 40
   slowPaint(slowNow)
 }
-report('the fade finishes after a slow stretch', slowState.liveRuns.length === 0, slowState.liveRuns.length + ' runs left')
+report('the fade finishes after a slow stretch', queued(slowState).length === 0, queued(slowState).length + ' runs left')
 report('nothing is left painted once the fade is over', slowRegistry.size === 0, slowRegistry.size + ' highlights registered')
 
 console.log(failures === 0 ? 'all checks passed' : failures + ' check(s) failed')

@@ -168,8 +168,39 @@ function createRevealPainter(state, hooks) {
     const previousFrameAt = state.lastFrameAt
     state.lastFrameAt = now
     const gap = previousFrameAt === 0 ? 0 : now - previousFrameAt
-    if (gap > 0 && gap < CHAT_REVEAL_HIDDEN_GAP_MS) state.clock += Math.min(gap, CHAT_REVEAL_MAX_FRAME_STEP_MS)
-    if (state.liveRuns.length === 0) {
+    // A frame the page is slow enough to produce is followed as it is, so the
+    // fade keeps its wall-clock length when the host is busy; a single hitch is
+    // still repaid over the frames that follow instead of in one jump.
+    const slice = gap >= CHAT_REVEAL_SLOW_FRAME_MS ? gap : Math.min(gap, CHAT_REVEAL_MAX_FRAME_STEP_MS)
+    if (gap > 0 && gap < CHAT_REVEAL_HIDDEN_GAP_MS) state.clock += slice
+    // Take this frame's characters off the head of the queue.
+    //
+    // The rate is the reference stream renderer's pressure curve: what is waiting
+    // sets the pace, so a few characters arriving at a time are drawn at a
+    // reader's speed and a burst is worked off faster — but always from the head,
+    // so what appears next is always the next thing in the text. The fractional
+    // remainder is carried in `queueDebt`, which is what makes a rate below one
+    // character a frame still advance smoothly instead of rounding to nothing.
+    const backlog = state.pendingRuns.length
+    if (backlog > 0 && gap > 0) {
+      const speedCps = Math.min(
+        CHAT_REVEAL_MAX_CPS,
+        CHAT_REVEAL_BASE_CPS + Math.pow(backlog, CHAT_REVEAL_ACCEL_EXPONENT) * CHAT_REVEAL_PRESSURE,
+      )
+      const earned = Math.max(0, state.queueDebt) + (speedCps * gap) / 1000
+      const revealChars = Math.min(backlog, Math.floor(earned))
+      state.queueDebt = revealChars >= backlog ? 0 : earned - revealChars
+      if (revealChars > 0) {
+        for (let at = 0; at < revealChars; at += 1) {
+          const run = state.pendingRuns[at]
+          if (run === undefined) break
+          run.bornAt = state.clock
+          state.liveRuns.push(run)
+        }
+        state.pendingRuns.splice(0, revealChars)
+      }
+    }
+    if (state.liveRuns.length === 0 && state.pendingRuns.length === 0) {
       clearHighlights()
       // Nothing is drawn any more, so the next fade must draw its steps again
       // whether or not its text index changed.
@@ -243,13 +274,11 @@ function createRevealPainter(state, hooks) {
         run.colorElement = element
       }
 
-      // A character whose turn has not come is not drawn at all, rather than
-      // drawn at the faintest step: the host lays a whole batch out in one frame,
-      // and showing all of it faint at once is the paragraph of grey placeholders
-      // a reader sees instead of an answer arriving character by character.
-      const step = age <= 0
-        ? pendingSlot
-        : Math.min(CHAT_REVEAL_STEPS - 1, Math.floor((age / CHAT_REVEAL_MS) * CHAT_REVEAL_STEPS))
+      // A character still in the queue is drawn in no colour at all, rather than
+      // at the faintest step: the host lays a whole batch out in one frame, and
+      // showing all of it faint at once is the paragraph of grey placeholders a
+      // reader sees instead of an answer arriving character by character.
+      const step = Math.min(CHAT_REVEAL_STEPS - 1, Math.floor((age / CHAT_REVEAL_MS) * CHAT_REVEAL_STEPS))
       const bucket = buckets[step]
       if (bucket === undefined) continue
       stepRuns[step].push(run)
@@ -263,6 +292,41 @@ function createRevealPainter(state, hooks) {
       bucket.push(segment)
     }
     state.liveRuns.length = kept
+    // The queue's own characters, drawn in no colour until their turn comes.
+    if (state.pendingRuns.length > 0) {
+      const waiting = buckets[pendingSlot]
+      let lastPendingContainer = null
+      let lastPendingIndex = 0
+      for (const run of state.pendingRuns) {
+        const snapshot = state.textSnapshots.get(run.container)
+        if (snapshot === undefined) continue
+        const entries = snapshot.entries
+        const end = run.start + run.length
+        let firstIndex
+        if (run.container === lastPendingContainer) {
+          let at = lastPendingIndex
+          while (at + 1 < entries.length && entries[at + 1].start <= run.start) at += 1
+          firstIndex = at
+        } else {
+          firstIndex = revealEntryAt(entries, run.start)
+        }
+        lastPendingContainer = run.container
+        lastPendingIndex = firstIndex
+        const firstEntry = entries[firstIndex]
+        if (firstEntry === undefined || firstEntry.start >= end) continue
+        const start = Math.max(0, run.start - firstEntry.start)
+        let lastNode = firstEntry.node
+        let lastEnd = Math.min(firstEntry.node.data.length, end - firstEntry.start)
+        for (let next = firstIndex + 1; next < entries.length; next += 1) {
+          const entry = entries[next]
+          if (entry === undefined || entry.start >= end) break
+          lastNode = entry.node
+          lastEnd = Math.min(entry.node.data.length, end - entry.start)
+        }
+        stepRuns[pendingSlot].push(run)
+        waiting.push({ startNode: firstEntry.node, start, endNode: lastNode, end: lastEnd })
+      }
+    }
     // A step's highlight is rewritten only when what it holds has changed. Its
     // characters sit in the same step for a whole step's length — 45 ms at the
     // current fade — so most frames find every list as it was. Writing them again
@@ -291,7 +355,10 @@ function createRevealPainter(state, hooks) {
     // Once a frame, after the steps are filled: another plugin may have
     // registered a highlight since the last one, and it would paint over these.
     keepLast()
-    if (state.liveRuns.length > 0) scheduleFrame()
+    // Keep the frame loop running while anything is still waiting, not only while
+    // something is mid-fade: the queue is advanced by this loop, so stopping it
+    // with a queue left would freeze the answer at its head.
+    if (state.liveRuns.length > 0 || state.pendingRuns.length > 0) scheduleFrame()
     else clearHighlights()
   }
 

@@ -42,7 +42,22 @@ const CHAT_REVEAL_MAX_CPS = 600
  * REVEAL_FLOOR of their colour until their turn comes, so a queue that lasts is
  * a block the reader watches settle, not a blank region.
  */
+const CHAT_REVEAL_LATENCY_SOFT_MS = 600
+/** The longest one batch may take to walk past, whatever its size. */
 const CHAT_REVEAL_BATCH_SPREAD_MAX_MS = 1600
+/**
+ * The shortest gap between two characters' turns.
+ *
+ * A spread is laid evenly across a batch, so a rate above one character a frame
+ * puts several characters in the same frame — they then start their fade together
+ * and read as one block arriving. Measured at the rate's ceiling: a twelve
+ * character batch had ten characters starting in one frame, which is what a
+ * reader sees as two sentences fading in at the same moment. A character is one
+ * frame's worth of reveal at least, so the sweep is never faster than the display
+ * can draw it. The backlog then takes longer to clear, which is the honest trade:
+ * text that arrives faster than it can be shown has to wait.
+ */
+const CHAT_REVEAL_MIN_SPACING_MS = 16.7
 /** Folding rewrites a still-streaming container; skip it until the host's mutations settle. */
 const CHAT_REVEAL_FOLD_QUIET_MS = 400
 /** Oversized batches are shown without reveal. */
@@ -59,11 +74,23 @@ const CHAT_REVEAL_NOMINAL_FRAME_MS = 16.7
  * `performance.now()`: a long task, a GC pause or a heavy paint otherwise hands
  * the next frame a couple of hundred milliseconds at once, every queued
  * character jumps forward in age together, and the answer reads as if it had
- * been dumped. Thirty-two milliseconds is the same clamp the follow spring
- * applies, so text and scroll advance in the same units and a stall is repaid
- * over the frames that follow it instead of in one.
+ * been dumped.
+ *
+ * The clamp is per frame, so it has to be read against the frame rate it runs
+ * at. At 60 Hz, 32 ms is two frames' worth and a 360 ms fade takes 360 ms. During
+ * a tool call the host's frames take 50 ms and more: the same clamp then gives a
+ * fade of twelve frames, which is over two seconds of text standing half
+ * transparent — measured, a 60-character answer went from 1486 ms to 2216 ms with
+ * 50 ms of work per frame, and that is what a reader sees as the answer stalling.
+ *
+ * So the clock follows the frame rate the page is actually achieving: a frame
+ * that took 120 ms advances the fade by 120 ms, minus a little so that a single
+ * hitch does not read as a jump. A stall past HIDDEN_GAP is a hidden page and
+ * counts for nothing, as before.
  */
 const CHAT_REVEAL_MAX_FRAME_STEP_MS = 32
+/** Past this, a frame's slice is followed as it is: the page is slow, not hitching. */
+const CHAT_REVEAL_SLOW_FRAME_MS = 48
 /** A gap this long is a hidden page (rAF stopped), not a busy main thread. */
 const CHAT_REVEAL_HIDDEN_GAP_MS = 1000
 /** The most characters the rewritten middle may hold and still be diffed. */
@@ -85,6 +112,19 @@ function createRevealState() {
      */
     clock: 0,
     lastFrameAt: 0,
+    /**
+     * Characters that have arrived but whose turn has not come, in document order.
+     *
+     * This is a queue, not a set of appointments: every frame takes the first N of
+     * them and starts their fade. Appointments were the earlier model — each
+     * character was given a start time when it was scanned — and a burst is several
+     * scans inside one frame, so every one of them read the same clock and the
+     * batches faded in parallel, out of order. A queue cannot: the head is the next
+     * character in the text, whatever else arrived alongside it.
+     */
+    pendingRuns: [],
+    /** The fraction of a character the queue has earned but not yet spent. */
+    queueDebt: 0,
     cancelPaintFrame: null,
     /** Bumped whenever a container's text index is rewritten; the painter skips a step whose text changed. */
     snapshotRevision: 0,
@@ -237,6 +277,8 @@ function createRevealScanner(state, hooks) {
     if (session !== null && session !== state.sessionId) {
       state.sessionId = session
       state.liveRuns.length = 0
+      state.pendingRuns.length = 0
+      state.queueDebt = 0
       state.textSnapshots = new WeakMap()
       state.foldQuietUntil = new WeakMap()
       state.liveContainers = []
@@ -261,7 +303,8 @@ function createRevealScanner(state, hooks) {
       const draining = []
       for (const gone of state.liveContainers) {
         if (live.has(gone)) continue
-        if (state.liveRuns.some((run) => run.container === gone)) {
+        if (state.liveRuns.some((run) => run.container === gone)
+          || state.pendingRuns.some((run) => run.container === gone)) {
           draining.push(gone)
           continue
         }
@@ -277,6 +320,14 @@ function createRevealScanner(state, hooks) {
           kept += 1
         }
         state.liveRuns.length = kept
+        let queued = 0
+        for (let index = 0; index < state.pendingRuns.length; index += 1) {
+          const run = state.pendingRuns[index]
+          if (run === undefined || vanished.has(run.container)) continue
+          state.pendingRuns[queued] = run
+          queued += 1
+        }
+        state.pendingRuns.length = queued
       }
       // The list keeps the ones that are still draining, so the next pass sees
       // them leave and releases their snapshots then.
@@ -338,6 +389,24 @@ function createRevealScanner(state, hooks) {
           }
         }
         state.liveRuns.length = kept
+        // A queued character is waiting for a turn in text that just moved under
+        // it, so its place is shifted the same way; one whose own text was
+        // rewritten is dropped, exactly as its live counterpart is.
+        let queued = 0
+        for (let index = 0; index < state.pendingRuns.length; index += 1) {
+          const run = state.pendingRuns[index]
+          if (run === undefined) continue
+          if (run.container !== container || run.start + run.length <= prefix) {
+            state.pendingRuns[queued] = run
+            queued += 1
+            continue
+          }
+          if (run.start >= stableFrom) {
+            state.pendingRuns[queued] = { ...run, start: run.start + shift }
+            queued += 1
+          }
+        }
+        state.pendingRuns.length = queued
       }
       // The reader just folded something: this change came from that reflow,
       // not from the model emitting characters.
@@ -351,7 +420,7 @@ function createRevealScanner(state, hooks) {
       // the queue can hold. Dropping it whole is what made an answer that arrives
       // in large pieces — a summarisation, a restored block — show no fade at all,
       // while the same characters arriving a few at a time faded normally.
-      const available = Math.max(0, CHAT_REVEAL_ACTIVE_LIMIT - state.liveRuns.length)
+      const available = Math.max(0, CHAT_REVEAL_ACTIVE_LIMIT - state.liveRuns.length - state.pendingRuns.length)
       /**
        * This rewrite is too large to align character by character, so only the
        * text it added at the end is faded.
@@ -481,41 +550,20 @@ function createRevealScanner(state, hooks) {
               touchedElements.add(element)
               hooks.publishRunColor(element)
             }
-            const run = { container, start: offset, length: character.length, bornAt: now, colorElement: element }
-            state.liveRuns.push(run)
+            const run = { container, start: offset, length: character.length, bornAt: 0, colorElement: element }
+            state.pendingRuns.push(run)
             createdRuns.push(run)
             offset += character.length
           }
         }
       }
-      // The pace is set by everything still waiting, not by this batch alone. A
-      // fast stream delivers many small batches, and each one measured on its own
-      // reads as "a few characters" and gets the base rate.
-      const batchChars = createdRuns.length - batchStart
-      const waiting = Math.max(1, state.liveRuns.length)
-      const revealCps = Math.min(
-        CHAT_REVEAL_MAX_CPS,
-        CHAT_REVEAL_BASE_CPS + Math.pow(waiting, CHAT_REVEAL_ACCEL_EXPONENT) * CHAT_REVEAL_PRESSURE,
-      )
-      const batchMs = revealCps <= 0 ? 0 : ((batchChars / revealCps) * 1000)
-      const spreadMs = Math.min(batchMs, CHAT_REVEAL_BATCH_SPREAD_MAX_MS)
-      // Every character gets its own moment, laid evenly across the spread: the
-      // rate above is a rate per character, so cutting the batch into a fixed
-      // number of slots is what made a block mounted whole sweep past in one
-      // burst — a thousand characters and a hundred shared the same sixteen
-      // moments, and the larger batch ran ten times faster than the curve said.
-      // The cost does not follow: the paint buckets these runs by age into a
-      // fixed number of steps, so more distinct moments make a smoother wave, not
-      // more highlight ranges.
-      const spacing = batchChars <= 1 ? 0 : spreadMs / (batchChars - 1)
-      // Every batch starts on the clock as it stands: a character never waits
-      // behind a batch that arrived before it.
-      for (let rank = 0; rank < batchChars; rank += 1) {
-        const run = createdRuns[batchStart + rank]
-        if (run === undefined) continue
-        run.bornAt = now + Math.round(rank * spacing)
-      }
     }
+    // Nothing is stamped here. A character joins the queue and the frame loop
+    // takes it from the head when the queue has earned it — one place decides the
+    // order, and that place is the queue itself (71-reveal.js). Stamping a start
+    // time here meant several batches arriving inside one frame all read the same
+    // clock and faded in parallel, and no rule applied to the stamp could put the
+    // text back in order afterwards.
     if (createdRuns.length === 0) return
     // A new character has to carry the faintest step within the same frame: a
     // scheduled frame would leave one frame of full-strength text, which the eye
