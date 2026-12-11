@@ -356,6 +356,8 @@ function createRevealScanner(state, hooks) {
     }
     if (containers.length === 0) return
     const createdRuns = []
+    /** Every element this scan is about to fade, published as one batch at the end. */
+    const batchElements = []
     for (const container of containers) {
       const batchStart = createdRuns.length
       const previous = state.textSnapshots.get(container)
@@ -562,7 +564,7 @@ function createRevealScanner(state, hooks) {
             }
             if (element !== null && !touchedElements.has(element)) {
               touchedElements.add(element)
-              hooks.publishRunColor(element)
+              batchElements.push(element)
             }
             const run = { container, start: offset, length: character.length, bornAt: 0, colorElement: element }
             state.pendingRuns.push(run)
@@ -572,6 +574,9 @@ function createRevealScanner(state, hooks) {
         }
       }
     }
+    // One call for the whole scan: the publisher reads every colour before it writes
+    // any, which is the difference between one style recalculation and one per span.
+    if (batchElements.length > 0) hooks.publishRunColor(batchElements)
     // Nothing is stamped here. A character joins the queue and the frame loop
     // takes it from the head when the queue has earned it — one place decides the
     // order, and that place is the queue itself (71-reveal.js). Stamping a start

@@ -33,6 +33,8 @@ const VENDOR_PREFS_KEY = '__DSH_CHAT_SMOOTH_PREFS__'
 const REVEAL_RUN_ATTR = 'data-dsh-motion-reveal-run'
 /** Reads the fade's own colour off an element. */
 const REVEAL_COLOR_VAR = '--dsh-motion-reveal-color'
+/** Names which generated rule carries an element's colour. */
+const REVEAL_COLOR_KEY_ATTR = 'data-dsh-motion-reveal-c'
 /** One highlight per step, registered once and re-filled every frame. */
 const REVEAL_HIGHLIGHT_PREFIX = 'dsh-motion-reveal-'
 /** The characters whose turn has not come yet: drawn in no colour, so they appear one by one. */
