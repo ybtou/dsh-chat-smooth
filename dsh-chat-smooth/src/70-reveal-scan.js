@@ -258,7 +258,19 @@ function revealTextSlice(entries, from, until) {
 function readContainerEntries(container) {
   const entries = []
   let length = 0
-  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
+  // A tool call, a process body or a service report inside the turn is a status
+  // display, not the answer's prose: the host rewrites one whole whenever it updates,
+  // and its text is never something a reader wants to see written out character by
+  // character. Measured on the real page, one conversation carried twenty-eight of
+  // them inside three streaming containers, so they were most of what this walk read
+  // — on every update, for text that is skipped anyway.
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+    acceptNode(textNode) {
+      const parent = textNode.parentElement
+      if (parent !== null && parent.closest(DOM.PROCESS_BODY) !== null) return NodeFilter.FILTER_REJECT
+      return NodeFilter.FILTER_ACCEPT
+    },
+  })
   let node = walker.nextNode()
   while (node !== null) {
     const textNode = node

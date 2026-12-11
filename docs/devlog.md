@@ -1,5 +1,92 @@
 # devlog
 
+## 2026-12-11 · 服务报告卡顿：文本索引把状态卡片也算进去了（**本次提交**）
+
+**拿到的真实数据**（`DSHDIAG`，宿主只把渲染层未捕获错误写进日志，借此在真实页面取证）：
+
+```json
+{"why":"process-seen","processBodies":28,"biggestProcessNodes":36,"streaming":3,
+ "followingTail":1,"highlights":"pending:19","queue":19,"live":0,
+ "transform":"translate3d(0px, 4.0678px, 0px)","fromBottom":0}
+```
+
+**推翻了我上一轮的猜测**：我原以为是「容器节点数太大」而加了 2400 节点预算——但实测
+单个服务报告卡片最大只有 **36 个文本节点**，那条预算永远不会触发，是无效改动，已删除。
+
+**真正的原因**：一个会话里有 **28 个** `[data-step-process-body]`（工具调用／服务报告／
+思考行），它们都在 `[data-streaming]` 容器内部。宿主每次更新都把其中一个整块重写，而
+`readContainerEntries` 会把容器里**所有**文本节点重新索引一遍——包括这些卡片的状态文字，
+而它们本来就不该淡入。
+
+**改法**：`createTreeWalker` 加 `acceptNode`，跳过 `DOM.PROCESS_BODY` 子树。
+
+**实测**（90 帧流式，每帧同时重写一个卡片）
+
+| | 平均帧耗时 | 最差帧 |
+|---|---|---|
+| 改前（28 卡片） | **15.88ms** | 38.60ms |
+| 改后（28 卡片） | **5.38ms** | 10.50ms |
+| 无卡片（对照） | 5.38ms | — |
+
+**快 2.7–3 倍**，且 15.88ms 正卡在一帧预算（16.7ms）边缘——这就是「服务报告时卡顿」。
+
+**门禁**：check/build/smoke/verify 全绿，`client.js` 415,980 字节。
+
+**问题 2 仍在等数据**：`fade-missing` / `follow-gone` 两个条件还没触发过。诊断只用于取证，已移除，不进入版本库。
+
+**已实测确认**（用户：提交）。
+
+## 2026-12-11 · 取证：服务报告卡顿与任务后动效消失（**已推翻**）
+
+用户报了两个新问题，之前没有提过：
+
+1. **任务执行中，模型返回服务报告时卡顿**
+2. **任务结束后输出时，逐字淡入消失、平滑滚动消失、还有输出停顿**
+
+### 已取得的真实页面数据
+
+`[renderer.client]` 的未捕获错误是宿主唯一会写进日志的渲染层通道，用它在真实页面
+抛一次快照（`DSHDIAG`），拿到第一个数据点：
+
+```json
+{"streaming":3,"flowChildren":3,"followingTail":1,"marked":6,"colored":82,
+ "highlights":"pending:33 0:6 1:5 3:2 2:9 4:0 5:0 6:0 7:0",
+ "queue":33,"live":22,"transform":"","fromBottom":0,"newestNodes":2,"newestChars":0}
+```
+
+**正常场景下淡入与平滑滚动都在工作**：`pending:33` 加五个 step 有内容、`followingTail:1`、
+离底 0。所以两个问题都只在特定场景出现。
+
+### 一条改动：超大容器不再淡入
+
+`[data-step-process-body]`（工具调用／服务报告）在 `[data-streaming]` 内部，因此会被扫描。
+这类卡片是状态显示，宿主每次更新都整块重写，索引与 diff 都随节点数增长。
+
+```js
+const CHAT_REVEAL_MAX_TEXT_NODES = 2400
+if (entries.length > CHAT_REVEAL_MAX_TEXT_NODES) { /* 记录快照后跳过 */ }
+```
+
+**门槛按文本节点数，不是字符数**：纯文本回答无论多长都是 1 个节点，永不触发；120 行高亮
+代码块约 960 节点，仍在淡入（已实测 covered 2320）。平滑滚动完全不受这条影响——它看列高。
+
+**2400 是估计值**——后来实测卡片只有 36 个文本节点，这条预算无效，已删除（见下一条）。
+
+### 诊断改成条件触发
+
+一次性快照已用掉，现在只在四种情况记录，且只记一次：
+
+| 触发 | 对应症状 |
+|---|---|
+| `fade-missing`：有 streaming、队列非空、无任何 step 高亮 | 淡入消失 |
+| `follow-gone`：有 streaming 但 `[data-chat-following-tail]` 被撤 | 平滑滚动消失 |
+| `backing-up`：队列 > 300 | 卡顿 |
+| `process-seen`：首次出现工具调用容器 | 量卡片的真实节点数 |
+
+**门禁**：check/build/smoke/verify 全绿，`client.js` 416,379 字节。
+
+**结论**：预算无效，已删除。诊断代码随之移除，不进入版本库。
+
 ## 2026-12-11 · 1000 字跟不上：帧循环被饿死（**本次提交**）
 
 **根因**：扫描每次都先 `cancelPaintFrame()` 取消已排队的真实帧，再同步重绘，然后重新排队。
