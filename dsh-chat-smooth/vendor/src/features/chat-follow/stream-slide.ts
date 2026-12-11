@@ -2,7 +2,7 @@ import { CHAT_RUNNING_SELECTOR, CONVERSATION_SCROLL_SELECTOR, DISCLOSURE_HEADER_
 import { observeMarker, observeMatches, observeSize } from '@dsh-smooth-chat/engine/bus'
 import { conversationColumn } from '@dsh-smooth-chat/engine/chat-dom'
 import { requestFrame } from '@dsh-smooth-chat/engine/frame'
-import { readerScrollPosition, readerScrollRevision, SCROLL_EASE_LEAD_PX, writeScroll } from '@dsh-smooth-chat/engine/scroll-owner'
+import { readerScrollPosition, readerScrollRevision, writeScroll } from '@dsh-smooth-chat/engine/scroll-owner'
 import { stepSpring } from '@dsh-smooth-chat/engine/spring'
 import { FOLLOW_HOLD_ATTR } from '../../constants'
 import { motionReduced } from '../../core/prefs'
@@ -21,6 +21,17 @@ const NOMINAL_FRAME_MS = 16.7
  */
 const LANDING_PX = 0.1
 const LANDING_VELOCITY_PX_PER_SEC = 1
+/**
+ * The most the column may trail where the host put it.
+ *
+ * The offset is what the reader sees as the answer arriving late: while it stands
+ * at N pixels, the text they are reading is N pixels below the truth. A stream can
+ * grow faster than the spring pays back — measured, 24px a frame against the
+ * spring's 8px — and then the offset would climb to the full lead and stay there,
+ * which is an answer permanently half a screen behind. Past this the slide lands
+ * and starts again, so the lag stays inside one comfortable screenful.
+ */
+const LAG_MAX_PX = 240
 
 /**
  * The slide running now: the distance still standing between the column and
@@ -95,6 +106,8 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
    * The slide running now, or null when the column stands where the host put it.
    */
   let glide: RunningSlide | null = null
+  /** The column's height as the slide last saw it; the growth a frame is measured against. */
+  let height = 0
   /** The previous frame's timestamp, for the interval; zero when no frame has run yet. */
   let glideAt = 0
   /** The column the hold mark (FOLLOW_HOLD_ATTR) is on, or null while no door holds it. */
@@ -225,29 +238,25 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
    * is the compositor's own property: writing it here costs no layout, which is
    * why no scroll position and no box is asked for.
    *
-   * The distance is written on whole device pixels, not whole CSS pixels. At a
-   * fractional display scale — 125%, the usual Windows setting — a whole CSS pixel
-   * is one and a quarter device pixels, so rounding in CSS pixels still lands the
-   * glyphs on a different subpixel each frame and they are anti-aliased again
-   * sixty times a second: the text shimmers while it moves. A scroll position is
-   * on the device grid as well, so this puts the slide back on the grid the host's
-   * own scrolling already uses.
+   * `translate3d` rather than `translateY`, and the distance is *not* rounded.
+   * The 3-D form puts the column on the compositor, where a layer is sampled at a
+   * subpixel offset instead of being rasterised again — so a fractional distance
+   * is drawn as a fractional distance and the glyphs are not re-anti-aliased each
+   * frame. Rounding was tried and removed: while an answer streams the offset
+   * spends most of its time near zero, and a rounded offset flickers between 0 and
+   * 1px from one frame to the next, which is the slight upward tick a reader sees.
    */
-  const devicePixelRatio = () => (globalThis.devicePixelRatio ?? 1) || 1
   const writeOffset = (running: RunningSlide) => {
-    const scale = devicePixelRatio()
-    const offset = Math.round(running.lag * scale) / scale
-    if (offset === 0) {
+    const offset = running.lag
+    // Below a visible sliver there is nothing to draw, and leaving the property
+    // off keeps the column out of the compositor while no slide is running.
+    if (offset < 0.05) {
       running.flow.style.removeProperty('transform')
       for (const counter of running.counters) {
         if (counter.isConnected) counter.style.removeProperty('transform')
       }
       return
     }
-    // `translate3d` rather than `translateY`: the 3-D form puts the column on the
-    // compositor, so a frame of the slide moves the layer instead of rasterising
-    // the whole transcript again. With the offset on whole pixels the layer is
-    // drawn once and moved, which is the difference between a slide and a flicker.
     running.flow.style.transform = `translate3d(0, ${offset}px, 0)`
     for (const counter of running.counters) {
       if (!counter.isConnected) continue
@@ -292,7 +301,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
    *
    * A new growth mid-flight is only a wider gap to the same destination: the
    * spring keeps the velocity it carries, so a burst is glided as far as
-   * SCROLL_EASE_LEAD_PX and no farther, and the distance never outgrows the
+   * LAG_MAX_PX and no farther, and the distance never outgrows the
    * pace the pieces arrive at. The live turn's row is pinned to the scroller's
    * bottom (chat-wait.css) and would ride the column's offset, so it gets the
    * same offset reversed, written in the same frame: the two cancel and it stands.
@@ -322,30 +331,35 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
   }
 
   /**
-   * Fold the host's own position write into the offset the column carries.
+   * Fold this frame's growth into the offset the column carries.
    *
-   * The offset exists to undo a write that pushed the content up: it has to move
-   * by exactly what the host wrote, in whichever direction it wrote. A downward
-   * write widens the gap the spring is closing; an upward one narrows it, and
-   * taking it out of the carried distance is what keeps the column from standing
-   * a whole batch below the tail and then snapping back — the small up-and-down
-   * a reader sees while an answer streams.
+   * The measure is the column's own border box, not the change in `scrollTop`.
+   * A transform extends the scroller's overflow by exactly its offset, so the
+   * `scrollHeight` the host pins against already contains the offset standing
+   * right now: the distance the position moved is the growth *plus* whatever the
+   * spring paid back, and adding that back every frame compounds — measured, the
+   * offset climbed 22 → 67 → 90 → 158px while the answer streamed, and the
+   * picture a reader saw went up and down by about twenty pixels a frame. A
+   * border box is a layout size: no transform of the element changes it, so the
+   * growth read here is the growth and nothing else.
+   *
+   * A negative growth narrows the offset the same way, which is what a re-render
+   * that replaces a taller row does.
    */
-  const applyHostMove = (flow: HTMLElement, scroller: Element | null, moved: number) => {
-    if (moved === 0) return
+  const applyGrowth = (flow: HTMLElement, scroller: Element | null, grew: number) => {
+    if (grew === 0) return
     if (glide !== null && glide.flow === flow) {
-      const next = Math.min(SCROLL_EASE_LEAD_PX, glide.lag + moved)
+      const next = Math.min(LAG_MAX_PX, glide.lag + grew)
       if (next <= 0) {
-        // The host has already given back everything this slide was holding, so
-        // there is nothing left to hand to the scroll position as well.
+        // The growth has already given back everything this slide was holding.
         landSlide(false)
         return
       }
       glide.lag = next
       return
     }
-    // Only a downward write leaves content that needs putting back.
-    if (moved > 0) startSlide(flow, scroller, Math.min(SCROLL_EASE_LEAD_PX, moved))
+    // Only growth leaves content that needs putting back.
+    if (grew > 0) startSlide(flow, scroller, Math.min(LAG_MAX_PX, grew))
   }
 
   /** Take the hold mark off the column carrying it. */
@@ -397,6 +411,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     stopSlide()
     column = flow
     armed = false
+    height = 0
     lastScrollTop = null
     lastReaderRevision = 0
     if (flow === null) return
@@ -447,6 +462,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
    */
   const onResize = (entries: ResizeObserverEntry[]) => {
     const flow = column
+    let grew = 0
     for (const entry of entries) {
       if (flow === null || entry.target !== flow) continue
       const box = blockSize(entry)
@@ -454,20 +470,20 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
       // the baseline a later growth is measured against, never a growth itself.
       if (!armed) {
         armed = true
+        height = box
         const scroller = flow.closest(CONVERSATION_SCROLL_SELECTOR)
         lastScrollTop = scroller?.scrollTop ?? 0
         lastReaderRevision = scroller === null ? 0 : readerScrollRevision(scroller)
         continue
       }
+      grew += box - height
+      height = box
     }
     const scroller = flow?.closest(CONVERSATION_SCROLL_SELECTOR) ?? null
     const scrollTop = scroller?.scrollTop ?? null
     const previousScrollTop = lastScrollTop
     const revision = scroller === null ? 0 : readerScrollRevision(scroller)
     const readerMoved = revision !== lastReaderRevision
-    // Sibling rows can change the pin by less or more than the column grew.
-    // Compensate the host's actual position write, not only the column's delta.
-    const moved = lastScrollTop === null || scrollTop === null ? 0 : scrollTop - lastScrollTop
     lastScrollTop = scrollTop
     lastReaderRevision = revision
     holdCheck()
@@ -485,7 +501,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     // dropping it in one frame is the jump a reader sees. A slide that stops being
     // wanted finishes its own decay and lands.
     if (!slideWanted(flow)) return
-    applyHostMove(flow, scroller, moved)
+    applyGrowth(flow, scroller, grew)
   }
 
   return {
