@@ -297,6 +297,8 @@ function createRevealPainter(state, hooks) {
       const waiting = buckets[pendingSlot]
       let lastPendingContainer = null
       let lastPendingIndex = 0
+      /** The last queued segment drawn, so adjacent ones merge into one range. */
+      let previousWaiting = null
       for (const run of state.pendingRuns) {
         const snapshot = state.textSnapshots.get(run.container)
         if (snapshot === undefined) continue
@@ -323,8 +325,27 @@ function createRevealPainter(state, hooks) {
           lastNode = entry.node
           lastEnd = Math.min(entry.node.data.length, end - entry.start)
         }
-        stepRuns[pendingSlot].push(run)
-        waiting.push({ startNode: firstEntry.node, start, endNode: lastNode, end: lastEnd })
+        // Every queued character is drawn in the same colour, so a whole run of them
+        // is one range, not one range each. Without this merge a thousand waiting
+        // characters register a thousand ranges, and that is rebuilt on every frame
+        // of the answer: measured at 196 registrations a frame, each one a repaint
+        // of the region the reader is trying to read.
+        //
+        // Only ranges that end in the node the next one starts in can merge: the
+        // end offset is counted from the end node, so a range that spans on into
+        // another node would have its end written in the wrong node's coordinates,
+        // and the highlight would stop covering the text it was meant to hide.
+        if (previousWaiting !== null
+          && lastNode === firstEntry.node
+          && previousWaiting.startNode === firstEntry.node
+          && previousWaiting.endNode === firstEntry.node
+          && previousWaiting.end === start) {
+          previousWaiting.end = lastEnd
+          continue
+        }
+        const segment = { startNode: firstEntry.node, start, endNode: lastNode, end: lastEnd }
+        previousWaiting = segment
+        waiting.push(segment)
       }
     }
     // A step's highlight is rewritten only when what it holds has changed. Its
@@ -333,15 +354,24 @@ function createRevealPainter(state, hooks) {
     // anyway repaints the whole faded region every frame, which is what a reader
     // scrolling during an answer sees as the text shimmering: the layer under the
     // scroll is rebuilt while the compositor is still moving it.
-    const textChanged = state.paintedRevision !== state.snapshotRevision
+    //
+    // The comparison is the segments themselves, not the container's revision. The
+    // host appends text on nearly every frame of an answer, so a revision that
+    // moves whenever the container does means the whole region — every step, every
+    // already-settled character — is re-registered every frame, and each of those
+    // is a repaint the reader sees as a flicker. The settled steps do not care that
+    // the container grew: their ranges are the same nodes at the same offsets.
     for (let step = 0; step <= CHAT_REVEAL_STEPS; step += 1) {
-      const runs = stepRuns[step]
-      const before = state.paintedStepRuns[step]
-      const same = !textChanged && before !== undefined && before.length === runs.length
-        && runs.every((run, at) => before[at] === run)
-      state.paintedStepRuns[step] = runs
-      if (same) continue
       const list = buckets[step]
+      const before = state.paintedStepRuns[step]
+      const same = before !== undefined && before.length === list.length
+        && list.every((segment, at) => {
+          const held = before[at]
+          return held !== undefined && held.startNode === segment.startNode
+            && held.endNode === segment.endNode && held.start === segment.start && held.end === segment.end
+        })
+      state.paintedStepRuns[step] = list
+      if (same) continue
       const ranges = list.map((segment) => new StaticRange({
         startContainer: segment.startNode,
         startOffset: segment.start,

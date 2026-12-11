@@ -32,6 +32,8 @@ const LANDING_VELOCITY_PX_PER_SEC = 1
  * and starts again, so the lag stays inside one comfortable screenful.
  */
 const LAG_MAX_PX = 240
+/** Frames a refused landing's offset waits for its claim before it is dropped. */
+const GIVE_BACK_ATTEMPTS = 30
 
 /**
  * The slide running now: the distance still standing between the column and
@@ -102,6 +104,8 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
   let lastScrollTop: number | null = null
   /** The held position's revision at that batch: new travel alone may use the owner's absolute position. */
   let lastReaderRevision = 0
+  /** A landing whose scroll write was refused, waiting for the claim to clear. */
+  let retryGiveBack: { flow: HTMLElement, counters: HTMLElement[], lag: number, attempts: number } | null = null
   /**
    * The slide running now, or null when the column stands where the host put it.
    */
@@ -188,7 +192,19 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
       // Down the page by exactly what was pushed down: the content keeps the place
       // the eye last saw it in. A position that would go above the top cannot take
       // the whole distance, and the rest is dropped with the transform.
-      if (scroller !== null) writeScroll(scroller, Math.max(0, scroller.scrollTop - running.lag), 'reader')
+      if (scroller !== null) {
+        const accepted = writeScroll(scroller, Math.max(0, scroller.scrollTop - running.lag), 'reader')
+        // A refused write leaves that distance unpaid. Removing the transform anyway
+        // pulls the whole column up by it, and the next pin from the host pushes it
+        // back down: one visible bounce per landing, at the moment the answer stops
+        // growing — already-settled characters twitch while the rest is written. So
+        // the offset stays until it can be handed over, and a frame tries again.
+        if (!accepted) {
+          retryGiveBack = { flow: running.flow, counters: running.counters, lag: running.lag, attempts: 0 }
+          scheduleGiveBack()
+          return
+        }
+      }
     }
     // The offset is removed, never written back to a value read earlier: that
     // value may be another slide's, and restoring it would leave the column
@@ -197,6 +213,45 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     for (const counter of running.counters) {
       if (counter.isConnected) counter.style.removeProperty('transform')
     }
+  }
+
+  /**
+   * Hand a refused landing's offset over on a later frame.
+   *
+   * The claim that refused it is usually the reader's own, and it clears within a
+   * frame or two of the reader's gesture ending. Only after that has been given a
+   * fair chance is the offset dropped, because a column left standing at a distance
+   * nothing will pay back is worse than the bounce this is here to remove.
+   */
+  const scheduleGiveBack = () => {
+    const pending = retryGiveBack
+    if (pending === null) return
+    if (pending.attempts >= GIVE_BACK_ATTEMPTS) {
+      retryGiveBack = null
+      pending.flow.style.removeProperty('transform')
+      for (const counter of pending.counters) {
+        if (counter.isConnected) counter.style.removeProperty('transform')
+      }
+      return
+    }
+    requestFrame({
+      write() {
+        const state = retryGiveBack
+        if (state !== pending) return
+        state.attempts += 1
+        const scroller = pending.flow.closest(CONVERSATION_SCROLL_SELECTOR)
+        if (scroller !== null
+          && writeScroll(scroller, Math.max(0, scroller.scrollTop - pending.lag), 'reader')) {
+          retryGiveBack = null
+          pending.flow.style.removeProperty('transform')
+          for (const counter of pending.counters) {
+            if (counter.isConnected) counter.style.removeProperty('transform')
+          }
+          return
+        }
+        scheduleGiveBack()
+      },
+    })
   }
 
   /** End the running slide where it is: the column and its counter-slid elements land at rest together. */
