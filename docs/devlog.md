@@ -1,6 +1,44 @@
 # devlog
 
-## 2026-12-12 · 合并 `dev` 进 `ci`：带上 `dev.12`–`dev.17` 的全部改动（**本次提交**，`0.3.0-ci.1`）
+## 2026-12-12 · 审查：`dev.12`–`dev.17` 的改动在 0.3.0-alpha.1 上是否成立（**无代码改动**）
+
+`ci` 之前那份核对（`b5c33f3`）是在 `dev.11` 的代码上做的。本次把 `dev` 合进来之后，
+逐面重核「`dev.12`–`dev.17` 新增或改动的东西有没有用到 0.3.0 上变了的东西」。
+对照源：`dsh-v0.3.0-alpha.1` tag（`.debug/ref-harness-030`）与已安装的 0.2.3-alpha.4 `app.asar`。
+
+**先看风险面有多大**：这 6 个提交**没有新增任何宿主选择器**——diff 里出现的 13 个 `data-*`
+全是删掉的死代码，唯一新增的属性是插件自己的 `data-dsh-motion-reveal-c`。
+新增的平台 API 只有 `createTreeWalker` 和 `StaticRange`，都是标准 Web API，与宿主版本无关。
+
+### 逐面结论
+
+| 面 | 0.3.0-alpha.1 | 怎么核的 |
+|---|---|---|
+| 插件读取的宿主属性（50 个） | **全部存在**，没有一个是 0.3.0 删掉的 | `.debug/audit-host-attrs.mjs` 扫 9528 个宿主源文件 |
+| 插件写入的标记（49 个） | **无一与宿主重名**，前缀也不撞 | `.debug/audit-mark-collisions.mjs`；宿主 0.2.3 用 1247 个 `data-*`、0.3.0 用 1040 个 |
+| `window.__ModuleLoader__.load({ id, factory })` | **未变** | 宿主自己的测试夹具插件就是这个形状 |
+| `inject` 的两个包 | **都在**，包名未变 | `packages/client/ui-conversation`、`packages/client/ui-chat` |
+| `data-step-process-body`（`dev` 新依赖） | **在**，`ChatGroupSeat.tsx:203` | 里面包着 `data-chat-flow`，位置关系没变 |
+| `data-ds-dark-theme`（明暗主题） | **在**，仍在 `<body>` 上 | `shell-theme.js` 的 `toggleAttribute` |
+| `data-chat-flow` 不唯一 | **不是 0.3.0 新引入的** | 0.2.3 里组内容同样带 `data-chat-flow=""`，两个版本形状一致；顶层列在 DOM 顺序上先出现 |
+
+### 审查中纠正的四处误报（都是我的工具/判断问题，不是适配问题）
+
+- `data-typing` 不是选择器，是配置值 `'typing'`（光标动效的模式名）。
+- `data-text` / `data-in` / `data-lexical-editor` 是正则从 `data-textpreview-url`、`data-install-registry`
+  这类长名字里截出来的。
+- `data-ds-dark-theme`、`data-composer-composing` 一开始报「没找到」——宿主用
+  `toggleAttribute('…')` 写，不是 JSX 属性语法，脚本有盲点。
+- `data-current-subcall` 在 0.2.3 和 0.3.0 **都不存在**：`chat-rise.ts:33` 的注释写明是上游为
+  0.2.3 之前留的兼容判断，两个版本上都是永不匹配的死分支。不是回归。
+
+**结论**：`dev.12`–`dev.17` 的改动不依赖任何 0.3.0 上变了的东西。合并后的 `ci`（`c1a9931`）
+源码与 `dev` 完全一致，门禁全绿。
+
+**未验证**：以上都是对着源码核对，0.3.0-alpha.1 尚未安装到 profile，**没有在真实页面上跑过**。
+源码核对能排除「选择器失配」，排除不了运行时行为差异。
+
+## 2026-12-12 · 合并 `dev` 进 `ci`：带上 `dev.12`–`dev.17` 的全部改动（**已提交 `c1a9931`**，`0.3.0-ci.1`）
 
 `ci` 之前只有一个提交（`b5c33f3`），且只改了 `engines`、版本号和 devlog——没有任何源码适配。
 那份核对是在 `dev.11` 的代码上做的。本次把 `dev` 的 6 个提交合进来，源码全部自动合并、无冲突；
