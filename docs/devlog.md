@@ -1,5 +1,60 @@
 # devlog
 
+## 2026-12-12 · 适配范围收到 0.3.0：`0.3.0-alpha.1`–`0.3.0`，不再声明 0.2.x（**已提交**，`0.3.0-ci.2`，**未在真实页面实测**）
+
+**改了什么**：`engines.dsh` 由 `^0.2.3-alpha.4 || ^0.3.0-alpha.1` 改为
+`>=0.3.0-alpha.1 <0.4.0-0`。版本 `0.3.0-ci.1` → `0.3.0-ci.2`，lockfile 用
+`npm install --package-lock-only` 同步。**没有改任何源码。**
+
+**为什么是源码零改动**：`ci` 分支此前三个提交（`b5c33f3`、`37e671e`、`4275367`）本来就只动过
+`package.json`、`package-lock.json` 和这份 devlog——所谓「0.3.0-alpha.1 适配」只是放宽了声明范围，
+源码与 `dev` 一行不差。所以这次也没有「0.2.2 / 0.2.3 的适配代码」可撤：源码里没有按宿主版本分支的
+逻辑，唯一和 0.2.3 绑定的就是声明里那一段，这次去掉了。
+
+**「撤销 0.2.2 的适配」没有可撤的对象**：本分支的声明从未包含 0.2.2。
+`vendor/src/contracts/dom.ts` 头部注释写着「as dsh 0.2.2-rc.5 through 0.3.0 ship it」，
+那只是说这些选择器是从 0.2.2 起读出来的，不是兼容分支。
+
+### 核对（对着 rc1 的实际构建产物，不是源码）
+
+本机已装 `@deepseek-ai/dsh-desktop 0.3.0-rc.1`
+（`E:\IDE_DeepSeek\DeepSeek Harness\resources\app.asar`）。产物是宿主真正发到页面的东西，
+所以全部核对都在它上面做，`0.3.0-alpha.1` 的产物作对照。
+
+| 面 | rc1 对 alpha.1 | 怎么核的 |
+|---|---|---|
+| 插件读取的 43 个宿主属性 | **全部存在**，没有一个是 rc1 删掉的；也没有本来就失配的死选择器 | `.debug/audit-host-attrs.cjs`，扫 204 个 client bundle |
+| `__ModuleLoader__.load({ id, factory })` | 未变，不注册就报 `loaded without registering` | `dsh-client-modules` |
+| 同一 id 注册两次 | 仍抛 `duplicate factory registration` | 同上 |
+| `engines.dsh` 判定 | 未变：`semver.satisfies(v, range, { includePrerelease: true })` | `dsh-app-boot/lib/index.js` |
+| `data-streaming` 所在层级 | 未变，仍在 `AssistantMarkdown` 的根 `div` | `dsh-client-ui-chat` |
+| 流式 markdown 渲染 | 未变：`StreamingRenderer` + `IncrementalMarkdownParser`，`UNSTABLE_TAIL_BLOCKS = 2` | `dsh-client-ui-primitives` |
+| 跟随门禁、滚动容器、工具卡片、流行、输入框 | 写入元素与相邻属性**逐字相同** | `data-chat-following-tail`、`data-conversation-scroll`、`data-step-process-body`、`data-chat-flow-kind`、`data-composer-input` |
+| 宿主自己写滚动 | 未变：`scrollTop=` 10 处、`scrollTo(` 4 处、`behavior: smooth` 2 处、`overflowAnchor` 2 处 | `ui-chat` 与 `ui-conversation` 的产物计数 |
+
+### 范围的两个边界，都是实测出来的
+
+用宿主自带的 `semver 7.8.5`、同样的 `includePrerelease: true` 验的：
+
+| 宿主 | 结果 |
+|---|---|
+| `0.2.2-rc.5`、`0.2.3-alpha.4`、`0.2.3` | **拒载** |
+| `0.3.0-alpha.1`、`0.3.0-rc.1`、`0.3.0`、`0.3.1`、`0.3.9` | **加载** |
+| `0.4.0-alpha.1`、`0.4.0` | **拒载** |
+
+**上界必须写 `<0.4.0-0`**：写成 `<0.4.0` 时，带 `includePrerelease` 的判定会把
+`0.4.0-alpha.1` 放进来——实测确认。以后收到别的范围也要按这个写。
+
+**门禁**：check / build / verify / smoke 全绿，`client.js` 产物内 `API_VERSION = '0.3.0-ci.2'`。
+
+### 未验证
+
+- **没有在 rc1 的真实页面上跑过。** 以上全部是对着产物的静态核对，能排除「选择器失配」，
+  排除不了运行时行为差异。
+- **`dev` 和 `ci` 不能同时装进一个 profile**：包名和加载 id 相同，宿主会抛
+  `duplicate factory registration`。装 `ci` 之前先把 profile 里指向 `dev` 的 junction 换掉。
+- 这次改动之后 `ci` 的产物在 0.2.3 宿主上会被拒载，这是预期行为。
+
 ## 2026-12-12 · 审查（续）：引擎在 0.3.0-alpha.1 上能否正常工作（**无代码改动**）
 
 上一条核的是「选择器有没有失配」。这条核的是「加载后引擎会不会正常跑」——对着 0.3.0 的
