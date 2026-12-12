@@ -22,18 +22,30 @@ const NOMINAL_FRAME_MS = 16.7
 const LANDING_PX = 0.1
 const LANDING_VELOCITY_PX_PER_SEC = 1
 /**
- * The most the column may trail where the host put it.
+ * The most the column may be held back for characters that are not drawn yet.
  *
- * The offset is what the reader sees as the answer arriving late: while it stands
- * at N pixels, the text they are reading is N pixels below the truth. A stream can
- * grow faster than the spring pays back — measured, 24px a frame against the
- * spring's 8px — and then the offset would climb to the full lead and stay there,
- * which is an answer permanently half a screen behind. Past this the slide lands
- * and starts again, so the lag stays inside one comfortable screenful.
+ * The cap above is about how far a slide may trail the host's pin; this one is about
+ * how far the column may be parked while the fade catches up, and the two answer
+ * different questions. A fence landing mid-stream needs the whole of its height
+ * carried, or it blinks into place; the fade needs the queue's height and no more,
+ * and holding it by a screen turned one batch into a long push down and walk back.
  */
-const LAG_MAX_PX = 240
+const HOLD_BACK_MAX_PX = 120
 /** Frames a refused landing's offset waits for its claim before it is dropped. */
 const GIVE_BACK_ATTEMPTS = 30
+/**
+ * A single frame's growth past which the change is a re-layout, not a stream.
+ *
+ * A stream grows the column a line at a time. Something larger in one frame is
+ * markdown reflowing — a fence landing, a table mounting — and it still wants a
+ * slide: the reader would rather see the new block come up than blink into place.
+ * Only a growth larger than the viewport cannot be slid at all, because there is no
+ * distance on screen to travel, so that one is accepted outright.
+ *
+ * This was 240 and a fence arriving mid-stream jumped 494 pixels: bigger than the
+ * threshold, so it was accepted whole, on top of an offset already standing.
+ */
+const STRUCTURAL_GROWTH_PX = 120
 /**
  * Characters left waiting inside the viewport before the column is held back.
  *
@@ -428,12 +440,12 @@ export function createStreamSlide(options: {
    * (`charHeight`), so a code block's lines and a table's cells count for what
    * they take, and nothing here forces a layout.
    *
-   * Capped at LAG_MAX_PX for the reason that cap gives: a queue the reveal is
+   * Capped at HOLD_BACK_MAX_PX for the reason that cap gives: a queue the reveal is
    * still working through must not leave the answer half a screen behind.
    */
   const holdBack = () => {
     const beyond = Math.max(0, pendingChars() - HOLD_BACK_FREE_CHARS)
-    return Math.min(LAG_MAX_PX, beyond * charHeight * HOLD_BACK_SHARE)
+    return Math.min(HOLD_BACK_MAX_PX, beyond * charHeight * HOLD_BACK_SHARE)
   }
 
   /**
@@ -441,7 +453,7 @@ export function createStreamSlide(options: {
    *
    * A new growth mid-flight is only a wider gap to the same destination: the
    * spring keeps the velocity it carries, so a burst is glided as far as
-   * LAG_MAX_PX and no farther, and the distance never outgrows the
+   * STRUCTURAL_GROWTH_PX and no farther, and the distance never outgrows the
    * pace the pieces arrive at. The live turn's row is pinned to the scroller's
    * bottom (chat-wait.css) and would ride the column's offset, so it gets the
    * same offset reversed, written in the same frame: the two cancel and it stands.
@@ -488,13 +500,30 @@ export function createStreamSlide(options: {
    */
   const applyGrowth = (flow: HTMLElement, scroller: Element | null, grew: number) => {
     if (grew === 0) return
+    // A growth this large in one frame is a re-layout, not a stream: markdown
+    // mounting a table, a list and a fence at once reflows the column by a screen or
+    // more. Holding that back pushes the answer down by the whole of it and then
+    // walks it back over the next second — measured, the offset sat at 240 px
+    // (240) for the entire fade and the picture drifted backwards 0.7 px over ninety
+    // frames while 37 reversals of about a pixel each passed through it. What the
+    // reader sees is the column bobbing.
+    //
+    // The host's pin is already the new place for the column, and a slide cannot
+    // make a screenful of new content slide: the distance is larger than the screen.
+    // So it is accepted, and the next streamed growth slides from there.
+    if (grew > STRUCTURAL_GROWTH_PX) {
+      landSlide(false)
+      const landed = scroller?.scrollTop ?? null
+      if (landed !== null) lastScrollTop = landed
+      return
+    }
     if (glide !== null && glide.flow === flow) {
       // Only the growth is taken here, exactly as it was: the host has already
       // pinned the end by this much, so this distance and the growth cancel and
       // the settled text does not move. The queue's own distance is not added
       // here — it is the spring's destination (see `holdBack`), and a jump to it
       // would be content dropping the moment a batch lands.
-      const next = Math.min(LAG_MAX_PX, glide.lag + grew)
+      const next = Math.min(STRUCTURAL_GROWTH_PX, glide.lag + grew)
       if (next <= 0) {
         // The growth has already given back everything this slide was holding.
         landSlide(false)
@@ -510,7 +539,7 @@ export function createStreamSlide(options: {
       return
     }
     // Only growth leaves content that needs putting back.
-    if (grew > 0) startSlide(flow, scroller, Math.min(LAG_MAX_PX, grew))
+    if (grew > 0) startSlide(flow, scroller, Math.min(STRUCTURAL_GROWTH_PX, grew))
   }
 
   /** Take the hold mark off the column carrying it. */
