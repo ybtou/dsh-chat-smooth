@@ -137,6 +137,16 @@ const CHAT_REVEAL_HIDDEN_GAP_MS = 1000
 const CHAT_REVEAL_REWRITE_DIFF_BUDGET = 4096
 /** The most characters a diffed rewrite may add and still animate. */
 const CHAT_REVEAL_LOCAL_REWRITE_LIMIT = 64
+/**
+ * How far apart two text indices' node counts may be and still be compared node by
+ * node.
+ *
+ * The comparison pairs the n-th node of one with the n-th of the other, which is
+ * right while the text is cut much the same way. Colouring a code block turns one
+ * node into thousands, so nothing pairs and the whole block reads as rewritten.
+ * Past this gap the common prefix is found in the text instead.
+ */
+const CHAT_REVEAL_RECUT_NODES = 64
 
 function createRevealState() {
   return {
@@ -265,13 +275,28 @@ function readContainerEntries(container) {
   // character. Measured on the real page, one conversation carried twenty-eight of
   // them inside three streaming containers, so they were most of what this walk read
   // — on every update, for text that is skipped anyway.
-  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
-    acceptNode(textNode) {
-      const parent = textNode.parentElement
-      if (parent !== null && parent.closest(DOM.PROCESS_BODY) !== null) return NodeFilter.FILTER_REJECT
-      return NodeFilter.FILTER_ACCEPT
-    },
-  })
+  //
+  // The container is asked first whether it holds one at all. Asking each text node —
+  // `closest()` walks the node's ancestors and matches a selector — cost 2.4 ms of
+  // the frame in which a streamed code block is coloured at once, over nothing: a
+  // coloured block is three thousand text nodes and holds no process body. With the
+  // question asked once, the walk is the plain walker's 0.2 ms, and a container that
+  // does hold a body still skips it.
+  const bodies = container.querySelectorAll(DOM.PROCESS_BODY)
+  let walker
+  if (bodies.length === 0) {
+    walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
+  } else {
+    const skip = new Set(bodies)
+    walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+      acceptNode(textNode) {
+        for (let at = textNode.parentElement; at !== null && at !== container; at = at.parentElement) {
+          if (skip.has(at)) return NodeFilter.FILTER_REJECT
+        }
+        return NodeFilter.FILTER_ACCEPT
+      },
+    })
+  }
   let node = walker.nextNode()
   while (node !== null) {
     const textNode = node
@@ -312,6 +337,18 @@ function appendRevealSnapshot(previous, records) {
   if (!data.startsWith(tail.data)) return null
   previous.entries[index] = { node: tail.node, start: tail.start, data }
   return { length: tail.start + data.length, entries: previous.entries }
+}
+
+/**
+ * The text an index spells, joined.
+ *
+ * For the cases compared in the text rather than node by node; a few thousand
+ * characters joined is nothing next to the alignment it can save.
+ */
+function revealTextOf(entries) {
+  let text = ''
+  for (const entry of entries) text += entry.data
+  return text
 }
 
 /**
@@ -426,8 +463,16 @@ function createRevealScanner(state, hooks) {
       // runs at all; a rewrite is read off the nodes, where a node that kept its
       // place and its text carries unchanged characters.
       const isAppend = appended !== null
-      const prefix = isAppend ? beforeLength : (previous === undefined ? 0 : commonPrefixOf(previous, entries))
-      const suffix = isAppend ? 0 : (previous === undefined ? 0 : commonSuffixOf(previous, entries, prefix))
+      // Unless the nodes were cut differently. Colouring a code block turns its one
+      // text node into thousands; a re-wrapped line turns several into one. Node by
+      // node nothing matches from the first pair, so read that way the colouring of
+      // a streamed block was a rewrite of the whole block: every run it held was
+      // dropped — measured just before and after, 4447 characters fading and 2653
+      // queued became 4 and 91, the rest arriving at full strength. The text itself
+      // barely moved, so the prefix and suffix are found in the text instead.
+      const recut = !isAppend && previous !== undefined && Math.abs(previous.entries.length - entries.length) > CHAT_REVEAL_RECUT_NODES
+      const prefix = isAppend ? beforeLength : recut ? commonHead(revealTextOf(previous.entries), revealTextOf(entries)) : (previous === undefined ? 0 : commonPrefixOf(previous, entries))
+      const suffix = isAppend || recut ? 0 : (previous === undefined ? 0 : commonSuffixOf(previous, entries, prefix))
       const stableFrom = beforeLength - suffix
       const shift = length - beforeLength
       if (!isAppend && previous !== undefined) {

@@ -179,6 +179,27 @@ function createRunColorPublisher() {
   }
 }
 
+/**
+ * Whether the text between two offsets of a container's index is all whitespace.
+ *
+ * @param entries - the container's text index, in document order.
+ * @param from - the offset the earlier segment ends at.
+ * @param to - the offset the later one starts at.
+ */
+function blankBetween(entries, from, to) {
+  if (to < from) return false
+  for (let index = revealEntryAt(entries, from); index < entries.length; index += 1) {
+    const entry = entries[index]
+    if (entry === undefined || entry.start >= to) break
+    const begin = Math.max(from, entry.start)
+    const end = Math.min(to, entry.start + entry.data.length)
+    for (let at = begin - entry.start; at < end - entry.start; at += 1) {
+      if (entry.data.charCodeAt(at) > 32) return false
+    }
+  }
+  return true
+}
+
 /** The frame loop, with the engine's timestamps in `state`. */
 function createRevealPainter(state, hooks) {
   const { clearHighlights, publishRunColor, showStep, showPending, keepLast } = hooks
@@ -505,12 +526,22 @@ function createRevealPainter(state, hooks) {
       const bucket = buckets[step]
       if (bucket === undefined) continue
       stepRuns[step].push(run)
+      // Two of this step's characters merge into one range when the only text
+      // between them is whitespace. Whitespace has no glyph, so covering it draws
+      // nothing, and a highlight's cost is its ranges: a code block is one text node
+      // while it streams and three thousand once it is coloured, and the characters
+      // fading through it went from a handful of ranges to fifteen hundred in the
+      // frame it was coloured — measured, 74 ms. The queue leaves whitespace out, so
+      // neighbouring characters are never adjacent and a stricter test never merged.
       const previous = drawn[step]
-      if (previous !== null && lastNode === firstEntry.node && previous.endNode === firstEntry.node && previous.end === start) {
+      if (previous !== null && previous.container === run.container && previous.endAt <= run.start
+        && blankBetween(entries, previous.endAt, run.start)) {
+        previous.endNode = lastNode
         previous.end = lastEnd
+        previous.endAt = end
         continue
       }
-      const segment = { startNode: firstEntry.node, start, endNode: lastNode, end: lastEnd }
+      const segment = { container: run.container, startNode: firstEntry.node, start, endNode: lastNode, end: lastEnd, endAt: end }
       drawn[step] = segment
       bucket.push(segment)
     }
@@ -560,15 +591,21 @@ function createRevealPainter(state, hooks) {
         // end offset is counted from the end node, so a range that spans on into
         // another node would have its end written in the wrong node's coordinates,
         // and the highlight would stop covering the text it was meant to hide.
+        //
+        // The same test as the steps', and for the same reason: the queue is in
+        // document order, so the characters of this run follow the last segment's
+        // with nothing queued between them, and the only text there can be is
+        // whitespace — which no glyph is drawn for.
         if (previousWaiting !== null
-          && lastNode === firstEntry.node
-          && previousWaiting.startNode === firstEntry.node
-          && previousWaiting.endNode === firstEntry.node
-          && previousWaiting.end === start) {
+          && previousWaiting.container === run.container
+          && previousWaiting.endAt <= run.start
+          && blankBetween(entries, previousWaiting.endAt, run.start)) {
+          previousWaiting.endNode = lastNode
           previousWaiting.end = lastEnd
+          previousWaiting.endAt = end
           continue
         }
-        const segment = { startNode: firstEntry.node, start, endNode: lastNode, end: lastEnd }
+        const segment = { container: run.container, startNode: firstEntry.node, start, endNode: lastNode, end: lastEnd, endAt: end }
         previousWaiting = segment
         waiting.push(segment)
       }

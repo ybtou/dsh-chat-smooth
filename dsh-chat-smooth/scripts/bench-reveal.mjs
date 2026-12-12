@@ -170,12 +170,36 @@ function run(withRecords) {
   return { ms, chars: tail.data.length, runs: state.liveRuns.length }
 }
 
-const rebuild = run(false)
-const incremental = run(true)
+// Each arm is short — tens of milliseconds — so one arm's time is at the mercy of
+// whatever else the process does in that moment: a collection, a tiering step, a
+// timer. Measured once, the same build gave a ratio of 1.0x on one run and 3.9x on
+// the next. So the arms are interleaved several times and each reports its median,
+// and the first round is dropped: it carries the JIT warm-up, which would otherwise
+// be charged to whichever arm happened to run first.
+const ROUNDS = Number(process.env.BENCH_ROUNDS ?? 7)
+const rebuildTimes = []
+const incrementalTimes = []
+for (let round = 0; round < ROUNDS; round += 1) {
+  // Alternate which arm goes first, so a drift across the run cannot favour one.
+  const first = round % 2 === 0 ? false : true
+  for (const withRecords of [first, !first]) {
+    const result = run(withRecords)
+    if (round === 0) continue
+    ;(withRecords ? incrementalTimes : rebuildTimes).push(result.ms)
+  }
+}
+const median = (list) => {
+  const sorted = [...list].sort((a, b) => a - b)
+  return sorted[Math.floor(sorted.length / 2)]
+}
+const rebuildMs = median(rebuildTimes)
+const incrementalMs = median(incrementalTimes)
+const chars = rebuildTimes.length === 0 ? 0 : PIECES * CHUNK.length
 
 console.log('container: ' + NODES + ' text nodes, ' + PIECES + ' streamed pieces of ' + CHUNK.length + ' chars')
-console.log('answer length reached: ' + rebuild.chars + ' chars')
+console.log('answer length reached: ' + chars + ' chars')
+console.log('rounds: ' + (ROUNDS - 1) + ' measured per arm, interleaved, first round dropped as warm-up')
 console.log('')
-console.log('index rebuilt per piece : ' + rebuild.ms.toFixed(1) + ' ms total, ' + (rebuild.ms / PIECES).toFixed(3) + ' ms/piece')
-console.log('index reused per piece  : ' + incremental.ms.toFixed(1) + ' ms total, ' + (incremental.ms / PIECES).toFixed(3) + ' ms/piece')
-console.log('ratio                   : ' + (rebuild.ms / incremental.ms).toFixed(1) + 'x')
+console.log('index rebuilt per piece : ' + rebuildMs.toFixed(1) + ' ms total, ' + (rebuildMs / PIECES).toFixed(3) + ' ms/piece')
+console.log('index reused per piece  : ' + incrementalMs.toFixed(1) + ' ms total, ' + (incrementalMs / PIECES).toFixed(3) + ' ms/piece')
+console.log('ratio                   : ' + (rebuildMs / incrementalMs).toFixed(1) + 'x')
