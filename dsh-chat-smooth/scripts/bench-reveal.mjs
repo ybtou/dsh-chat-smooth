@@ -145,8 +145,8 @@ function makeScan(container) {
   const registry = new Map()
   const { clearHighlights, showStep, showPending, keepLast } = api.createRevealHighlights(registry, globalThis.Highlight)
   const publishRunColor = api.createRunColorPublisher()
-  const paint = api.createRevealPainter(state, { clearHighlights, showStep, showPending, publishRunColor, keepLast })
-  const scan = api.createRevealScanner(state, { publishRunColor, paint })
+  const { paint: paint, cover: cover } = api.createRevealPainter(state, { clearHighlights, showStep, showPending, publishRunColor, keepLast })
+  const scan = api.createRevealScanner(state, { publishRunColor, paint, cover })
   return { state, scan, container }
 }
 

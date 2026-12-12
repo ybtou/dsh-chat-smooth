@@ -41,8 +41,6 @@ const REVEAL_HIGHLIGHT_PREFIX = 'dsh-motion-reveal-'
 const REVEAL_PENDING_HIGHLIGHT = 'dsh-motion-reveal-pending'
 /** A probe host or a stand-in fragment: the shared bus must not treat it as page change. */
 const QUIET_ATTR = 'data-dsh-motion-quiet'
-/** Keeps a probe or a one-shot fragment out of every page query. */
-const IGNORE_ATTR = 'data-dsh-motion-ignore'
 
 /**
  * The motions this bundle carries, each switched independently. The flight and
@@ -135,10 +133,6 @@ function subscribePrefs(listener) {
   }
 }
 
-function notifyEnvironmentChange() {
-  for (const listener of prefListeners.slice()) listener()
-}
-
 /** Report a failure where it happened; the bus and the frame isolate their callers. */
 function reportError(error) {
   if (typeof globalThis.reportError === 'function') {
@@ -152,7 +146,6 @@ function reportError(error) {
 
 function markQuiet(element) {
   element.setAttribute(QUIET_ATTR, '')
-  element.setAttribute(IGNORE_ATTR, '')
   return element
 }
 

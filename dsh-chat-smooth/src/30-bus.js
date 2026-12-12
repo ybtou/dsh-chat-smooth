@@ -1,5 +1,5 @@
 /**
- * One mutation observer and one size observer for every motion here.
+ * One mutation observer for every motion here.
  *
  * Each motion subscribes to a root it cares about; the bus keeps a single
  * MutationObserver per root and routes one batch to its subscribers, so four
@@ -8,6 +8,9 @@
  * painted, so a large mount never runs every subscriber inside one frame.
  * Nodes marked QUIET carry this bundle's own probes and stand-ins and are
  * dropped before routing.
+ *
+ * Box watching lives with the vendored half (`vendor/src/engine/size-bus.ts`),
+ * which is the only side that needs it.
  */
 const SYNC_BATCH_WEIGHT = 100
 const DISPATCH_BUDGET_MS = 8
@@ -233,78 +236,4 @@ function subscribeMutations(root, options, callback) {
     state.pending.length = 0
     BUS_ROOTS.delete(root)
   }
-}
-
-/**
- * Watch one element's box.
- *
- * `afterHost` makes the observer run after the host's own: ResizeObserver
- * callbacks run in creation order, and this bundle's growth reading has to run
- * after the host has already pinned the tail, inside the same frame and before
- * it paints.
- */
-const SIZE_OBSERVERS = new Map()
-
-function observeSize(element, callback, options) {
-  const afterHost = options !== undefined && options.afterHost === true
-  const key = afterHost ? 'afterHost' : 'plain'
-  let entry = SIZE_OBSERVERS.get(key)
-  if (entry === undefined) {
-    entry = { observer: null, targets: new Map() }
-    SIZE_OBSERVERS.set(key, entry)
-  }
-  const known = entry.targets.get(element)
-  const subscribers = known ?? []
-  subscribers.push(callback)
-  entry.targets.set(element, subscribers)
-  if (afterHost && known === undefined) {
-    // Recreated for every new target, on purpose.
-    //
-    // ResizeObserver callbacks run in the order their observers were made. The
-    // host makes its own when it mounts the column, and pins the tail from it;
-    // this bundle has to run after that pin inside the same frame and before the
-    // frame paints, or the growth it measures has not been scrolled for yet. A
-    // subscription made at install time would run before the host's and see no
-    // movement at all, and the correction would land a frame late — the content
-    // would jump up with the pin and then be pushed back down and glided, which
-    // is the down-then-up the reader sees.
-    if (entry.observer !== null) entry.observer.disconnect()
-    entry.observer = new ResizeObserver((records) => {
-      for (const record of records) {
-        const list = entry.targets.get(record.target)
-        if (list === undefined) continue
-        for (const listener of list.slice()) {
-          try { listener([record]) } catch (error) { reportError(error) }
-        }
-      }
-    })
-    for (const target of entry.targets.keys()) entry.observer.observe(target)
-    return () => releaseSizeSubscription(entry, element, callback)
-  }
-  if (entry.observer === null) {
-    entry.observer = new ResizeObserver((records) => {
-      for (const record of records) {
-        const list = entry.targets.get(record.target)
-        if (list === undefined) continue
-        for (const listener of list.slice()) {
-          try { listener([record]) } catch (error) { reportError(error) }
-        }
-      }
-    })
-  }
-  entry.observer.observe(element)
-  return () => releaseSizeSubscription(entry, element, callback)
-}
-
-function releaseSizeSubscription(entry, element, callback) {
-  const list = entry.targets.get(element)
-  if (list === undefined) return
-  const at = list.indexOf(callback)
-  if (at >= 0) list.splice(at, 1)
-  if (list.length > 0) return
-  entry.targets.delete(element)
-  if (entry.observer !== null) entry.observer.unobserve(element)
-  if (entry.targets.size > 0) return
-  if (entry.observer !== null) entry.observer.disconnect()
-  entry.observer = null
 }

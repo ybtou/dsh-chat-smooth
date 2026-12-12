@@ -3,8 +3,9 @@
  *
  * The reveal is a change of the text's own alpha, not a swap of colours.
  * `::highlight()` accepts no opacity, so the alpha rides on `color`, one rule per
- * step, written in the stylesheet. Eight steps across the fade already read as
- * continuous, and every step is another rule the page re-matches.
+ * step, written in the stylesheet. How many steps there are — and why — is said
+ * where the rules are built, in 05-styles.js; every step is another rule the page
+ * re-matches.
  *
  * The engine keeps its scope inside the streaming containers: the observer only
  * looks at what changes inside one, and a container that is not streaming is
@@ -12,7 +13,6 @@
  */
 /** The fade's length; characters arrive many per second, so a fade as short as an entrance's reads as a swap. */
 const CHAT_REVEAL_MS = motionMs('--dsh-claude-duration-stream-fade')
-const CHAT_REVEAL_STEPS = 8
 /**
  * The reveal follows how fast the answer is actually arriving, the way the reference
  * stream renderer does — `useSmoothStreamContent` in `Laplace-bit/dsh-smooth-stream`,
@@ -30,7 +30,6 @@ const CHAT_REVEAL_STEPS = 8
  * character, so the fade never stalls on a fractional remainder.
  */
 const CHAT_REVEAL_MIN_CPS = 20
-const CHAT_REVEAL_MAX_CPS = 180
 const CHAT_REVEAL_MAX_FLUSH_CPS = 400
 /** The pace the reveal starts at, before any arrival has been measured. */
 const CHAT_REVEAL_SEED_CPS = 64
@@ -43,60 +42,26 @@ const CHAT_REVEAL_LIVE_LAG_CHARS = 32
 const CHAT_REVEAL_CATCHUP_SECONDS = 0.15
 /** How long after the last arrival the answer still counts as being written. */
 const CHAT_REVEAL_ACTIVE_WINDOW_MS = 280
-/** How long after that the queue is draining rather than being written. */
-const CHAT_REVEAL_SETTLE_AFTER_MS = 360
 /** The pace an idle queue drains at, as a floor and as a multiple of the arrival rate. */
-const CHAT_REVEAL_FLUSH_CPS = 140
+const CHAT_REVEAL_IDLE_CPS = 140
 const CHAT_REVEAL_IDLE_MULTIPLE = 1.8
-/**
- * The longest a whole batch may be spread over.
- *
- * A batch is spread by the rate above, and the spread is what a reader sees as
- * the block arriving: with a short ceiling, a thousand characters and a hundred
- * both swept past in the same fifth of a second, and the rate the curve computed
- * for the larger one was thrown away. The ceiling is what keeps a pathological
- * dump — a restored transcript, a rejected answer — from taking half a minute,
- * not what paces an answer.
- *
- * A long spread is safe here in a way it would not be for a reveal that writes
- * characters itself: these characters are already laid out and are drawn at
- * REVEAL_FLOOR of their colour until their turn comes, so a queue that lasts is
- * a block the reader watches settle, not a blank region.
- */
-const CHAT_REVEAL_LATENCY_SOFT_MS = 600
-/** The longest one batch may take to walk past, whatever its size. */
-const CHAT_REVEAL_BATCH_SPREAD_MAX_MS = 1600
-/**
- * The shortest gap between two characters' turns.
- *
- * A spread is laid evenly across a batch, so a rate above one character a frame
- * puts several characters in the same frame — they then start their fade together
- * and read as one block arriving. Measured at the rate's ceiling: a twelve
- * character batch had ten characters starting in one frame, which is what a
- * reader sees as two sentences fading in at the same moment. A character is one
- * frame's worth of reveal at least, so the sweep is never faster than the display
- * can draw it. The backlog then takes longer to clear, which is the honest trade:
- * text that arrives faster than it can be shown has to wait.
- */
-const CHAT_REVEAL_MIN_SPACING_MS = 16.7
 /** Folding rewrites a still-streaming container; skip it until the host's mutations settle. */
 const CHAT_REVEAL_FOLD_QUIET_MS = 400
-/** Oversized batches are shown without reveal. */
+/** Oversized batches are cut to what the queue can hold, not shown whole. */
 const CHAT_REVEAL_BURST_LIMIT = 10000
 /**
  * Bound all overlapping batches together, before allocating character segments.
  *
- * This was 2048, and it is what made a code block "偶发" appear faster than it
- * faded: a block arriving while a long paragraph had already filled the queue was
- * cut to whatever room was left, and the rest was shown solid. Measured with the
- * real artifact, a 40-line block on an empty queue faded entirely, the same block
- * on a queue of 1693 lost 54% of its characters to solid, and on a full queue lost
- * all of them — the block never passed through the fade at all.
+ * This was 2048, and it is what made a code block appear faster than it faded: a
+ * block arriving while a long paragraph had already filled the queue was cut to
+ * whatever room was left, and the rest was shown solid. Measured with the real
+ * artifact, a 40-line block on an empty queue faded entirely, the same block on a
+ * queue of 1693 lost 54% of its characters to solid, and on a full queue lost all
+ * of them — the block never passed through the fade at all.
  *
- * The ceiling is now far higher because it costs almost nothing to be wrong here:
- * the queued characters are merged into one highlight range per text node, so the
- * per-frame work does not grow with the queue. Measured at 5000 characters deep,
- * a frame still takes 3.3ms, the same as at 500.
+ * The ceiling is now far higher because it costs little to be wrong here: a run is
+ * a stretch of characters inside one text node, so the per-frame work grows with
+ * the number of text nodes a block has, not with its characters.
  */
 const CHAT_REVEAL_ACTIVE_LIMIT = 12000
 /**
@@ -114,17 +79,34 @@ const CHAT_REVEAL_ACTIVE_LIMIT = 12000
 const CHAT_REVEAL_BURST_BACKLOG = 480
 const CHAT_REVEAL_BURST_SECONDS = 0.5
 /**
- * The fastest the queue is ever cleared, in characters per second.
+ * The most characters one frame may take off the queue while a burst is clearing.
  *
- * A burst is still drawn rather than appearing in one piece, so what the reader sees is
- * the block filling in over a few frames. At 60 Hz this is about ninety characters a
- * frame — fast enough that a long block does not linger, slow enough that it reads as
- * the block arriving.
+ * A burst is still drawn rather than appearing in one piece, so what the reader sees
+ * is the block filling in over a few frames. This is a count per frame, not a rate
+ * per second: a rate is spent over the frame's length, so on a 120 Hz display each
+ * frame is half as long and the same rate clears the queue half as fast — measured
+ * on a 300 Hz page, where a rate of 5400 characters a second revealed thirteen
+ * characters a frame and a two-thousand-character block never emptied. Ninety a
+ * frame is about a line and a half: fast enough that a long block does not linger,
+ * slow enough that it reads as the block arriving.
  */
-const CHAT_REVEAL_BURST_CPS = 5400
-/** A gap between frames longer than this means no frame was drawn in between. */
-const CHAT_REVEAL_FRAME_GAP_MS = 40
-const CHAT_REVEAL_NOMINAL_FRAME_MS = 16.7
+const CHAT_REVEAL_BURST_PER_FRAME = 90
+/** The frame length the count above was sized for. */
+const CHAT_REVEAL_BURST_FRAME_MS = 16.7
+/**
+ * The fewest and the most characters one frame may start while the answer is being
+ * written.
+ *
+ * Characters taken in one frame fade together, so this is how many may fade
+ * together: at least two, so a short frame on a fast display still starts
+ * something; at most four, which at a third of a second of fade keeps about a
+ * line's worth on screen mid-fade and no more. A stream faster than four a frame
+ * waits its turn — the queue grows past the live lag, and from there it is a
+ * backlog and drains by the burst rule.
+ */
+const CHAT_REVEAL_START_CAP_MIN = 2
+const CHAT_REVEAL_START_CAP_MAX = 4
+/**
 /**
  * The largest slice of elapsed time one frame's fade clock may advance.
  *
@@ -191,14 +173,10 @@ function createRevealState() {
      */
     arrivalCpsEma: CHAT_REVEAL_SEED_CPS,
     emaCps: CHAT_REVEAL_SEED_CPS,
-    /** When the last character arrived, and how many had arrived by then. */
+    /** When the last character arrived. */
     lastArrivalAt: 0,
-    lastArrivalCount: 0,
     cancelPaintFrame: null,
-    /** Bumped whenever a container's text index is rewritten; the painter skips a step whose text changed. */
-    snapshotRevision: 0,
-    /** The revision the painted steps were built from, and what each step held. */
-    paintedRevision: -1,
+    /** What each step's highlight held on the last paint, so an unchanged step is not redrawn. */
     paintedStepRuns: [],
     baselinePending: false,
     /** The conversation the state belongs to; a new one makes everything on the page history. */
@@ -435,7 +413,6 @@ function createRevealScanner(state, hooks) {
       const entries = snapshot.entries
       const length = snapshot.length
       state.textSnapshots.set(container, snapshot)
-      state.snapshotRevision += 1
 
       // Only a container the engine met before the answer started arriving is
       // history: the baseline taken at install, at a session switch and at the
@@ -619,14 +596,33 @@ function createRevealScanner(state, hooks) {
           if (entry === undefined || entry.start >= range.end) break
           const begin = Math.max(range.start, entry.start)
           const end = Math.min(range.end, entry.start + entry.node.data.length)
-          const element = entry.node.parentElement
+          // One run per character. That is what makes the fade read as written:
+          // a run is taken off the queue as a unit, so a run that held a whole
+          // stretch would light that stretch at once — and a streamed paragraph is
+          // one growing text node, so "one run per node" made every paragraph
+          // arrive in a few pieces. Measured: a paragraph streamed three characters
+          // a frame showed three to five at once instead of one.
+          //
+          // The text node and the character's offset inside it are known right
+          // here, so they go with the run. The covering that has to be drawn before
+          // the browser paints this batch then needs no lookup at all: it turns each
+          // new run into its range directly, instead of walking both lists again to
+          // find where the new characters sit.
           let offset = begin
           for (const character of entry.node.data.slice(begin - entry.start, end - entry.start)) {
             if (character.trim().length === 0) {
               offset += character.length
               continue
             }
-            const run = { container, start: offset, length: character.length, bornAt: 0, colorElement: element }
+            const run = {
+              container,
+              start: offset,
+              length: character.length,
+              bornAt: 0,
+              node: entry.node,
+              nodeStart: offset - entry.start,
+              nodeEnd: offset - entry.start + character.length,
+            }
             state.pendingRuns.push(run)
             createdRuns.push(run)
             offset += character.length
@@ -655,7 +651,9 @@ function createRevealScanner(state, hooks) {
       // first sample is skipped: the interval would be measured from page load and
       // would poison both averages for the rest of the turn.
       const arrivedAt = performance.now()
-      const deltaChars = createdRuns.length
+      // Characters, not runs: a run is a stretch of characters inside one text node.
+      let deltaChars = 0
+      for (const run of createdRuns) deltaChars += run.length
       const deltaMs = Math.max(1, arrivedAt - state.lastArrivalAt)
       if (state.lastArrivalAt > 0) {
         const instantCps = (deltaChars * 1000) / deltaMs
@@ -667,7 +665,6 @@ function createRevealScanner(state, hooks) {
         state.emaCps = state.emaCps * (1 - CHAT_REVEAL_EMA_ALPHA) + sample * CHAT_REVEAL_EMA_ALPHA
       }
       state.lastArrivalAt = arrivedAt
-      state.lastArrivalCount += deltaChars
     }
     // Nothing is stamped here. A character joins the queue and the frame loop
     // takes it from the head when the queue has earned it — one place decides the
@@ -676,21 +673,23 @@ function createRevealScanner(state, hooks) {
     // clock and faded in parallel, and no rule applied to the stamp could put the
     // text back in order afterwards.
     if (createdRuns.length === 0) return
-    // A new character has to carry the faintest step within the same frame: a
-    // scheduled frame would leave one frame of full-strength text, which the eye
-    // reads as a flash. So the covering is drawn now rather than waiting.
+    // A new character has to be covered before the browser paints this batch: a frame
+    // scheduled from here would land after that paint and leave one frame of
+    // full-strength text, which the eye reads as a flash.
     //
-    // The pending frame is NOT cancelled first. Cancelling it and drawing here meant
-    // the real frame was re-requested at the end of this call, cancelled again by the
-    // next arrival, and so never ran: every paint the engine made was one of these
-    // in-between calls, the frame clock never advanced, and the queue was never
-    // drained. Measured: a thousand characters queued and not one of them revealed
-    // until the arrivals stopped.
+    // Only the covering is drawn here, straight off the runs this scan just made —
+    // each already carries its node and offsets. The frame that follows owns
+    // everything else: it measures the interval it really waited, takes characters
+    // off the queue, and redraws every step.
     //
-    // This call measures nothing and advances nothing — it only paints what the scan
-    // just queued, and the frame that follows still owns the interval it really
-    // waited.
-    hooks.paint(performance.now(), true)
+    // It used to be a whole paint pass. Two full passes a frame — this one and the
+    // frame's — walked a thousand-odd runs each and rebuilt every highlight twice,
+    // which is where the five milliseconds a re-highlighted code block cost went.
+    // And it must stay a covering and nothing more: a pass that stamped the frame
+    // clock here made every real frame measure a few milliseconds, and cancelling
+    // the pending frame first starved the loop outright — measured, a thousand
+    // queued characters and not one revealed until the arrivals stopped.
+    hooks.cover()
   }
 }
 

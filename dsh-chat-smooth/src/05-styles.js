@@ -10,6 +10,19 @@ const STYLE_ID = 'dsh-chat-smooth-style'
 /** The fade's step rules, mounted with the reveal engine and taken off with it. */
 const REVEAL_STYLE_ID = 'dsh-chat-smooth-reveal-steps'
 /**
+ * How many steps the fade is drawn in. One highlight and one rule per step.
+ *
+ * The fade is per character, and a step is the finest difference the eye can be
+ * shown: two characters in the same step are the same colour, however far apart
+ * they started. So the step count is how many characters can be seen fading at
+ * once, each a little ahead of the one before it. With eight, a stream of three
+ * hundred characters a second — a third of a second of fade, about a hundred
+ * characters on screen mid-fade — put a dozen neighbours in one step, and they
+ * read as one piece lighting up. Declared here because the step rules are built
+ * below, before the fragment that paces them is joined.
+ */
+const CHAT_REVEAL_STEPS = 16
+/**
  * How much of its own colour a character already shows at the faintest step.
  *
  * Upstream starts from nothing, which is right for a renderer that writes the
@@ -44,8 +57,8 @@ const REVEAL_STEP_RULES = (() => {
   // that then crisps up. Invisible until its turn is what makes the answer arrive
   // character by character, with the space already reserved for it.
   rules.push(scope + '::highlight(' + REVEAL_PENDING_HIGHLIGHT + ') { color: transparent; }')
-  for (let step = 0; step < 8; step += 1) {
-    const reached = step / 7
+  for (let step = 0; step < CHAT_REVEAL_STEPS; step += 1) {
+    const reached = step / (CHAT_REVEAL_STEPS - 1)
     const alpha = ((REVEAL_FLOOR + (1 - REVEAL_FLOOR) * (1 - (1 - reached) ** 2)) * 100).toFixed(2)
     rules.push(scope + '::highlight(dsh-motion-reveal-' + step + ') { color: color-mix(in srgb, var(--dsh-motion-reveal-color, currentColor) ' + alpha + '%, transparent); }')
   }
