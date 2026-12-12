@@ -139,9 +139,9 @@ if (api === undefined) throw new Error('check: the factory did not expose its sc
 function makeEngine(container) {
   const state = api.createRevealState()
   const registry = new Map()
-  const { clearHighlights, showStep, showPending, keepLast } = api.createRevealHighlights(registry, globalThis.Highlight)
+  const { clearHighlights, showStep, showPending, extendPending, keepLast } = api.createRevealHighlights(registry, globalThis.Highlight)
   const publishRunColor = api.createRunColorPublisher()
-  const { paint: paint, cover: cover } = api.createRevealPainter(state, { clearHighlights, showStep, showPending, publishRunColor, keepLast })
+  const { paint: paint, cover: cover } = api.createRevealPainter(state, { clearHighlights, showStep, showPending, extendPending, publishRunColor, keepLast })
   const scan = api.createRevealScanner(state, { publishRunColor, paint, cover })
   return { state, scan }
 }
@@ -274,7 +274,7 @@ const switchRegistry = new Map()
 const switchHooks = api.createRevealHighlights(switchRegistry, globalThis.Highlight)
 const switchColor = api.createRunColorPublisher()
 const switchState = api.createRevealState()
-const { paint: switchPaint, cover: switchCover } = api.createRevealPainter(switchState, { clearHighlights: switchHooks.clearHighlights, showStep: switchHooks.showStep, showPending: switchHooks.showPending, publishRunColor: switchColor, keepLast: switchHooks.keepLast })
+const { paint: switchPaint, cover: switchCover } = api.createRevealPainter(switchState, { clearHighlights: switchHooks.clearHighlights, showStep: switchHooks.showStep, showPending: switchHooks.showPending, extendPending: switchHooks.extendPending, publishRunColor: switchColor, keepLast: switchHooks.keepLast })
 const switchScan = api.createRevealScanner(switchState, { publishRunColor: switchColor, paint: switchPaint, cover: switchCover })
 
 // The first conversation has an answer on the page that is still arriving.
@@ -317,7 +317,7 @@ const lateRegistry = new Map()
 const lateHooks = api.createRevealHighlights(lateRegistry, globalThis.Highlight)
 const lateColor = api.createRunColorPublisher()
 const lateState = api.createRevealState()
-const { paint: latePaint, cover: lateCover } = api.createRevealPainter(lateState, { clearHighlights: lateHooks.clearHighlights, showStep: lateHooks.showStep, showPending: lateHooks.showPending, publishRunColor: lateColor, keepLast: lateHooks.keepLast })
+const { paint: latePaint, cover: lateCover } = api.createRevealPainter(lateState, { clearHighlights: lateHooks.clearHighlights, showStep: lateHooks.showStep, showPending: lateHooks.showPending, extendPending: lateHooks.extendPending, publishRunColor: lateColor, keepLast: lateHooks.keepLast })
 const lateScan = api.createRevealScanner(lateState, { publishRunColor: lateColor, paint: latePaint, cover: lateCover })
 
 // The conversation stands; the engine takes its baseline with no container yet.
@@ -340,7 +340,7 @@ const blockRegistry = new Map()
 const blockHooks = api.createRevealHighlights(blockRegistry, globalThis.Highlight)
 const blockColor = api.createRunColorPublisher()
 const blockState = api.createRevealState()
-const { paint: blockPaint, cover: blockCover } = api.createRevealPainter(blockState, { clearHighlights: blockHooks.clearHighlights, showStep: blockHooks.showStep, showPending: blockHooks.showPending, publishRunColor: blockColor, keepLast: blockHooks.keepLast })
+const { paint: blockPaint, cover: blockCover } = api.createRevealPainter(blockState, { clearHighlights: blockHooks.clearHighlights, showStep: blockHooks.showStep, showPending: blockHooks.showPending, extendPending: blockHooks.extendPending, publishRunColor: blockColor, keepLast: blockHooks.keepLast })
 const blockScan = api.createRevealScanner(blockState, { publishRunColor: blockColor, paint: blockPaint, cover: blockCover })
 
 streaming.length = 0
@@ -365,7 +365,7 @@ const shortState = api.createRevealState()
 const shortRegistry = new Map()
 const shortHooks = api.createRevealHighlights(shortRegistry, globalThis.Highlight)
 const shortColor = api.createRunColorPublisher()
-const { paint: shortPaint, cover: shortCover } = api.createRevealPainter(shortState, { clearHighlights: shortHooks.clearHighlights, showStep: shortHooks.showStep, showPending: shortHooks.showPending, publishRunColor: shortColor, keepLast: shortHooks.keepLast })
+const { paint: shortPaint, cover: shortCover } = api.createRevealPainter(shortState, { clearHighlights: shortHooks.clearHighlights, showStep: shortHooks.showStep, showPending: shortHooks.showPending, extendPending: shortHooks.extendPending, publishRunColor: shortColor, keepLast: shortHooks.keepLast })
 const shortScan = api.createRevealScanner(shortState, { publishRunColor: shortColor, paint: shortPaint, cover: shortCover })
 streaming.length = 0
 shortScan(null)
@@ -420,7 +420,7 @@ const endState = api.createRevealState()
 const endRegistry = new Map()
 const endHooks = api.createRevealHighlights(endRegistry, globalThis.Highlight)
 const endColor = api.createRunColorPublisher()
-const { paint: endPaint, cover: endCover } = api.createRevealPainter(endState, { clearHighlights: endHooks.clearHighlights, showStep: endHooks.showStep, showPending: endHooks.showPending, publishRunColor: endColor, keepLast: endHooks.keepLast })
+const { paint: endPaint, cover: endCover } = api.createRevealPainter(endState, { clearHighlights: endHooks.clearHighlights, showStep: endHooks.showStep, showPending: endHooks.showPending, extendPending: endHooks.extendPending, publishRunColor: endColor, keepLast: endHooks.keepLast })
 const endScan = api.createRevealScanner(endState, { publishRunColor: endColor, paint: endPaint, cover: endCover })
 streaming.length = 0
 endScan(null)
@@ -452,7 +452,7 @@ const tableState = api.createRevealState()
 const tableRegistry = new Map()
 const tableHooks = api.createRevealHighlights(tableRegistry, globalThis.Highlight)
 const tableColor = api.createRunColorPublisher()
-const { paint: tablePaint, cover: tableCover } = api.createRevealPainter(tableState, { clearHighlights: tableHooks.clearHighlights, showStep: tableHooks.showStep, showPending: tableHooks.showPending, publishRunColor: tableColor, keepLast: tableHooks.keepLast })
+const { paint: tablePaint, cover: tableCover } = api.createRevealPainter(tableState, { clearHighlights: tableHooks.clearHighlights, showStep: tableHooks.showStep, showPending: tableHooks.showPending, extendPending: tableHooks.extendPending, publishRunColor: tableColor, keepLast: tableHooks.keepLast })
 const tableScan = api.createRevealScanner(tableState, { publishRunColor: tableColor, paint: tablePaint, cover: tableCover })
 streaming.length = 0
 tableScan(null)
@@ -515,7 +515,7 @@ report('a batch is drained over frames, not lit at once', blockFrames > 1, block
 // transcript, a rejected answer — does not take half a minute to settle.
 const hugeState = api.createRevealState()
 const hugeHooks = api.createRevealHighlights(new Map(), globalThis.Highlight)
-const { paint: hugePaint, cover: hugeCover } = api.createRevealPainter(hugeState, { clearHighlights: hugeHooks.clearHighlights, showStep: hugeHooks.showStep, showPending: hugeHooks.showPending, publishRunColor: api.createRunColorPublisher(), keepLast: hugeHooks.keepLast })
+const { paint: hugePaint, cover: hugeCover } = api.createRevealPainter(hugeState, { clearHighlights: hugeHooks.clearHighlights, showStep: hugeHooks.showStep, showPending: hugeHooks.showPending, extendPending: hugeHooks.extendPending, publishRunColor: api.createRunColorPublisher(), keepLast: hugeHooks.keepLast })
 const hugeScan = api.createRevealScanner(hugeState, { publishRunColor: api.createRunColorPublisher(), paint: hugePaint, cover: hugeCover })
 streaming.length = 0
 hugeScan(null)
@@ -536,7 +536,7 @@ const queueState = api.createRevealState()
 const queueRegistry = new Map()
 const queueHooks = api.createRevealHighlights(queueRegistry, globalThis.Highlight)
 const queueColor = api.createRunColorPublisher()
-const { paint: queuePaint, cover: queueCover } = api.createRevealPainter(queueState, { clearHighlights: queueHooks.clearHighlights, showStep: queueHooks.showStep, showPending: queueHooks.showPending, publishRunColor: queueColor, keepLast: queueHooks.keepLast })
+const { paint: queuePaint, cover: queueCover } = api.createRevealPainter(queueState, { clearHighlights: queueHooks.clearHighlights, showStep: queueHooks.showStep, showPending: queueHooks.showPending, extendPending: queueHooks.extendPending, publishRunColor: queueColor, keepLast: queueHooks.keepLast })
 const queueScan = api.createRevealScanner(queueState, { publishRunColor: queueColor, paint: queuePaint, cover: queueCover })
 streaming.length = 0
 queueScan(null)
@@ -570,7 +570,7 @@ report('a later batch queues behind the earlier one',
 const stallHook = api.createRevealHighlights(new Map(), globalThis.Highlight)
 const stallColor = api.createRunColorPublisher()
 const stallState = api.createRevealState()
-const { paint: stallPaint, cover: stallCover } = api.createRevealPainter(stallState, { clearHighlights: stallHook.clearHighlights, showStep: stallHook.showStep, showPending: stallHook.showPending, publishRunColor: stallColor, keepLast: stallHook.keepLast })
+const { paint: stallPaint, cover: stallCover } = api.createRevealPainter(stallState, { clearHighlights: stallHook.clearHighlights, showStep: stallHook.showStep, showPending: stallHook.showPending, extendPending: stallHook.extendPending, publishRunColor: stallColor, keepLast: stallHook.keepLast })
 const stallContainer = new FakeElement('div')
 stallState.pendingRuns.push({ container: stallContainer, start: 0, length: 1, bornAt: 0 })
 stallState.lastFrameAt = 1000
@@ -579,7 +579,7 @@ report('a hitch advances the fade clock by one slice', Math.round(stallState.clo
 
 const slowFrameState = api.createRevealState()
 const slowFrameHooks = api.createRevealHighlights(new Map(), globalThis.Highlight)
-const { paint: slowFramePaint, cover: slowFrameCover } = api.createRevealPainter(slowFrameState, { clearHighlights: slowFrameHooks.clearHighlights, showStep: slowFrameHooks.showStep, showPending: slowFrameHooks.showPending, publishRunColor: api.createRunColorPublisher(), keepLast: slowFrameHooks.keepLast })
+const { paint: slowFramePaint, cover: slowFrameCover } = api.createRevealPainter(slowFrameState, { clearHighlights: slowFrameHooks.clearHighlights, showStep: slowFrameHooks.showStep, showPending: slowFrameHooks.showPending, extendPending: slowFrameHooks.extendPending, publishRunColor: api.createRunColorPublisher(), keepLast: slowFrameHooks.keepLast })
 slowFrameState.pendingRuns.push({ container: new FakeElement('div'), start: 0, length: 1, bornAt: 0 })
 slowFrameState.lastFrameAt = 1000
 slowFramePaint(1120)
@@ -587,7 +587,7 @@ report('a slow frame advances the fade clock by its own length', Math.round(slow
 
 const hiddenState = api.createRevealState()
 const hiddenHooks = api.createRevealHighlights(new Map(), globalThis.Highlight)
-const { paint: hiddenPaint, cover: hiddenCover } = api.createRevealPainter(hiddenState, { clearHighlights: hiddenHooks.clearHighlights, showStep: hiddenHooks.showStep, showPending: hiddenHooks.showPending, publishRunColor: api.createRunColorPublisher(), keepLast: hiddenHooks.keepLast })
+const { paint: hiddenPaint, cover: hiddenCover } = api.createRevealPainter(hiddenState, { clearHighlights: hiddenHooks.clearHighlights, showStep: hiddenHooks.showStep, showPending: hiddenHooks.showPending, extendPending: hiddenHooks.extendPending, publishRunColor: api.createRunColorPublisher(), keepLast: hiddenHooks.keepLast })
 hiddenState.pendingRuns.push({ container: new FakeElement('div'), start: 0, length: 1, bornAt: 0 })
 hiddenState.lastFrameAt = 1000
 hiddenPaint(5000)
@@ -608,7 +608,7 @@ const slowRegistry = new Map()
 const slowHook = api.createRevealHighlights(slowRegistry, globalThis.Highlight)
 const slowColor = api.createRunColorPublisher()
 const slowState = api.createRevealState()
-const { paint: slowPaint, cover: slowCover } = api.createRevealPainter(slowState, { clearHighlights: slowHook.clearHighlights, showStep: slowHook.showStep, showPending: slowHook.showPending, publishRunColor: slowColor, keepLast: slowHook.keepLast })
+const { paint: slowPaint, cover: slowCover } = api.createRevealPainter(slowState, { clearHighlights: slowHook.clearHighlights, showStep: slowHook.showStep, showPending: slowHook.showPending, extendPending: slowHook.extendPending, publishRunColor: slowColor, keepLast: slowHook.keepLast })
 const slowScan = api.createRevealScanner(slowState, { publishRunColor: slowColor, paint: slowPaint, cover: slowCover })
 
 streaming.length = 0

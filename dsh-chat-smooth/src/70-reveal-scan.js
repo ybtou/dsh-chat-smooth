@@ -176,6 +176,12 @@ function createRevealState() {
     /** The fraction of a character the queue has earned but not yet spent. */
     queueDebt: 0,
     /**
+     * How many runs of the queue the pending highlight was last drawn with. The
+     * covering a scan draws between frames adds to that highlight when it is still
+     * holding the queue, and rebuilds it when it is not.
+     */
+    pendingCovered: 0,
+    /**
      * How fast the answer is arriving, in characters a second, tracked as two moving
      * averages. The reveal follows these rather than a fixed curve: a model writing
      * slowly is drawn slowly, one writing quickly is drawn quickly, and the pace the
@@ -375,6 +381,7 @@ function createRevealScanner(state, hooks) {
       state.liveRuns.length = 0
       state.pendingRuns.length = 0
       state.queueDebt = 0
+      state.pendingCovered = 0
       state.textSnapshots = new WeakMap()
       state.foldQuietUntil = new WeakMap()
       state.liveContainers = []
@@ -734,7 +741,7 @@ function createRevealScanner(state, hooks) {
     // clock here made every real frame measure a few milliseconds, and cancelling
     // the pending frame first starved the loop outright — measured, a thousand
     // queued characters and not one revealed until the arrivals stopped.
-    hooks.cover()
+    hooks.cover(createdRuns)
   }
 }
 

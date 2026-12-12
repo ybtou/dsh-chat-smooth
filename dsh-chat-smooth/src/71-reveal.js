@@ -99,7 +99,20 @@ function createRevealHighlights(registry, HighlightConstructor) {
     for (const range of ranges) pending.add(range)
   }
 
-  return { clearHighlights, showStep, showPending, keepLast }
+  /**
+   * Add ranges to the pending highlight without clearing it.
+   *
+   * For the covering a scan draws before the browser paints: the characters queued
+   * before are already covered by what the last frame drew, and only the new ones
+   * need a range. Rebuilding the whole queue there cost a registration per queued
+   * character on every scan — measured at 370 a frame for a queue that is one range.
+   * The caller makes sure the highlight exists and holds the queue as it stood.
+   */
+  const extendPending = (ranges) => {
+    for (const range of ranges) pending.add(range)
+  }
+
+  return { clearHighlights, showStep, showPending, extendPending, keepLast }
 }
 
 /**
@@ -179,6 +192,14 @@ function createRunColorPublisher() {
   }
 }
 
+/** Whether the text of one node between two offsets is all whitespace. */
+function blankText(data, from, to) {
+  for (let at = from; at < to; at += 1) {
+    if (data.charCodeAt(at) > 32) return false
+  }
+  return true
+}
+
 /**
  * Whether the text between two offsets of a container's index is all whitespace.
  *
@@ -202,7 +223,7 @@ function blankBetween(entries, from, to) {
 
 /** The frame loop, with the engine's timestamps in `state`. */
 function createRevealPainter(state, hooks) {
-  const { clearHighlights, publishRunColor, showStep, showPending, keepLast } = hooks
+  const { clearHighlights, publishRunColor, showStep, showPending, extendPending, keepLast } = hooks
 
   const scheduleFrame = () => {
     // Only ever one frame queued: a second would repaint the same steps in the
@@ -220,48 +241,65 @@ function createRevealPainter(state, hooks) {
   }
 
   /**
-   * Cover the queue before the browser paints the batch that just grew it.
+   * Cover the characters a scan just queued, before the browser paints its batch.
    *
    * This is the one thing that cannot wait for a frame: a character the scan queued
    * but has not yet covered is drawn in its own colour, so the reader would see it
    * solid for one frame and then go transparent — the flash.
    *
-   * The whole queue is covered, not only the runs this scan added. A highlight is a
-   * set of ranges with no "append": writing it replaces what it held. Covering only
-   * the new runs therefore uncovered every character queued before them, and a
-   * stream showed its whole queue solid on every arrival and transparent again on
-   * the next frame — measured as three to five characters lighting at once and then
-   * nothing more revealed at all.
+   * Only the new characters get a range, added to what the pending highlight already
+   * holds. The characters queued before are covered by the last frame's pending
+   * highlight, which is still on the screen; the queue is in document order, so the
+   * new ones come after everything it covers.
    *
-   * Every run carries the text node and offsets it was found at, so the ranges are
-   * made directly and nothing is looked up. Runs in the same node that touch are one
-   * range. The queue is in document order, so touching runs are neighbours.
+   * Rebuilding the whole queue here was the cost of every frame of a stream. A scan
+   * runs on every batch, several times a frame while the host writes quickly, and a
+   * rebuild is a registration per queued character each time — measured at 370 a
+   * frame for a queue that is one range when the frame draws it.
+   *
+   * When the highlight is not holding the queue — it has not been drawn yet, or the
+   * last frame found the queue empty and cleared it — it is built from the whole
+   * queue, once. `state.pendingCovered` is how many runs of the queue the highlight
+   * was last drawn with.
+   *
+   * @param created - the runs this scan queued, in document order.
    */
-  const cover = () => {
-    const ranges = []
-    let previous = null
-    for (const run of state.pendingRuns) {
-      if (previous !== null && previous.node === run.node && previous.end === run.nodeStart) {
-        previous.end = run.nodeEnd
-        continue
-      }
-      previous = { node: run.node, start: run.nodeStart, end: run.nodeEnd }
-      ranges.push(previous)
-    }
-    if (ranges.length === 0) {
-      showPending([])
-      return
-    }
-    showPending(ranges.map((segment) => new StaticRange({
+  const cover = (created) => {
+    const toRange = (segment) => new StaticRange({
       startContainer: segment.node,
       startOffset: segment.start,
       endContainer: segment.node,
       endOffset: segment.end,
-    })))
-    // The frame will rebuild the pending highlight by looking the runs up in the
-    // text index and compare it against what it last drew. What is on the screen
-    // now was made another way, so the record is emptied: an empty record never
-    // compares equal to a non-empty list, so the frame redraws it exactly once.
+    })
+    const merge = (runs) => {
+      const ranges = []
+      let previous = null
+      for (const run of runs) {
+        // Same node, and nothing but whitespace between: the queue leaves whitespace
+        // out, so neighbouring characters are never strictly adjacent, and a merge
+        // that insisted on it left a block one range per token. No glyph is drawn
+        // for whitespace, so covering it shows nothing.
+        if (previous !== null && previous.node === run.node && previous.end <= run.nodeStart
+          && blankText(run.node.data, previous.end, run.nodeStart)) {
+          previous.end = run.nodeEnd
+          continue
+        }
+        previous = { node: run.node, start: run.nodeStart, end: run.nodeEnd }
+        ranges.push(previous)
+      }
+      return ranges
+    }
+    const queue = state.pendingRuns
+    if (state.pendingCovered === queue.length - created.length && state.pendingCovered > 0) {
+      extendPending(merge(created).map(toRange))
+    } else {
+      showPending(merge(queue).map(toRange))
+    }
+    state.pendingCovered = queue.length
+    // The frame will redraw the pending highlight by looking the runs up in the text
+    // index and compare it against what it last drew. What is on the screen now was
+    // made another way, so the record is emptied: an empty record never compares
+    // equal to a non-empty list, so the frame redraws it exactly once.
     state.paintedStepRuns[CHAT_REVEAL_STEPS] = []
     // And it has to run: nothing else takes these characters off the queue. A frame
     // already queued is left alone — `scheduleFrame` would cancel it and request
@@ -649,8 +687,12 @@ function createRevealPainter(state, hooks) {
         endContainer: segment.endNode,
         endOffset: segment.end,
       }))
-      if (step === pendingSlot) showPending(ranges)
-      else showStep(step, ranges)
+      if (step === pendingSlot) {
+        showPending(ranges)
+        // What the pending highlight now covers: the whole queue, as this pass
+        // read it. A covering drawn between frames adds to this.
+        state.pendingCovered = state.pendingRuns.length
+      } else showStep(step, ranges)
     }
     // Once a frame, after the steps are filled: another plugin may have
     // registered a highlight since the last one, and it would paint over these.
@@ -683,9 +725,9 @@ function createRevealEngine() {
   const state = createRevealState()
   for (const container of document.querySelectorAll(DOM.STREAMING)) state.historyContainers.add(container)
 
-  const { clearHighlights, showStep, showPending, keepLast } = createRevealHighlights(registry, HighlightConstructor)
+  const { clearHighlights, showStep, showPending, extendPending, keepLast } = createRevealHighlights(registry, HighlightConstructor)
   const publishRunColor = createRunColorPublisher()
-  const { paint, cover } = createRevealPainter(state, { clearHighlights, showStep, showPending, publishRunColor, keepLast })
+  const { paint, cover } = createRevealPainter(state, { clearHighlights, showStep, showPending, extendPending, publishRunColor, keepLast })
   const scan = createRevealScanner(state, { publishRunColor, paint, cover })
 
   /**

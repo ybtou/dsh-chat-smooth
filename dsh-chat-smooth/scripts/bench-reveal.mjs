@@ -143,9 +143,9 @@ if (api === undefined) throw new Error('bench: the factory did not expose its sc
 function makeScan(container) {
   const state = api.createRevealState()
   const registry = new Map()
-  const { clearHighlights, showStep, showPending, keepLast } = api.createRevealHighlights(registry, globalThis.Highlight)
+  const { clearHighlights, showStep, showPending, extendPending, keepLast } = api.createRevealHighlights(registry, globalThis.Highlight)
   const publishRunColor = api.createRunColorPublisher()
-  const { paint: paint, cover: cover } = api.createRevealPainter(state, { clearHighlights, showStep, showPending, publishRunColor, keepLast })
+  const { paint: paint, cover: cover } = api.createRevealPainter(state, { clearHighlights, showStep, showPending, extendPending, publishRunColor, keepLast })
   const scan = api.createRevealScanner(state, { publishRunColor, paint, cover })
   return { state, scan, container }
 }
