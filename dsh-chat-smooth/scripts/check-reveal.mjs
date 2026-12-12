@@ -19,7 +19,7 @@ const PIECES = 60
 const CHUNK = '流式到达的一段回答正文。'
 
 class FakeText {
-  constructor(data) { this.data = data; this.parentElement = null; this.isConnected = true }
+  constructor(data) { this.data = data; this.parentElement = null; this.isConnected = true; this.nodeType = 3 }
 }
 class FakeElement {
   constructor(tag) {
@@ -30,6 +30,7 @@ class FakeElement {
     this.isConnected = true
     this.parentElement = null
     this.className = ''
+    this.nodeType = 1
   }
   appendChild(node) { this.childNodes.push(node); node.parentElement = this; return node }
   /** Every child is a new node, the way a markdown table is re-rendered cell by cell. */

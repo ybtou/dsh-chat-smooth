@@ -1,6 +1,42 @@
 # devlog
 
-## 2026-12-13 · 结构性重排不再用 transform 补偿，等待上限与补偿上限分开（`0.3.0-ci.5`，**待实测**）
+## 2026-12-13 · 代码块着色那一帧不再重建它的文本索引（`0.3.0-ci.6`，**已提交**，用户实测后要求提交）
+
+**症状**：开始输出 markdown 与代码块时有卡顿。
+
+**查到什么**：宿主把一个流式 fence 先当一个 text node 写，闭合后再用「一个 token 一个 span」
+重渲染——几百到三千个文本节点替换掉原来那一个。`readContainerEntries` 对容器的每个文本节点建索引，
+所以那一帧要把整块重建一遍。而 fence 的字符**从来不入队**（它走块级淡入），这个索引建完就再没被读过。
+
+**改了什么**（`src/70-reveal-scan.js`）：
+
+- `readContainerEntries` 跳过 `pre` 整棵子树，和已有的 `DOM.PROCESS_BODY` 用同一个跳过集。
+  改为**手写遍历**而不是 TreeWalker：`FILTER_REJECT` 对文本节点只是逐个拒绝，仍要访问每个节点并
+  上溯祖先找 fence；不进子树则一个都不访问。
+- fence 的判定与 `riseBlock` 触发**上移到容器循环开头**（读完快照之后）。原来它依赖遍历 fence 内的
+  字符，索引一跳过，这条路径就永远走不到；更早还有 `newMiddleLength === 0` 的提前 `continue`。
+- `CHAT_REVEAL_BLOCK_MOUNT_CHARS`（240 字符阈值）删除：索引既然跳过 fence，fence 就必须**无条件**
+  走块级淡入，否则它的字符既没索引也不入队，会永久透明。
+- 新增 `raisePendingBlocks()`，在判定处与容器末尾各调一次，`state.risenBlocks` 保证只触发一次。
+
+**实测**（`.debug/probe-codeblock-cost.mjs`，桩 harness）：
+
+| 场景 | 改前 scan | 改后 scan | 入队字符 | 块级淡入 |
+|---|---|---|---|---|
+| fence 流式中（1 个文本节点） | 0.70 ms | **0.10 ms** | 0 | 1 次 |
+| 着色 200 span | 0.35 ms | **0.15 ms** | 0 | 1 次 |
+| 着色 480 span | 1.10 ms | **0.42 ms** | 0 | 1 次 |
+| 着色 960 span | 1.91 ms | **0.46 ms** | 0 | 1 次 |
+| 着色 1600 span | 3.01 ms | **1.47 ms** | 0 | 1 次 |
+
+滚动三场景不受影响：纯 fence 与混合块 `offsetSpan 0 / jump 0 / bobs 0`，中途插 fence 仍是 42.1 / 494.2 / 0。
+
+**测试桩同步**：`scripts/check-reveal.mjs` 与 `bench-reveal.mjs` 的 Fake 节点补 `nodeType`
+（文本 3、元素 1），因为遍历改用了它。
+
+**怎么验证的**：`check / build / verify / smoke` 全绿，`verify` 28 条全过。**未在真实页面实测**。
+
+## 2026-12-13 · 结构性重排不再用 transform 补偿，等待上限与补偿上限分开（`0.3.0-ci.5`，**已提交**，用户实测认可）
 
 **症状**：大量带 markdown 的文本进来时，平滑滚动上下跳。
 

@@ -21,7 +21,7 @@ const PIECES = Number(process.env.BENCH_PIECES ?? 300)
 const CHUNK = '这是一段流式到达的回答正文，长度足以覆盖一次扫描。'
 
 class FakeText {
-  constructor(data) { this.data = data; this.parentElement = null; this.isConnected = true }
+  constructor(data) { this.data = data; this.parentElement = null; this.isConnected = true; this.nodeType = 3 }
 }
 class FakeElement {
   constructor(tag) {
@@ -32,6 +32,7 @@ class FakeElement {
     this.isConnected = true
     this.parentElement = null
     this.className = ''
+    this.nodeType = 1
   }
   appendChild(node) { this.childNodes.push(node); node.parentElement = this; return node }
   setAttribute(k, v) { this.attributes.set(k, v) }
