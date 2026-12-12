@@ -1,6 +1,54 @@
 # devlog
 
-## 2026-12-12 · 审查：`dev.12`–`dev.17` 的改动在 0.3.0-alpha.1 上是否成立（**无代码改动**）
+## 2026-12-12 · 审查（续）：引擎在 0.3.0-alpha.1 上能否正常工作（**无代码改动**）
+
+上一条核的是「选择器有没有失配」。这条核的是「加载后引擎会不会正常跑」——对着 0.3.0 的
+源码，把插件依赖的每一处宿主行为读出来，和 0.2.3 对照。
+
+### 加载链
+
+| 问题 | 0.3.0-alpha.1 | 证据 |
+|---|---|---|
+| 产物注册方式 | **未变**，仍要求 `__ModuleLoader__.load({ id, factory })` | `client/modules/…/system.ts:382`：`loaded without registering "${id}" via __ModuleLoader__.load` |
+| factory 返回形状 | **未变**，宿主自己的 client 包都是 `export { apply, inject }` | `ui-chat/src/client/index.ts:3` |
+| `engines.dsh` 判定 | **未变**，`semver.satisfies(v, range, { includePrerelease: true })`，仍是唯一判据 | `boot/app-boot/…/plugin-compatibility.ts` |
+
+**一个要记住的约束**（`system.ts:262–264`）：0.3.0 对**同一个 id 注册两次直接抛错**
+`duplicate factory registration`。`dev` 和 `ci` 两个 worktree 的包名和加载 id 完全相同
+（都是 `dsh-chat-smooth`），profile 目前只挂了 `dev` 那一份。**不要把两份装进同一个 profile。**
+
+### DOM 结构
+
+| 面 | 0.3.0-alpha.1 | 和 0.2.3 比 |
+|---|---|---|
+| 对话列 | `ChatView.tsx:260` `data-chat-flow=""`，在 `:257` 的根里面 | 父子关系未变 |
+| 跟随门禁 | `ChatView.tsx:257` `data-chat-following-tail` 在根上 | 未变 |
+| `data-chat-flow` 不唯一 | 组内容也带（`ChatGroupSeat.tsx:206`） | **不是 0.3.0 引入的**，0.2.3 同样 |
+| 工具卡片 | `ChatGroupSeat.tsx:203` `data-step-process-body` | 未变 |
+
+### 宿主自己写滚动的地方（插件滚动所有权的对立面）
+
+`use-chat-viewport.ts` 有 9 处直接写 `scrollTop`，`use-scroll-follow.ts` 有 5 处 `scrollTo`，
+其中两处是 `behavior: 'smooth'`。**这些都不是 0.3.0 新加的**：0.2.3 的压缩包里
+`overflowAnchor=active?\`none\`:\`\`` 和现在的三元表达式逐字相同。插件的滚动所有权模型
+本来就是在这个环境里写的，0.3.0 没有改变它。
+
+### 纠正上一份核对的一处表述
+
+`b5c33f3` 写 `data-chat-motion` 是「行级折叠动效，与插件列级 transform 不同层」。
+**它其实在列上**（`ChatView.tsx:261`，和 `data-chat-flow` 同一个元素），CSS 通过
+`.column[data-chat-motion] > :not([data-chat-motion])` 作用到每个直接子元素。
+结论「不冲突」仍然成立——宿主的 `flow-motion.ts` 写的是**行**的 `height`/`opacity`/`translate`，
+插件写的是**列**的 `translate3d`，元素不同、不互相覆盖——但理由不是「不同层」。
+
+### 源码回答不了的
+
+- **折叠时正在流式输出**：宿主的 `flow-motion.ts:294` 会给行写 `translate` 做位移补偿，
+  插件同时给列写 `translate3d`。两者叠加时读者看到什么，只能实测。
+- 以上全部是静态核对。**0.3.0-alpha.1 没有安装到 profile，没有在真实页面上跑过。**
+  要装的话，先把 `dev` 的 junction 换掉，不要两份并存。
+
+## 2026-12-12 · 审查：`dev.12`–`dev.17` 的改动在 0.3.0-alpha.1 上是否成立（**已提交 `37e671e`**）
 
 `ci` 之前那份核对（`b5c33f3`）是在 `dev.11` 的代码上做的。本次把 `dev` 合进来之后，
 逐面重核「`dev.12`–`dev.17` 新增或改动的东西有没有用到 0.3.0 上变了的东西」。
