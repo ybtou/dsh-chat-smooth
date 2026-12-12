@@ -79,6 +79,24 @@ const CHAT_REVEAL_ACTIVE_LIMIT = 12000
 const CHAT_REVEAL_BURST_BACKLOG = 480
 const CHAT_REVEAL_BURST_SECONDS = 0.5
 /**
+ * The markup a block mounted whole is recognisable by.
+ *
+ * HTML's own elements for a fenced block: a fence is a `pre` around a `code`.
+ * A table is deliberately not here — it grows a row at a time, its characters are
+ * few, and it fades correctly as prose does (measured: 200 characters over four
+ * chunks, first frame 4, drained in 835 ms).
+ */
+const CHAT_REVEAL_BLOCK_SELECTOR = 'pre'
+/**
+ * How many characters one batch has to bring before it is read as a block mount.
+ *
+ * Below this the batch is prose arriving in pieces — a fast stream, a short table
+ * growing a row at a time — and it fades character by character like any other
+ * text. A fence is mounted whole: a twenty-line block is a thousand characters in
+ * one batch.
+ */
+const CHAT_REVEAL_BLOCK_MOUNT_CHARS = 240
+/**
  * The most characters one frame may take off the queue while a burst is clearing.
  *
  * A burst is still drawn rather than appearing in one piece, so what the reader sees
@@ -175,6 +193,20 @@ function createRevealState() {
     pendingRuns: [],
     /** The fraction of a character the queue has earned but not yet spent. */
     queueDebt: 0,
+    /**
+     * Blocks that have already had their own way in.
+     *
+     * A fence is mounted whole, so fading it character by character queues a
+     * thousand characters the host has already laid out: the reader sees a blank
+     * block and then colour crawling into it, and the pending highlight grows to
+     * cover all of it on every frame — measured, that is the scroll stutter, not
+     * the follow engine. The block is therefore let in as a block.
+     *
+     * One ramp per element: a block that keeps growing in the same `pre` takes the
+     * fade once and then fades its new characters as prose does, which is a handful
+     * at a time. A second fence is a new element and gets its own ramp.
+     */
+    risenBlocks: new WeakSet(),
     /**
      * How many runs of the queue the pending highlight was last drawn with. The
      * covering a scan draws between frames adds to that highlight when it is still
@@ -445,6 +477,8 @@ function createRevealScanner(state, hooks) {
     }
     if (containers.length === 0) return
     const createdRuns = []
+    /** Blocks that take their own fade instead of the queue. */
+    const risenBlocks = []
     for (const container of containers) {
       const batchStart = createdRuns.length
       const previous = state.textSnapshots.get(container)
@@ -642,6 +676,13 @@ function createRevealScanner(state, hooks) {
         break
       }
 
+      // A fence mounted whole takes the block's fade rather than the queue's.
+      let blocks = null
+      if (addedLength >= CHAT_REVEAL_BLOCK_MOUNT_CHARS) {
+        const found = container.querySelectorAll(CHAT_REVEAL_BLOCK_SELECTOR)
+        if (found.length > 0) blocks = new Set(found)
+      }
+
       for (const range of addedRanges) {
         for (let index = revealEntryAt(entries, range.start); index < entries.length; index += 1) {
           const entry = entries[index]
@@ -660,9 +701,13 @@ function createRevealScanner(state, hooks) {
           // the browser paints this batch then needs no lookup at all: it turns each
           // new run into its range directly, instead of walking both lists again to
           // find where the new characters sit.
+          const owner = blocks === null ? null : blockOwnerOf(entry, blocks, container)
+          if (owner !== null && !state.risenBlocks.has(owner) && !risenBlocks.includes(owner)) {
+            risenBlocks.push(owner)
+          }
           let offset = begin
           for (const character of entry.node.data.slice(begin - entry.start, end - entry.start)) {
-            if (character.trim().length === 0) {
+            if (character.trim().length === 0 || owner !== null) {
               offset += character.length
               continue
             }
@@ -680,6 +725,16 @@ function createRevealScanner(state, hooks) {
             offset += character.length
           }
         }
+      }
+    }
+    // The first fence in a container takes the block's fade. It is drawn here, inside
+    // the batch that carried it, and not on a scheduled frame: a frame would land
+    // after the browser had already painted the block solid, which is the flash this
+    // exists to avoid.
+    if (risenBlocks.length > 0) {
+      for (const block of risenBlocks) {
+        state.risenBlocks.add(block)
+        hooks.riseBlock(block)
       }
     }
     // Nothing is written for a character here. A queued character is drawn
@@ -756,6 +811,28 @@ function createRevealScanner(state, hooks) {
  * the first chunk after it mounted. Identity is the cheap case; the text itself
  * is the answer.
  */
+/**
+ * The block a text node sits in, or null when it sits in prose.
+ *
+ * Keep the answer on the entry: a coloured code block is one text node per token, so
+ * asking the ancestor chain once per entry is affordable while asking per character
+ * is not. The set is kept too — the next batch builds a new one, and an answer from
+ * the old one would decide for the wrong blocks.
+ */
+function blockOwnerOf(entry, blocks, container) {
+  if (entry.blockOwnerFor === blocks) return entry.blockOwner
+  let owner = null
+  for (let at = entry.node.parentElement; at !== null && at !== container; at = at.parentElement) {
+    if (blocks.has(at)) {
+      owner = at
+      break
+    }
+  }
+  entry.blockOwnerFor = blocks
+  entry.blockOwner = owner
+  return owner
+}
+
 function commonPrefixOf(previous, entries) {
   const before = previous.entries
   const limit = Math.min(before.length, entries.length)

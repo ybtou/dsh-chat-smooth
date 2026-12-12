@@ -728,7 +728,31 @@ function createRevealEngine() {
   const { clearHighlights, showStep, showPending, extendPending, keepLast } = createRevealHighlights(registry, HighlightConstructor)
   const publishRunColor = createRunColorPublisher()
   const { paint, cover } = createRevealPainter(state, { clearHighlights, showStep, showPending, extendPending, publishRunColor, keepLast })
-  const scan = createRevealScanner(state, { publishRunColor, paint, cover })
+  /**
+   * Bring a mounted block in as a block.
+   *
+   * A fence is laid out whole by the host, so its characters are on the page before
+   * any of them can be faded: queued, they are drawn transparent and the reader
+   * waits on a blank block while it fills in, with the pending highlight growing
+   * over the whole of it every frame — that growth is what made the scroll stutter.
+   * One opacity ramp on the element costs one composited animation and no queue.
+   *
+   * The fade is the same length as a character's, so a block and the prose beside it
+   * arrive at the same pace. `backwards` fill holds the block at zero the instant
+   * the animation is created, before this frame is painted.
+   */
+  const riseBlock = (element) => {
+    if (typeof element.animate !== 'function') return
+    element.animate(
+      [{ opacity: 0 }, { opacity: 1 }],
+      {
+        duration: Math.max(1, CHAT_REVEAL_MS),
+        easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)',
+        fill: 'backwards',
+      },
+    )
+  }
+  const scan = createRevealScanner(state, { publishRunColor, paint, cover, riseBlock })
 
   /**
    * Note the containers a fold is about to reflow. Pressing a thinking row is not
