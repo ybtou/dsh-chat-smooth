@@ -104,7 +104,11 @@ function installMotion(ctx) {
       return __DSH_CHAT_SMOOTH_VENDOR__.installFollow(ctx, ui) ?? (() => {})
     },
     charFade() {
-      const stop = createRevealEngine()
+      // The engine publishes how many characters are laid out but not yet drawn,
+      // and the follow holds its column back by that much: the two were
+      // independent, and a paragraph that arrived in one batch was slid fully
+      // into view while still transparent.
+      const stop = createRevealEngine(ui)
       return stop === null ? () => {} : stop
     },
     statusSweep() {

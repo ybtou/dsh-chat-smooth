@@ -139,11 +139,31 @@ const CHAT_REVEAL_START_CAP_MAX = 4
  * rather than the catch-up rate, which for any real backlog is thousands a second —
  * a bound that never binds.
  */
-const CHAT_REVEAL_CATCHUP_PER_FRAME = 16
+const CHAT_REVEAL_CATCHUP_PER_FRAME = 4
 /** The floor: past the lag, a frame always closes more than the reader's pace would. */
 const CHAT_REVEAL_CATCHUP_CAP_MIN = 5
-/** The ceiling: a backlog closes at a few lines a frame, never as one piece. */
-const CHAT_REVEAL_CATCHUP_CAP_MAX = 16
+/**
+ * The ceiling: a backlog closes at a few lines a frame, never as one piece.
+ *
+ * Raised from sixteen when rows stopped taking their own fade: a batch mounted whole
+ * now goes through the queue like any other text, and at sixteen a frame a
+ * two-hundred-character opening took twenty-five frames to clear with its opening
+ * stretch blank throughout. Forty a frame closes it in five.
+ */
+const CHAT_REVEAL_CATCHUP_CAP_MAX = 40
+/**
+ * How far apart a catch-up frame stamps the characters it takes.
+ *
+ * A step of the fade (22.5 ms) between them was right while a frame took a handful:
+ * thirteen characters spanned three hundred milliseconds and the front of the fade
+ * travelled visibly. At forty a frame that span would be the better part of a
+ * second, so the step is three milliseconds instead — a quarter of a frame — and
+ * the forty still start in order, each a little after the one before, rather than
+ * together. Measured on a two-hundred-character batch: the last of it starts six
+ * hundred milliseconds after the first, and every character in between is drawn in
+ * its own moment.
+ */
+const CHAT_REVEAL_CATCHUP_STEP_MS = 3
 /**
 
 /**
@@ -215,6 +235,18 @@ function createRevealState() {
     pendingRuns: [],
     /** The fraction of a character the queue has earned but not yet spent. */
     queueDebt: 0,
+    /**
+     * Characters written since the follow last looked: every character a scan
+     * found newly on the page, whitespace and a block's included. The column grew
+     * for all of them, so this is the count its growth is measured against.
+     */
+    laidOutChars: 0,
+    /**
+     * Characters on the page but not yet drawn, as the last painted frame counted
+     * them. The follow reads this several times in one of its frames, so it is a
+     * number and not a walk: see `pendingChars` in the painter.
+     */
+    pendingCharsCache: 0,
     /**
      * Blocks that have already had their own way in.
      *
@@ -499,6 +531,12 @@ function createRevealScanner(state, hooks) {
     }
     if (containers.length === 0) return
     const createdRuns = []
+    /**
+     * Every character this scan found newly written, whitespace and a block's
+     * included — the ones queued and the ones a block took both. The follow reads
+     * it to know how tall a character is: the column grew for all of them.
+     */
+    let laidOutChars = 0
     /** Blocks that take their own fade instead of the queue. */
     const risenBlocks = []
     for (const container of containers) {
@@ -698,7 +736,16 @@ function createRevealScanner(state, hooks) {
         break
       }
 
-      // A fence mounted whole takes the block's fade rather than the queue's.
+      // A fence mounted whole takes the block's fade rather than the queue's: a
+      // fence is never written out one character at a time, and its characters being
+      // laid out whole is exactly what the block's own ramp answers.
+      //
+      // Everything else fades by character, however large the batch. A row mounted
+      // whole was tried here — swept and faded, both measured in a real browser — and
+      // neither reads as written: what the reader wants from an answer is that its
+      // characters arrive in order, and a row arriving as a unit is not that. The
+      // speed needed to make a large batch feel written is met by the queue's
+      // catch-up instead (see CHAT_REVEAL_CATCHUP_* in 71-reveal.js).
       let blocks = null
       if (addedLength >= CHAT_REVEAL_BLOCK_MOUNT_CHARS) {
         const found = container.querySelectorAll(CHAT_REVEAL_BLOCK_SELECTOR)
@@ -729,6 +776,10 @@ function createRevealScanner(state, hooks) {
           }
           let offset = begin
           for (const character of entry.node.data.slice(begin - entry.start, end - entry.start)) {
+            // Every character the host just wrote takes its place on the column,
+            // whitespace and a block's included; the follow measures a character's
+            // height against this count, so it has to be all of them.
+            laidOutChars += character.length
             if (character.trim().length === 0 || owner !== null) {
               offset += character.length
               continue
@@ -754,11 +805,15 @@ function createRevealScanner(state, hooks) {
     // after the browser had already painted the block solid, which is the flash this
     // exists to avoid.
     if (risenBlocks.length > 0) {
-      for (const block of risenBlocks) {
+      risenBlocks.forEach((block, at) => {
         state.risenBlocks.add(block)
-        hooks.riseBlock(block)
-      }
+        hooks.riseBlock(block, at)
+      })
     }
+    // Kept until the follow reads it: the column's next growth is matched against
+    // this count to learn how tall a character is, and a batch the follow never
+    // hears about (nothing grew, or the reader was away) is simply never read.
+    state.laidOutChars += laidOutChars
     // Nothing is written for a character here. A queued character is drawn
     // `transparent` by the pending rule, which reads no colour, so the container's
     // own mark is enough to hide it — measured in Chromium, a highlight registered
