@@ -377,7 +377,7 @@ function readContainerEntries(container) {
   // have its ancestors walked to find the fence above it — measured, 2.61 ms at
   // sixteen hundred spans, almost all of it that walk. Not descending into a fence
   // visits none of them: the same frame came to 0.31 ms.
-  const skipped = container.querySelectorAll(DOM.PROCESS_BODY + ', ' + CHAT_REVEAL_BLOCK_SELECTOR)
+  const skipped = container.querySelectorAll(DOM.PROCESS_BODY)
   const skip = skipped.length === 0 ? null : new Set(skipped)
   const collect = (node) => {
     for (const child of node.childNodes) {
@@ -574,19 +574,10 @@ function createRevealScanner(state, hooks) {
       // speed needed to make a large batch feel written is met by the queue's
       // catch-up instead (see CHAT_REVEAL_CATCHUP_* in 71-reveal.js).
       //
-      // Raised here, at the top of the container, and not with the characters below:
-      // a container holding nothing but a fence has no indexed text at all, so it is
-      // skipped by the empty-batch check further down and a fence raised after that
-      // point would never be raised at all.
-      const fences = container.querySelectorAll(CHAT_REVEAL_BLOCK_SELECTOR)
-      const blocks = fences.length > 0 ? new Set(fences) : null
-      if (blocks !== null) {
-        for (const fence of blocks) {
-          if (state.risenBlocks.has(fence) || risenBlocks.includes(fence)) continue
-          risenBlocks.push(fence)
-        }
-        raisePendingBlocks()
-      }
+      // Every character fades by character, a fence's included. A fence that arrived
+      // whole while the prose arrived one letter at a time read as two answers being
+      // written at once, and a batch holding both showed the two rhythms side by side.
+      const blocks = null
 
       // Only a container the engine met before the answer started arriving is
       // history: the baseline taken at install, at a session switch and at the

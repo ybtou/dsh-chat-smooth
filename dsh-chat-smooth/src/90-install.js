@@ -85,6 +85,19 @@ function installMotion(ctx) {
   /** The object the flight publishes its entrance answer on, and the copied features publish their handles on. */
   const ui = {}
 
+  // The fold's roll is what tells the follow to stand down while a row opens or closes.
+  // Without it a height change reads to the follow as content growth and the slide moves the
+  // column the roll is already moving.
+  const stopFold = motionReduced() ? () => {} : createFoldGlide(ui)
+
+  // The fence and table theme, ported from upstream's typography sheet: a frame, a
+  // monospaced weight, and the chip. It is not a motion, so reduced motion leaves it
+  // on — a reader who asked for less animation still reads code in a rounded box.
+  const stopMarkdownTheme = mountMarkdownTheme()
+
+  // Rows outside the viewport stop being painted, which is the one real saving a long
+  // conversation has: a stream still moves every row below its insertion point through
+
   const wants = {
     smoothFollow: () => readPrefs().smoothFollow && !motionReduced(),
     charFade: () => readPrefs().charFade && !motionReduced(),
@@ -182,6 +195,8 @@ function installMotion(ctx) {
     body.removeAttribute(BODY_ATTR)
     body.removeAttribute(MOTION_ATTR)
     stopStyles()
+    stopFold()
+    stopMarkdownTheme()
     stopVendorStyles()
     stopVendorPrefs()
     // Anything a rejected flight or a copied feature's torn-down layer left

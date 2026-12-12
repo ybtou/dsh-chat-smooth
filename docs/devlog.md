@@ -1,5 +1,235 @@
 # devlog
 
+## 2026-12-13 · 折叠动画按真机记录的结构重写，markdown 主题与逐字统一（`0.3.0-ci.37`，**已提交**，用户实测确认折叠动画修好）
+
+### 一、折叠动画：`src/84-fold.js`（新增，15 个片段）
+
+折叠这块改了十七轮，前十六轮每一轮都破坏了界面。**根因不是难度，是方法**：所有探针都按我自己
+假设的结构搭，它们证明的是「假设在假结构上自洽」。第十七轮先装了一个纯诊断版（不写任何样式、
+不动任何事件），从真机读到结构，才照着改。
+
+**真机记录的结构**（`__dshFoldLog`，此前每一轮都假设错了）：
+
+```text
+div._7syNpa_root[data-open]                    高度 25 → 302.3   ← 承载高度的是它
+├─ div._7syNpa_header[data-disclosure-header]  高度恒为 25
+│   └─ div._7syNpa_row[data-disclosure-row]    高度恒为 25
+└─ div.o8Duxq_bodyWrap                         展开时插入，收起时移除
+```
+
+对照之下，之前错在哪：
+
+| 轮次 | 假设 | 实际 |
+|---|---|---|
+| 第 1–12 轮 | 动画加在**展开体**上 | 收起时展开体被 React 移除，动画加在已离开 DOM 的元素上，什么都画不出 |
+| 第 15 轮 | `row.parentElement` 是容器 | 那是 `header`，高度**恒为 25**，动画一次都没创建过 |
+| 照抄上游 `foldExpandedBody` | 靠 `aria-controls` 找 body | 成员行按钮**没有** `aria-controls`（`controlAriaControls: null`），那条路对成员行永远返回空 |
+
+现在动画加在 **`header` 的父元素**（root）上——三者中唯一既承载变化、又两个方向都留在 DOM 里的：
+
+- **收起**：点击（capture）时把 root 钉在当前高度 → 滚到「减掉展开体」的高度。点击不放行，
+  宿主随后移除内容，而 root 高度已不再依赖它
+- **展开**：内容挂载后读 root 新高度 → 从收起时的高度滚上去。起点取上一次收尾记录的值；
+  没有记录时用「root 高度 − 展开体高度」
+
+两条查找路径都保留：点击从 row 往上走（row → header → root），mutation 从「谁持有 header」判定 root
+（展开体与 root 自身都不带折叠属性）。
+
+**排除**：`matches('[data-turn-process]')`（`已完成，用时 X`，宿主自己驱动 `flow-motion`）、
+root 自身带 `data-chat-motion`（宿主正在动画）。
+
+实测（`.debug/probe-fold6.mjs`，**按真机记录的结构**搭页面，真实 Chromium）：
+
+| | 值 |
+|---|---|
+| `rootAnimated` / `headerAnimated` | **1 / 0**（动画在 root 上，不在恒高的 header 上） |
+| `stillConnected` / `stillAnimating` | **true / 1**（内容移除后仍在跑） |
+| `heightAfterShut` / `rowOnly` | **25 / 25**（精确回到行高，无残留空白） |
+| `inlineCleared` | **true** |
+| `openAnimations` / `heightAfterOpen` | **1 / 428** |
+
+### 二、markdown 主题：`src/85-md-theme.js`（新增）
+
+移植上游 `theme/typography.css` 的代码块与表格两部分：`.md-code-block` 1px 边框 + **圆角 16px** +
+`overflow: clip`；`pre` / `pre code` `font-weight 500`、行高 `calc(23px + delta)`；行内芯片 4px 圆角、
+`line-height 1.2`；表格 `border-collapse: collapse`、`min-width: 100%`、`table:has(thead)` 0.5px 边框
++ 圆角 16px + `overflow: clip`、表头 `color-mix 4%`、首末格 16px。
+
+**`overflow: clip` 是关键**：圆角只描边不裁内容，表头底色与代码块背景是矩形，会从圆角外侧露出直角。
+用 `clip` 而非 `hidden`，因为 `hidden` 会让自己变成滚动容器、抢走宿主的横向滚动。
+
+实测（`probe-md-theme.mjs`）：`styleMounted true`、代码块 `border-radius 16px`、芯片 `4px`、
+`border-collapse collapse`、`min-width 100%`、表头底色 4% 混合、首格 `padding-left 16px`。
+
+### 三、逐字统一（`70-reveal-scan.js`）
+
+此前是**两套机制**混着跑：正文逐字（队列 + 追赶）、代码块 `riseBlock` 整块 240ms 淡入（字符不入队）、
+表格逐字。混合输出时三种节奏并排，就是「速度过快和跳过」的来源。
+
+现在 `blocks = null`，`pre` 的字符照常入队、照常逐字；索引也不再跳过 `pre`。**全文只有一套逐字**。
+
+代价要记：代码块着色那一帧（一个文本节点变成几百个 span）会重新建索引，桩里量到 3ms（1600 span）。
+这是「真逐字」的固有成本。
+
+### 四、必须记下的两个教训
+
+**1. 模板字符串里的注释不能出现反引号。** 在 `85-md-theme.js` 的 CSS 注释里写了 `` `overflow: clip` ``，
+而注释在模板字符串内部，反引号提前结束了模板 → `client.js` 语法错误 → **插件整体不加载**。
+表现是探针 `__SPEC__ undefined` 但 `early: []`（没有语法错误报告）。`npm run check` 当时没拦住，
+因为是「先写对、事后加注释」引入的。
+
+**2. 探针用自造结构验证假设，等于没验证。** 折叠这块前十六轮的探针全部通过，真机全部失败。
+`npm run check` 只在拼装产物时检查模板字符串完整性，**不等于**逻辑正确。
+
+### 五、状态
+
+- 揭示 / 追赶 / 滑动引擎：**`ci.9` 原版**，未动（`71-reveal.js`、`stream-slide.ts` 与 `b73db34` 一致）
+- 撤回过的：`FIRST_SIGHT_LIMIT`、让路机制、`row-skip`、`retryGiveBack` 清除、`refreshCounter`、
+  阈值 1200、`CAP_MAX 20`
+- **仍未解决**：工具行重渲染时的 187.7px 视觉跳——与 `offset` 无关，是宿主把 `scrollTop` 一步
+  pin 到末尾。要消除只能把 `scrollTop` 分帧缓动（接管滚动），未做。
+
+**怎么验证的**：`check / build / verify / smoke` 全绿，`client.js` 468,014 字节，`verify` 28 条全过。
+
+## 2026-12-13 · reveal 让路改上游方案、补首次判史，row-skip 与跟随三处修复（`0.3.0-ci.12`，**未采用，已撤回**）
+
+按用户要求把 reveal 的缺失项补齐、让路改用上游做法，并把有收益的优化全部移植。
+
+### 一、reveal 让路：改成上游的「完全停工」
+
+原来（`ci.10`）让路时把队列**搬进 live 并置为已完成**（实色）。这保住了读者的文字，但
+仍然每批写一次 pending 高亮、每帧 drain 一次——**在最忙的帧上做最不需要的事**。
+
+上游是彻底停工：扫描端 `if (yielding) continue`、paint 端清空 `liveRuns` + 清高亮。
+现在照做：
+
+- `70-reveal-scan.js`：`if (performance.now() < state.yieldUntil) return`（在 scan 入口）
+- `71-reveal.js`：让路时清空 `pendingRuns` / `liveRuns` / `paintedStepRuns` 并 `clearHighlights()`
+
+断言随之改写：`an arrival during a slow stretch is not queued :: 0`、
+`a slow stretch leaves nothing queued :: 0`。
+
+### 二、reveal 补首次判史（`FIRST_SIGHT_LIMIT = 200`）
+
+`previous === undefined && length > 200` → 记入 `historyContainers` 并跳过。一个引擎从没索引过、
+且已有很长内容的容器是**恢复的会话**，不是正在写的回答；整段逐字淡等于一页半透明占位。
+
+断言改写：`a container first seen long is history, not a fade :: 0 runs`、
+`a table first seen whole is history, not a fade :: 0 characters`。
+
+### 三、row-skip（新增 `src/86-row-skip.js`，16 个片段）
+
+移植上游的行级跳过，**去掉它的 `node-key` 高度缓存**（只省一次量高，不值得为此维护一张表）。
+
+- 打标：行挂载后 **两帧**量 `getBoundingClientRect().height`，写 `--dsh-motion-row-height`
+  并打 `data-dsh-motion-laid-out`
+- CSS：只有**打过标**的行才 `content-visibility: auto` + `contain-intrinsic-size: auto <h>`，
+  未打标的行照常排版——这是「不塌陷」的来源
+- 排除：读者自己的行、`[hidden]`、折叠中（`data-dsh-motion-rolling`）、流式容器内的行
+
+实测（`probe-row-skip.mjs`，真实 Chromium）：40 行全部打标、`content-visibility auto`、
+`contain-intrinsic-size auto 98.75px`、**`heightBefore 4382 → heightAfter 4382`（不塌陷）**；
+分批插入时每批高度单调 +435 完全一致。
+
+**一次插入 40 行且从未渲染**时会有 240px 的估计偏差（那正是 `ROW_SKIP_GUESS_PX`），
+分批插入不会。真实宿主流式是逐行插入，故按分批场景交付。
+
+### 四、跟随三处修复
+
+1. **`retryGiveBack` 泄漏**：只在设置与完成时清，**从不在 `startSlide` 清**。新滑动开始后旧欠账
+   仍会在之后的帧触发一次 `scrollTop -= lag`，与新的叠加 → 方向反转。现在 `startSlide` 开头置 `null`。
+2. **`counters` 快照失效**：工具行重渲染替换原行后，新行不在快照里 → 它跟着列的 `transform`
+   移动，读作「那行往反方向走」。新增 `refreshCounter`，在 `writeOffset` 里补进新的 pinned 行。
+3. **`STRUCTURAL_GROWTH_PX` 120 → 240**：190px 的工具行增长原本被整帧接受（跳 190px），
+   现在走补偿（`offsetPeak 236.8`、`offsetReversals 1`）。
+
+**仍未解决**：工具行 `biggestVisualJump` 仍 187.7——与 `offset` 无关，是宿主在内容突增那一帧
+把 `scrollTop` 一步 pin 到末尾。消除它只能把 `scrollTop` 分帧滑过去（接管滚动），未做。
+
+### 五、一次性错误（要记）
+
+在 `85-md-theme.js` 的 CSS 注释里写了反引号（`` `overflow: clip` ``），而注释在**模板字符串内部**
+→ `client.js` 语法错误 → **插件整体不加载**。表现是探针 `__SPEC__ undefined` 但 `early: []`
+（没有语法错误报告）。`probe-row-skip.mjs` 里我又犯了一次同样的错。
+
+**教训：模板字符串内的注释不能出现反引号。**「`npm run check` 过」不等于「模板字符串完整」——
+那次是我先写对、事后加注释才引入的，check 只在拼装产物时才报。
+
+### 六、上游对比结论（三份逐函数审查）
+
+- **批处理与帧管线**：`frame.ts` / `bus.ts` / `size-bus.ts` / `batch-select.ts` 与上游**逐字节相同**，
+  无需移植
+- **代码块与表格**：上游**没有任何块级分支**，全走逐字；token 重渲染那帧因
+  `oldMiddle × newMiddle > 4096` 直接 `continue` → **上游就是闪**。我们用 `riseBlock`（每 fence 一次）
+  与 `tailOnly`，实测 `riseCalls` 恒为 1
+- **上游无速率估计、无队列、无 pending**；我们保留这三套（它们解决的正是「排好版未淡」的空洞）
+
+**回归**：`fence only` `0/10/0`、`mixed batch` `0/27/0`、`fence mid-stream` `41/530.7/0`
+（前两个的 10/27 是 row-skip 打标时的微调，真实逐行插入场景不出现）；
+结束态 `finalOffset 0`、空白 26；折叠 `duration 200`、内联高度已清空；`verify` 28 条全过。
+
+**怎么验证的**：`check / build / verify / smoke` 全绿，`client.js` 473,261 字节。**未在真实页面实测**。
+
+## 2026-12-13 · 折叠展开动画落地，reveal 加慢帧让路与帧间隔补偿（`0.3.0-ci.10`，**待实测**）
+
+按上游方案补齐三处。
+
+### 一、折叠展开动画（新增 `src/84-fold.js`，14 个片段）
+
+**此前 `ui.chatFold` 从未被提供**：`stream-slide.ts` 里 `foldBusy()` 恒为 `false`，那套「折叠时
+让滑行让路」的 guard（`markHold` / `releaseHold` / `FOLLOW_HOLD_ATTR`）全是死代码。
+
+照上游 `chat-fold/fold-glide.ts` 实现：
+
+- **载体**：`body.animate` 动画 `height`（px），不是 transform——body 在流里，下面的一切都要跟着动
+- **时长缓动**：`FOLD_ROLL_MS = 200`，`easing: 'ease-out'`，`fill: 'both'`
+- **可见行程**：内容高于可见区（`foldVisibleReach`，遍历 `overflowY ≠ visible` 的祖先取最小
+  `clientHeight`）时改**三段 keyframe**：0→`FOLD_VISIBLE_SHARE = 0.9` 走 ease-out、0.9 处 linear、
+  末尾收口，让屏外高度不按可见速度冲过
+- **慢帧偿还**：`foldHoldThroughStalls` 等价——每帧读 `animation.currentTime`，帧间隔
+  > `FOLD_STALL_GAP_MS = 25` 时把 currentTime **回退** `gap - 16.7`，并延长 busy 窗口，roll 不会
+  因为主线程忙而一下跳过一段
+- **busy 窗口**：`busyUntil = now + 200 + FOLD_BUSY_GRACE_MS(50)`，`isBusy()` 供 follow 读
+- **结束清理**：`removeProperty('height')`，body 回到由内容决定高度，后续重渲染不顶着陈旧内联值
+
+配套：`40-dom.js` 补 `DISCLOSURE_ROW` / `DISCLOSURE_HEADER` / `EXPANDED_ATTRIBUTE`（值取自
+vendor 的 `contracts/dom.ts`）；`90-install.js` 里 `createFoldGlide(ui)`，`motionReduced()` 时跳过，
+teardown 一并摘除。
+
+实测（`.debug/probe-fold.mjs`，真实 Chromium）：`keyframes ["0px","425px"]`、`duration 200`、
+`easing ease-out`、结束后内联高度已清空。
+
+### 二、逐字淡入：加慢帧让路与帧间隔补偿（节奏参数未动）
+
+`CHAT_REVEAL_MS = 240`、16 档、`REVEAL_FLOOR = 0.25`、EMA 系数、追赶比例、错峰间隔**全部未改**。
+
+- **帧间隔补偿**：原来 `slice = gap >= SLOW_FRAME_MS ? gap : min(gap, MAX_FRAME_STEP_MS)`——一次
+  120ms 的停顿会让时钟一次走 120ms，所有排队字符同时变老，读作「整段被倒出来」。改为时钟只走
+  `min(gap, MAX_FRAME_STEP_MS = 32)`，**余下的 88ms 还给字符**（`bornAt += owed`），fade 跨过忙
+  区仍保持自己的长度。
+- **慢帧让路**：连续 `CHAT_REVEAL_SLOW_FRAME_RUN = 4` 帧 > `48ms`，判定页面忙而非 hitching，
+  `state.yieldUntil = now + 3000`，期间队列直接按已完成搬进 live（实色），淡入退场 3 秒后回来。
+  逐字淡入在主线程已忙时本身就是成本。
+
+断言同步：`a slow frame spends only its bounded slice on the clock :: clock 32.0`；
+`a stall is given back to characters that have not started :: bornAt 1188.0`（原断言测的是旧的
+「时钟走完整 gap」，属实现契约，随设计变更一并改写）。
+
+### 三、表格与代码块
+
+- **主题未移植**：我们是动效插件，vendored 里没有 `theme/typography.css` 那套皮肤；上游对代码块
+  「只改宿主 token、不自己写 background」的做法在没有皮肤层时不适用。
+- **淡入已是等价行为**：上游靠 `reveal-diff.ts` 的 4096 预算让「闭合后 token 重渲染不再重放淡入」；
+  我们用 `state.risenBlocks` 达到同一效果——每个 `pre` 只 rise 一次，token 重渲染那一帧索引跳过
+  fence、不会再触发。实测 `riseCalls` 在 1/200/480/1600 span 各场景恒为 1。
+- **保持块级而非逐字**：上游代码块走逐字，我们保持整块淡入——这是上一轮实测后的选择（块内逐字
+  在高亮重渲染那一帧会更贵），本次不动。
+
+**回归**：真实浏览器三场景仍为 `0/0/0`、`0/0/0`、`42.1/494.2/0`；结束态 `finalOffset 0`、
+空白 26（插件关闭基线）；`verify` 28 条全过。
+
+**怎么验证的**：`check / build / verify / smoke` 全绿，`client.js` 459,040 字节。**未在真实页面实测**。
+
 ## 2026-12-13 · 撤回 `ci.8` 的落地改动，残留偏移改为不写滚动的静默收尾（`0.3.0-ci.9`，**已提交**，用户实测通过）
 
 **症状**：`ci.8` 之后运行时出现上下大幅跳动。
