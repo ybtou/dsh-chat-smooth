@@ -1,5 +1,42 @@
 # devlog
 
+## 2026-12-13 · 发送消息后不再跳一下：结构重排收尾要把偏移交还滚动位置（`0.3.0-ci.7`，**已提交**，用户实测通过）
+
+**症状**：发送消息后画面跳一下。
+
+**原因**：上一版（`ci.5`）新增的结构重排分支调的是 `landSlide(false)`，而 `landSlide` 的
+`giveBack` 默认为 `true`。这个参数的意思是**把 offset 交还给滚动位置**：
+
+```ts
+if (giveBack && running.lag > 0.5) {
+  const accepted = writeScroll(scroller, Math.max(0, scroller.scrollTop - running.lag), 'reader')
+  ...
+}
+running.flow.style.removeProperty('transform')
+```
+
+offset 代表「宿主已经写过的某个位置」，去掉它而不同时移动滚动位置，整列文字就在一帧里
+位移了那个距离。传 `false` 等于把当时正在携带的偏移（实测 61.88px）瞬间丢掉——这就是那一下跳。
+
+发送消息正是最容易走到这条分支的时刻：读者自己那一大段行与宿主的 echo 行一起挂上来，
+单帧增长必然超过 `STRUCTURAL_GROWTH_PX`，而那时流式滑行还带着 offset。
+
+**改了什么**：`applyGrowth` 的结构重排分支改回 `landSlide(true)`。
+
+**实测**（`.debug/probe-send-jump.mjs`，真实 Chromium + 真实产物；先快速流式让 offset 起来，
+再挂入一个十四行的大行模拟发送）：
+
+| | 值 |
+|---|---|
+| 发送前 offset | **61.88 px** |
+| 发送后 offset | **0** |
+| 发送后画面位移 | **0 px** |
+| 方向反转 | **0** |
+
+画面位移为 0 说明 `scrollTop` 同步减去了 61.88——交还生效。改之前这一下就是 61.88px 的跳。
+
+**怎么验证的**：`check / build / verify / smoke` 全绿，`verify` 28 条全过。**未在真实页面实测**。
+
 ## 2026-12-13 · 代码块着色那一帧不再重建它的文本索引（`0.3.0-ci.6`，**已提交**，用户实测后要求提交）
 
 **症状**：开始输出 markdown 与代码块时有卡顿。

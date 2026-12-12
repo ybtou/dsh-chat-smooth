@@ -512,7 +512,13 @@ export function createStreamSlide(options: {
     // make a screenful of new content slide: the distance is larger than the screen.
     // So it is accepted, and the next streamed growth slides from there.
     if (grew > STRUCTURAL_GROWTH_PX) {
-      landSlide(false)
+      // Given back, not dropped: the offset this slide was carrying stands for a
+      // position the host already wrote, so taking it off the column without handing
+      // it to the scroll position moves every character on the column by that
+      // distance in one frame. That is the jump a reader sees right after sending —
+      // the offset was up to a hundred pixels and it went to zero instantly. Handing
+      // it over keeps the picture still; the two are the same view by construction.
+      landSlide(true)
       const landed = scroller?.scrollTop ?? null
       if (landed !== null) lastScrollTop = landed
       return
