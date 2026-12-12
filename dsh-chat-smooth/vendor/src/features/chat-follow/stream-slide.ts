@@ -13,16 +13,19 @@ const FOLLOW_RUNNING_SELECTOR = STREAMING_SELECTOR + ', ' + SHIMMER_SELECTOR
 /** One frame at 60 Hz, for the first frame of a run, which has no interval yet. */
 const NOMINAL_FRAME_MS = 16.7
 /**
- * What counts as arrived: half a pixel left and slower than a pixel a second.
- *
- * A tenth was too fine to reach. The spring's approach is asymptotic, and measured
- * on a finished answer it came to rest at 0.11 px — just past the threshold, so the
- * landing never fired: the offset stayed on the column for good, and the glide asked
- * for another frame every frame from then on. Half a pixel is under what a reader can
- * see, and the landing now pays back the distance the scroller actually took (see
- * `landSlide`), so a residual that size cannot show up as a bounce.
+ * What counts as arrived: a tenth of a pixel left and slower than a pixel a
+ * second. The stock spring calls half a pixel arrived, which is right for a
+ * position being settled once; a slide lands and another starts within a single
+ * batch, so a looser threshold would put that half pixel back on the screen every
+ * time — the small up-and-down a reader notices while an answer streams.
  */
-const LANDING_PX = 0.5
+const LANDING_PX = 0.1
+/**
+ * Under this much, an offset is stopped rather than landed: the spring has nothing
+ * left it can pay back, and a scroll write for a fraction of a pixel is a write that
+ * can only argue with the host's own pin.
+ */
+const QUIET_STOP_PX = 0.75
 const LANDING_VELOCITY_PX_PER_SEC = 1
 /**
  * The most the column may be held back for characters that are not drawn yet.
@@ -231,44 +234,31 @@ export function createStreamSlide(options: {
     if (running === null) return
     glide = null
     running.cancel()
-    const scroller = running.flow.closest(CONVERSATION_SCROLL_SELECTOR)
-    // How much of the scroller's height the offset was actually contributing. Read
-    // rather than assumed: a transform on a descendant is part of the scrollable
-    // overflow, but how much of it lands there is the browser's business — a
-    // `contain` or a `will-change` on the column can keep it out entirely. Paying
-    // back a distance the scroller never took is the blank strip under a finished
-    // answer: the position moves up by the offset while the content does not.
-    const before = scroller === null ? 0 : scroller.scrollHeight
-    const scrollBefore = scroller === null ? 0 : scroller.scrollTop
-    // Whether the scroller was standing at its end, read from the position rather than
-    // from the follow attribute. The attribute is the host's own mark and it is gone by
-    // the time an answer finishes — which is exactly the moment this matters, because
-    // the host pins to the end once more on completion, and that pin includes the
-    // offset. Paying the offset back after such a pin leaves the column that far above
-    // its own end, with nothing left to grow and re-pin it: the blank strip under a
-    // finished answer.
-    const atEnd = scroller !== null && before - scroller.clientHeight - scrollBefore <= running.lag + 1
+    if (giveBack && running.lag > 0.5) {
+      const scroller = running.flow.closest(CONVERSATION_SCROLL_SELECTOR)
+      // Down the page by exactly what was pushed down: the content keeps the place
+      // the eye last saw it in. A position that would go above the top cannot take
+      // the whole distance, and the rest is dropped with the transform.
+      if (scroller !== null) {
+        const accepted = writeScroll(scroller, Math.max(0, scroller.scrollTop - running.lag), 'reader')
+        // A refused write leaves that distance unpaid. Removing the transform anyway
+        // pulls the whole column up by it, and the next pin from the host pushes it
+        // back down: one visible bounce per landing, at the moment the answer stops
+        // growing — already-settled characters twitch while the rest is written. So
+        // the offset stays until it can be handed over, and a frame tries again.
+        if (!accepted) {
+          retryGiveBack = { flow: running.flow, counters: running.counters, lag: running.lag, attempts: 0 }
+          scheduleGiveBack()
+          return
+        }
+      }
+    }
     // The offset is removed, never written back to a value read earlier: that
     // value may be another slide's, and restoring it would leave the column
     // standing at a distance nothing would ever pay back.
     running.flow.style.removeProperty('transform')
     for (const counter of running.counters) {
       if (counter.isConnected) counter.style.removeProperty('transform')
-    }
-    if (!giveBack || running.lag <= 0.5 || scroller === null) return
-    const after = scroller.scrollHeight
-    const contributed = Math.max(0, before - after)
-    const target = atEnd
-      ? Math.max(0, after - scroller.clientHeight)
-      : Math.max(0, scrollBefore - contributed)
-    const accepted = writeScroll(scroller, target, 'reader')
-    // A refused write leaves that distance unpaid. The next pin from the host pushes
-    // the column back down: one visible bounce per landing, at the moment the answer
-    // stops growing. So the offset stays until it can be handed over, and a frame
-    // tries again.
-    if (!accepted) {
-      retryGiveBack = { flow: running.flow, counters: running.counters, lag: contributed, attempts: 0 }
-      scheduleGiveBack()
     }
   }
 
@@ -297,15 +287,8 @@ export function createStreamSlide(options: {
         if (state !== pending) return
         state.attempts += 1
         const scroller = pending.flow.closest(CONVERSATION_SCROLL_SELECTOR)
-        // The transform is already off by the time this runs, so the bottom read here
-        // is the real one and the carried distance is only used away from the tail.
-        // See `landSlide`.
-        const target = scroller === null
-          ? 0
-          : pending.flow.closest(FOLLOWING_TAIL_SELECTOR) !== null
-            ? Math.max(0, scroller.scrollHeight - scroller.clientHeight)
-            : Math.max(0, scroller.scrollTop - pending.lag)
-        if (scroller !== null && writeScroll(scroller, target, 'reader')) {
+        if (scroller !== null
+          && writeScroll(scroller, Math.max(0, scroller.scrollTop - pending.lag), 'reader')) {
           retryGiveBack = null
           pending.flow.style.removeProperty('transform')
           for (const counter of pending.counters) {
@@ -429,6 +412,22 @@ export function createStreamSlide(options: {
           && Math.abs(running.lag) <= LANDING_PX
           && Math.abs(running.velocity) <= LANDING_VELOCITY_PX_PER_SEC) {
           landSlide()
+          return
+        }
+        // A sub-pixel residue with nothing left to owe: the spring has done all it can
+        // and the loop would otherwise ask for a frame every frame for the rest of the
+        // session. Measured on a finished answer, the spring came to rest at 0.11 px —
+        // past the tenth above, so it never landed and never stopped.
+        //
+        // Velocity is not part of this test. While the floor holds the position the
+        // spring's own velocity never decays — it is clamped, not settled — so a
+        // condition that also required it to be slow could never be met.
+        //
+        // Stopped without a scroll write. Handing a fraction of a pixel to the scroll
+        // position is a write nothing can see, and a write is the one thing that can
+        // end up fighting the host's own pin; dropping it is invisible either way.
+        if (floor <= QUIET_STOP_PX && Math.abs(running.lag) <= QUIET_STOP_PX) {
+          landSlide(false)
           return
         }
         writeOffset(running)
@@ -571,32 +570,9 @@ export function createStreamSlide(options: {
     if (grew > 0) startSlide(flow, scroller, Math.min(STRUCTURAL_GROWTH_PX, grew))
   }
 
-  /**
-   * Take off an offset no glide is going to pay back.
-   *
-   * A column that still carries a transform with no slide running is displaced by a
-   * distance nothing will ever release. The scroller's end is that far below the
-   * answer, and since the answer has stopped growing nothing pins it back — the
-   * reader is left looking at a strip of nothing under the last line.
-   */
-  const releaseStaleOffset = (flow: HTMLElement, scroller: Element | null) => {
-    if (flow.style.transform === '') return
-    const before = scroller === null ? 0 : scroller.scrollHeight
-    const scrollBefore = scroller === null ? 0 : scroller.scrollTop
-    const atEnd = scroller !== null && before - scroller.clientHeight - scrollBefore <= 1
-    flow.style.removeProperty('transform')
-    // The counters the slide would have carried, found the same way it found them.
-    const pinned = runningRows.all().find((row) => flow.contains(row)) ?? null
-    if (pinned !== null) pinned.style.removeProperty('transform')
-    for (const header of stuckThinkHeaders(flow, scroller)) header.style.removeProperty('transform')
-    if (scroller === null) return
-    const after = scroller.scrollHeight
-    // At the end, the end: the strip is exactly what this removes.
-    if (atEnd) writeScroll(scroller, Math.max(0, after - scroller.clientHeight), 'reader')
-  }
-
   /** Take the hold mark off the column carrying it. */
-  const releaseHold = () => {    if (heldColumn === null) return
+  const releaseHold = () => {
+    if (heldColumn === null) return
     heldColumn.removeAttribute(FOLLOW_HOLD_ATTR)
     heldColumn = null
   }
@@ -735,16 +711,7 @@ export function createStreamSlide(options: {
     // is torn off: the offset left is a position the host already wrote, and
     // dropping it in one frame is the jump a reader sees. A slide that stops being
     // wanted finishes its own decay and lands.
-    if (!slideWanted(flow)) {
-      // Nothing is streaming any more, so whatever offset is still on the column is
-      // standing in for nothing: no character is going to be drawn into it. A glide
-      // that is still running lands by itself; one that is not — and the column is
-      // still displaced — has stopped without landing, and the offset would stay for
-      // good, holding the answer that far above its own end. That is the blank strip
-      // under a finished answer.
-      if (glide === null) releaseStaleOffset(flow, scroller)
-      return
-    }
+    if (!slideWanted(flow)) return
     applyGrowth(flow, scroller, grew)
   }
 
