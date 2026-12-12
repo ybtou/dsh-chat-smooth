@@ -99,6 +99,29 @@ const CHAT_REVEAL_BURST_LIMIT = 10000
  * a frame still takes 3.3ms, the same as at 500.
  */
 const CHAT_REVEAL_ACTIVE_LIMIT = 12000
+/**
+ * The queue depth at which a mounted block stops waiting its turn.
+ *
+ * Prose arrives a few characters a frame and is faded at a reader's pace. A code fence
+ * or a table arrives whole, in one batch of a few thousand, and at that pace it stays
+ * in the queue for seconds — measured at 2690 characters for a 120-line block, still
+ * half of it waiting a second and a half later, while the prose after the block kept
+ * piling on behind it.
+ *
+ * Past this depth the queue is cleared in `CHAT_REVEAL_BURST_SECONDS` instead of at a
+ * rate, so the block lands quickly and the prose that follows it resumes its own pace.
+ */
+const CHAT_REVEAL_BURST_BACKLOG = 480
+const CHAT_REVEAL_BURST_SECONDS = 0.5
+/**
+ * The fastest the queue is ever cleared, in characters per second.
+ *
+ * A burst is still drawn rather than appearing in one piece, so what the reader sees is
+ * the block filling in over a few frames. At 60 Hz this is about ninety characters a
+ * frame — fast enough that a long block does not linger, slow enough that it reads as
+ * the block arriving.
+ */
+const CHAT_REVEAL_BURST_CPS = 5400
 /** A gap between frames longer than this means no frame was drawn in between. */
 const CHAT_REVEAL_FRAME_GAP_MS = 40
 const CHAT_REVEAL_NOMINAL_FRAME_MS = 16.7

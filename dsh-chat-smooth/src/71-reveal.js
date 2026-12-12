@@ -283,6 +283,21 @@ function createRevealPainter(state, hooks) {
         const idle = Math.max(CHAT_REVEAL_FLUSH_CPS, baseCps * CHAT_REVEAL_IDLE_MULTIPLE, state.arrivalCpsEma * 0.8)
         speedCps = Math.max(CHAT_REVEAL_FLUSH_CPS, Math.min(CHAT_REVEAL_MAX_FLUSH_CPS, idle))
       }
+      // A block is mounted whole, not written: a code fence or a table puts a few
+      // thousand characters into the queue in one batch, and fading them at a
+      // reader's pace leaves the queue deep for seconds after the block is finished —
+      // measured at 2690 characters for a 120-line block, still 1374 after a second
+      // and a half, never catching up while the prose after it kept arriving.
+      //
+      // So a queue past the burst mark is cleared in BURST_SECONDS rather than at a
+      // rate. What the reader sees is the block arriving quickly and then the prose
+      // resuming at its own pace, which is how the block itself was delivered. The
+      // per-frame step is what the eye follows here, so it is capped: no single frame
+      // is allowed to fill in more of the block than a glance can take.
+      if (backlog > CHAT_REVEAL_BURST_BACKLOG) {
+        const clearing = backlog / CHAT_REVEAL_BURST_SECONDS
+        speedCps = Math.max(speedCps, Math.min(CHAT_REVEAL_BURST_CPS, clearing))
+      }
       // The interval is the fade's own, not the wall clock's. A frame that took a
       // hundred milliseconds — a markdown re-render, a tool's output landing, the
       // host's own stall — would otherwise earn a hundred milliseconds of reveal at
