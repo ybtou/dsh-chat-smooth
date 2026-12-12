@@ -1,5 +1,35 @@
 # devlog
 
+## 2026-12-12 · ci 分支：适配 DSH 0.3.0-alpha.1（**未提交**）
+
+源：`dsh-v0.3.0-alpha.1` tag（`deepseek-ai/deepseek-harness`），clone 在 `.debug/ref-harness-030`。
+
+### 核对结果（逐面）
+
+| 面 | 结果 |
+|---|---|
+| 升级指南 `v0.2.3-alpha.4/` 全部 20 条 | 无一条涉及本插件 Surface（agent/session/forge/exec-host/模型目录等） |
+| 两个 inject 包名 | 未变；源码目录从 `packages/` 改为 `packages/client/ui-*`，包名不变 |
+| `__ModuleLoader__.load({id,factory})` | 协议未变，产物格式已匹配；无体积或结构限制 |
+| factory 的 `apply`/`inject` 导出 | cordis 仍按命名导出识别；`slots` 服务仍在 client 上下文 |
+| manifest `DshPackageManifest` / `DshClientManifest` | 字段未变：`dsh.bundle.patch` 支持字符串或数组；`dsh.client.inject` 为信息性包名依赖 |
+| 版本校验 | `semver.satisfies(v, range, {includePrerelease:true})`；`engines.dsh` 仍是唯一判据 |
+| 全部 60+ 个宿主 `data-*` 属性 | 均存在，含 vendor 契约属性（call-id/node-key/turn/group-part/process-activity/expandable/pending-steering/holding/phase）、`data-ds-dark-theme`、`data-state=running` |
+| `data-phase` 与 `data-conversation-session` 父子关系 | 保持（ConversationMainPanel → ConversationContent） |
+| CSS 令牌 46 个 `--dsh-claude-*` | 插件自包含（10-tokens.js），不依赖宿主主题 |
+| 宿主新增 `data-chat-motion` | 行级折叠动效，与插件列级 transform 不同层，不冲突 |
+| `data-chat-flow` 语义 | 现在组内元素也带此属性；`querySelector` 取第一个仍是顶层列 |
+
+### 改动
+
+- `engines.dsh`：`^0.2.3-alpha.4` → `^0.3.0-alpha.1`（必须带预发布后缀，否则 `^0.3.0` 拒绝 alpha）
+- 版本：`0.2.0-dev.11` → `0.2.0-ci.1`（AGENTS.md 分支标识规则）
+- lockfile 同步
+
+**门禁**：check/build/smoke/verify 全绿。
+
+**未实测**：0.3.0-alpha.1 尚未安装到 profile，无法在真实页面验证。
+
 ## 2026-12-11 · 服务报告卡顿：文本索引把状态卡片也算进去了（**本次提交**）
 
 **拿到的真实数据**（`DSHDIAG`，宿主只把渲染层未捕获错误写进日志，借此在真实页面取证）：
