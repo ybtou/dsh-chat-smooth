@@ -296,6 +296,12 @@ function createRevealPainter(state, hooks) {
       showPending(merge(queue).map(toRange))
     }
     state.pendingCovered = queue.length
+    // The frame that follows takes the characters off the queue, and it earns them
+    // against the last frame that drew. An engine that has been idle has drawn none,
+    // and a frame that measures no interval takes nothing at all: the first frame
+    // after an opening batch was spent whole, with the batch sitting covered. The
+    // interval is backdated to one frame, so that frame earns a full frame's worth.
+    if (state.lastFrameAt === 0) state.lastFrameAt = performance.now() - CHAT_REVEAL_BURST_FRAME_MS
     // The frame will redraw the pending highlight by looking the runs up in the text
     // index and compare it against what it last drew. What is on the screen now was
     // made another way, so the record is emptied: an empty record never compares
@@ -449,7 +455,37 @@ function createRevealPainter(state, hooks) {
         const cap = Math.min(CHAT_REVEAL_START_CAP_MAX, Math.max(CHAT_REVEAL_START_CAP_MIN, perFrame))
         if (revealChars > cap) revealChars = cap
       }
-      state.queueDebt = revealChars >= backlog ? 0 : Math.max(0, earned - revealChars)
+      // That cap is a reader's pace for an answer that is keeping up, and only for
+      // one. A paragraph that arrives in a single opening batch is covered whole and
+      // then drawn four a frame — measured, two hundred characters against a model
+      // writing three a frame closed the backlog by one a frame, so the reveal sat
+      // three seconds behind and every character after it was drawn into a queue.
+      //
+      // Past the lag the pace follows the backlog instead: the reader's pace, plus one
+      // more a frame for every CATCHUP_PER_FRAME characters behind. It is added
+      // rather than substituted for, because the model keeps writing into the queue
+      // while it is being closed — a catch-up of a fixed count drew five against three
+      // arriving and closed two a frame, measured. A line or so ahead draws a few more
+      // than arrived, a paragraph ahead a dozen; the stamp below keeps even those one
+      // step of the fade apart, so the front still travels character by character. A
+      // mounted block goes by the burst rule above, not this one.
+      const catchingUp = burstPerFrame === 0 && backlog > CHAT_REVEAL_LIVE_LAG_CHARS
+      if (catchingUp) {
+        const behind = backlog - CHAT_REVEAL_LIVE_LAG_CHARS
+        const base = Math.min(CHAT_REVEAL_START_CAP_MAX, Math.max(CHAT_REVEAL_START_CAP_MIN, Math.ceil((written * CHAT_REVEAL_BURST_FRAME_MS) / 1000)))
+        const catchupCap = Math.min(
+          CHAT_REVEAL_CATCHUP_CAP_MAX,
+          Math.max(CHAT_REVEAL_CATCHUP_CAP_MIN, base + Math.ceil(behind / CHAT_REVEAL_CATCHUP_PER_FRAME)),
+        )
+        if (revealChars < catchupCap) revealChars = Math.min(backlog, catchupCap)
+      }
+      // What a frame earns and does not spend is carried — but only a frame's worth.
+      // The debt is the fraction that keeps a sub-character rate moving, not a credit
+      // later frames are repaid from: unbounded it grew by twenty a frame while the
+      // cap held (measured at 314 with the queue barely moved), and a debt that large
+      // makes every later frame earn several times its cap.
+      const frameEarned = (speedCps * CHAT_REVEAL_BURST_FRAME_MS) / 1000
+      state.queueDebt = revealChars >= backlog ? 0 : Math.min(frameEarned, Math.max(0, earned - revealChars))
       if (revealChars > 0) {
         // Runs are taken whole, never split. A run is one character — two code units for
         // a surrogate pair — so a budget in characters is met by taking runs until the
@@ -461,13 +497,18 @@ function createRevealPainter(state, hooks) {
         // is being written — the frame is the instant the reader sees by — and that is
         // decided above, by the rate: a frame takes about what arrived in a frame, so
         // one frame's characters and the next frame's are a step of the fade apart.
+        //
+        // A catch-up frame takes more than arrived, and those stamped alike would all
+        // draw in one step — one piece, which is what it exists not to be. One step of
+        // the fade between them keeps a dozen taken together a dozen in a row.
+        const catchupStep = catchingUp ? CHAT_REVEAL_MS / CHAT_REVEAL_STEPS : 0
         const queue = state.pendingRuns
         let spent = 0
         let taken = 0
         while (taken < queue.length) {
           const run = queue[taken]
           if (spent >= revealChars || (spent > 0 && spent + run.length > revealChars)) break
-          run.bornAt = state.clock
+          run.bornAt = state.clock + spent * catchupStep
           state.liveRuns.push(run)
           spent += run.length
           taken += 1

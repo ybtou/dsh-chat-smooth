@@ -530,6 +530,75 @@ const hugeFrames = drainFrames(hugeState, hugePaint)
 report('a huge batch is still bounded in time', hugeFrames > 0 && hugeFrames * 16.7 <= 30000,
   Math.round(hugeFrames * 16.7) + ' ms over ' + hugeFrames + ' frames for ' + queued(hugeState).length + ' characters')
 
+// A paragraph that arrives in one opening batch does not leave the reveal behind.
+//
+// The first frame after a batch measured no interval and took nothing, and every
+// frame after it drew the reader's four against a model writing three — so the batch
+// closed by one a frame and the reveal sat behind it for seconds. The frame now
+// earns a full interval, and past the lag it draws the arrival's pace plus a share of
+// the backlog.
+{
+  const behindState = api.createRevealState()
+  const behindHooks = api.createRevealHighlights(new Map(), globalThis.Highlight)
+  const behindColor = api.createRunColorPublisher()
+  const { paint: behindPaint, cover: behindCover } = api.createRevealPainter(behindState, { clearHighlights: behindHooks.clearHighlights, showStep: behindHooks.showStep, showPending: behindHooks.showPending, extendPending: behindHooks.extendPending, publishRunColor: behindColor, keepLast: behindHooks.keepLast })
+  const behindScan = api.createRevealScanner(behindState, { publishRunColor: behindColor, paint: behindPaint, cover: behindCover })
+  streaming.length = 0
+  behindScan(null)
+  const behindBlock = new FakeElement('div')
+  behindBlock.setAttribute('data-streaming', '')
+  streaming.push(behindBlock)
+  behindScan(null)
+  const behindText = new FakeText('段'.repeat(200))
+  behindBlock.appendChild(behindText)
+  behindScan(new Set([behindBlock]), new Map([[behindBlock, [{ type: 'childList', target: behindBlock, addedNodes: [behindText], removedNodes: [] }]]]))
+  const behindRecord = { type: 'characterData', target: behindText, addedNodes: [], removedNodes: [] }
+  const behindTaken = []
+  let behindNow = 1000
+  for (let frame = 0; frame < 60 && behindState.pendingRuns.length > 0; frame += 1) {
+    const before = charsIn(behindState.pendingRuns)
+    behindNow += 16.7
+    behindPaint(behindNow)
+    behindTaken.push(before - charsIn(behindState.pendingRuns))
+    if (behindState.pendingRuns.length > 0) {
+      behindText.data += '续'.repeat(3)
+      behindScan(new Set([behindBlock]), new Map([[behindBlock, [behindRecord]]]))
+    }
+  }
+  report('the first frame after a batch draws something', behindTaken[0] > 0, 'frame 0 drew ' + behindTaken[0])
+  // The model writes three a frame throughout, so what matters is that the reveal
+  // outruns it: at the reader's four the backlog closed by one a frame and would
+  // have taken two hundred; it is now closed well inside a third of that.
+  const behindWorst = Math.max(...behindTaken.slice(0, 8))
+  report('an opening batch is caught up faster than it grows', behindWorst > 4 + 3,
+    'drew up to ' + behindWorst + ' a frame against 3 arriving, ' + behindTaken.length + ' frames')
+  // Characters one catch-up frame draws together are stamped a step of the fade
+  // apart, so they draw in a row and not as one piece. A frame is shorter than a
+  // step, so neighbouring frames can share one; the characters of one frame cannot.
+  // They are read as the frame takes them, before the fade retires any of them.
+  const behindStamps = []
+  {
+    const stampState = api.createRevealState()
+    const stampHooks = api.createRevealHighlights(new Map(), globalThis.Highlight)
+    const stampColor = api.createRunColorPublisher()
+    const { paint: stampPaint, cover: stampCover } = api.createRevealPainter(stampState, { clearHighlights: stampHooks.clearHighlights, showStep: stampHooks.showStep, showPending: stampHooks.showPending, extendPending: stampHooks.extendPending, publishRunColor: stampColor, keepLast: stampHooks.keepLast })
+    const stampScan = api.createRevealScanner(stampState, { publishRunColor: stampColor, paint: stampPaint, cover: stampCover })
+    streaming.length = 0
+    stampScan(null)
+    const stampBlock = new FakeElement('div')
+    stampBlock.setAttribute('data-streaming', '')
+    streaming.push(stampBlock)
+    stampScan(null)
+    const stampText = new FakeText('段'.repeat(200))
+    stampBlock.appendChild(stampText)
+    stampScan(new Set([stampBlock]), new Map([[stampBlock, [{ type: 'childList', target: stampBlock, addedNodes: [stampText], removedNodes: [] }]]]))
+    stampPaint(1000 + 16.7)
+    for (const run of stampState.liveRuns) behindStamps.push(run.bornAt)
+  }
+  report('characters drawn together are a step apart', behindStamps.length > 1 && new Set(behindStamps).size === behindStamps.length,
+    behindStamps.length + ' characters in ' + new Set(behindStamps).size + ' steps')
+}
+
 // A later batch never waits behind an earlier one: every arrival starts on the
 // clock as it stands, so the fade can never fall behind the host's layout.
 const queueState = api.createRevealState()

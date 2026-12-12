@@ -125,6 +125,28 @@ const CHAT_REVEAL_BURST_FRAME_MS = 16.7
 const CHAT_REVEAL_START_CAP_MIN = 2
 const CHAT_REVEAL_START_CAP_MAX = 4
 /**
+ * How far behind the queue is, in characters, for every character a frame may take
+ * on top of the reader's pace.
+ *
+ * The start cap above is a reader's pace for an answer that is keeping up, and only
+ * for one. An opening batch — a paragraph in a single chunk — is covered whole, and
+ * at four a frame against a model writing three it closed by one a frame: measured,
+ * two hundred characters left the reveal three seconds behind, every character after
+ * them drawn into a queue that never shrank.
+ *
+ * Sixteen behind earns one more a frame. A line or so ahead (forty characters) draws
+ * two or three more; a paragraph ahead (two hundred) a dozen. Read off the backlog
+ * rather than the catch-up rate, which for any real backlog is thousands a second —
+ * a bound that never binds.
+ */
+const CHAT_REVEAL_CATCHUP_PER_FRAME = 16
+/** The floor: past the lag, a frame always closes more than the reader's pace would. */
+const CHAT_REVEAL_CATCHUP_CAP_MIN = 5
+/** The ceiling: a backlog closes at a few lines a frame, never as one piece. */
+const CHAT_REVEAL_CATCHUP_CAP_MAX = 16
+/**
+
+/**
 /**
  * The largest slice of elapsed time one frame's fade clock may advance.
  *
