@@ -1,6 +1,9 @@
 /**
- * The host contract: every selector this bundle reads, and the page-zoom space
- * its boxes are written in.
+ * The host contract for this plugin's own fragments: the selectors they read, and
+ * the page-zoom space their boxes are written in.
+ *
+ * The vendored half keeps its own table (`vendor/src/contracts/dom.ts`), so a
+ * selector appears here only when a fragment under `src/` reads it.
  *
  * Each entry below was checked against the running DSH 0.2.3-alpha.4 sources
  * inside its app.asar; a selector this bundle adds must be checked the same way
@@ -11,34 +14,18 @@ const DOM = {
   CHAT_FLOW: '[data-chat-flow]',
   /** The conversation's scroller; its scrollTop is the position under the tail. */
   CONVERSATION_SCROLL: '[data-conversation-scroll]',
-  /** The host's own mark that it is following the tail. */
-  FOLLOWING_TAIL: '[data-chat-following-tail]',
-  /** The composer seat, the card, its scroll box, and the editable input. */
-  COMPOSER_SEAT: '[data-composer-seat]',
+  /** The composer card, its scroll box, and the editable input. */
   COMPOSER_CARD: '[data-composer-card]',
   COMPOSER_INPUT: '[data-composer-input]',
   COMPOSER_SCROLL: '[data-input-scroll]',
-  COMPOSER_TEXTAREA: '[data-composer-seat] textarea',
   /** The reader's own message: an optimistic echo, then the settled row. */
   SUBMISSION_ECHO: '[data-submission-echo]',
   USER_ROW: '[data-chat-flow-kind="user"]',
   MESSAGE_BUBBLE: '[data-message-bubble]',
-  /** A streaming answer, and the swept element inside a running row. */
+  /** A streaming answer. */
   STREAMING: '[data-streaming]',
-  SHIMMER: '[data-shimmer], [data-shimmer-decoration]',
-  /** The live turn's row, pinned to the scroller's bottom. */
-  CHAT_RUNNING: '[data-chat-running]',
-  /** A wrapped process group and its body; the body caps and scrolls on its own. */
+  /** A wrapped process group's body: a tool call or a service report, not the answer's prose. */
   PROCESS_BODY: '[data-step-process-body]',
-  PROCESS_CONTENT: '[data-step-process-content]',
-  PROCESS_EXPANDED_MODE: 'data-group-expanded-mode',
-  /** A thinking row, its phase, and whether the reader opened it. */
-  THINK_ROW: '[data-variant="think"]',
-  ROW_PHASE: 'data-state',
-  RUNNING_STATE: 'running',
-  EXPANDED: 'data-expanded',
-  DISCLOSURE_HEADER: '[data-disclosure-header]',
-  DISCLOSURE_ROW: '[data-disclosure-row]',
   DARK: 'data-ds-dark-theme',
 }
 

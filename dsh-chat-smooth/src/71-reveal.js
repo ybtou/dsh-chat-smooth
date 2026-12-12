@@ -99,7 +99,20 @@ function createRevealHighlights(registry, HighlightConstructor) {
     for (const range of ranges) pending.add(range)
   }
 
-  return { clearHighlights, showStep, showPending, keepLast }
+  /**
+   * Add ranges to the pending highlight without clearing it.
+   *
+   * For the covering a scan draws before the browser paints: the characters queued
+   * before are already covered by what the last frame drew, and only the new ones
+   * need a range. Rebuilding the whole queue there cost a registration per queued
+   * character on every scan — measured at 370 a frame for a queue that is one range.
+   * The caller makes sure the highlight exists and holds the queue as it stood.
+   */
+  const extendPending = (ranges) => {
+    for (const range of ranges) pending.add(range)
+  }
+
+  return { clearHighlights, showStep, showPending, extendPending, keepLast }
 }
 
 /**
@@ -179,9 +192,38 @@ function createRunColorPublisher() {
   }
 }
 
+/** Whether the text of one node between two offsets is all whitespace. */
+function blankText(data, from, to) {
+  for (let at = from; at < to; at += 1) {
+    if (data.charCodeAt(at) > 32) return false
+  }
+  return true
+}
+
+/**
+ * Whether the text between two offsets of a container's index is all whitespace.
+ *
+ * @param entries - the container's text index, in document order.
+ * @param from - the offset the earlier segment ends at.
+ * @param to - the offset the later one starts at.
+ */
+function blankBetween(entries, from, to) {
+  if (to < from) return false
+  for (let index = revealEntryAt(entries, from); index < entries.length; index += 1) {
+    const entry = entries[index]
+    if (entry === undefined || entry.start >= to) break
+    const begin = Math.max(from, entry.start)
+    const end = Math.min(to, entry.start + entry.data.length)
+    for (let at = begin - entry.start; at < end - entry.start; at += 1) {
+      if (entry.data.charCodeAt(at) > 32) return false
+    }
+  }
+  return true
+}
+
 /** The frame loop, with the engine's timestamps in `state`. */
 function createRevealPainter(state, hooks) {
-  const { clearHighlights, publishRunColor, showStep, showPending, keepLast } = hooks
+  const { clearHighlights, publishRunColor, showStep, showPending, extendPending, keepLast } = hooks
 
   const scheduleFrame = () => {
     // Only ever one frame queued: a second would repaint the same steps in the
@@ -199,16 +241,84 @@ function createRevealPainter(state, hooks) {
   }
 
   /**
+   * Cover the characters a scan just queued, before the browser paints its batch.
+   *
+   * This is the one thing that cannot wait for a frame: a character the scan queued
+   * but has not yet covered is drawn in its own colour, so the reader would see it
+   * solid for one frame and then go transparent — the flash.
+   *
+   * Only the new characters get a range, added to what the pending highlight already
+   * holds. The characters queued before are covered by the last frame's pending
+   * highlight, which is still on the screen; the queue is in document order, so the
+   * new ones come after everything it covers.
+   *
+   * Rebuilding the whole queue here was the cost of every frame of a stream. A scan
+   * runs on every batch, several times a frame while the host writes quickly, and a
+   * rebuild is a registration per queued character each time — measured at 370 a
+   * frame for a queue that is one range when the frame draws it.
+   *
+   * When the highlight is not holding the queue — it has not been drawn yet, or the
+   * last frame found the queue empty and cleared it — it is built from the whole
+   * queue, once. `state.pendingCovered` is how many runs of the queue the highlight
+   * was last drawn with.
+   *
+   * @param created - the runs this scan queued, in document order.
+   */
+  const cover = (created) => {
+    const toRange = (segment) => new StaticRange({
+      startContainer: segment.node,
+      startOffset: segment.start,
+      endContainer: segment.node,
+      endOffset: segment.end,
+    })
+    const merge = (runs) => {
+      const ranges = []
+      let previous = null
+      for (const run of runs) {
+        // Same node, and nothing but whitespace between: the queue leaves whitespace
+        // out, so neighbouring characters are never strictly adjacent, and a merge
+        // that insisted on it left a block one range per token. No glyph is drawn
+        // for whitespace, so covering it shows nothing.
+        if (previous !== null && previous.node === run.node && previous.end <= run.nodeStart
+          && blankText(run.node.data, previous.end, run.nodeStart)) {
+          previous.end = run.nodeEnd
+          continue
+        }
+        previous = { node: run.node, start: run.nodeStart, end: run.nodeEnd }
+        ranges.push(previous)
+      }
+      return ranges
+    }
+    const queue = state.pendingRuns
+    if (state.pendingCovered === queue.length - created.length && state.pendingCovered > 0) {
+      extendPending(merge(created).map(toRange))
+    } else {
+      showPending(merge(queue).map(toRange))
+    }
+    state.pendingCovered = queue.length
+    // The frame will redraw the pending highlight by looking the runs up in the text
+    // index and compare it against what it last drew. What is on the screen now was
+    // made another way, so the record is emptied: an empty record never compares
+    // equal to a non-empty list, so the frame redraws it exactly once.
+    state.paintedStepRuns[CHAT_REVEAL_STEPS] = []
+    // And it has to run: nothing else takes these characters off the queue. A frame
+    // already queued is left alone — `scheduleFrame` would cancel it and request
+    // another, and with a batch arriving every frame that is a frame cancelled every
+    // time, so the loop never ran and nothing was ever revealed (measured: zero
+    // frame callbacks over a hundred and twenty).
+    if (state.cancelPaintFrame === null) scheduleFrame()
+  }
+
+  /**
    * Draw a frame.
    *
    * @param now - the timestamp to measure this frame against.
-   * @param redrawOnly - a scan just queued characters and wants them covered in the
-   *   same turn, so the reader never sees one frame of full-strength text. That call
-   *   happens mid-frame, between two animation frames, and it must not count as a
-   *   frame of its own: doing so reset the interval the next real frame measured, and
-   *   the reveal then earned a few milliseconds' worth per frame however deep the
-   *   queue was — measured at 1.3 characters a frame with a queue of six hundred,
-   *   which made the pace independent of the arrival rate it is supposed to follow.
+   * @param redrawOnly - the state was cleared under the engine — a conversation
+   *   switch — and what is on the screen no longer matches it. That call happens
+   *   between two animation frames and must not count as a frame of its own: doing
+   *   so reset the interval the next real frame measured, and the reveal then earned
+   *   a few milliseconds' worth per frame however deep the queue was — measured at
+   *   1.3 characters a frame with a queue of six hundred.
    */
   const paint = (now, redrawOnly = false) => {
     // The handle is cleared either way: it names the frame this call is running in, and
@@ -255,7 +365,11 @@ function createRevealPainter(state, hooks) {
     // so what appears next is always the next thing in the text. The fractional
     // remainder is carried in `queueDebt`, which is what makes a rate below one
     // character a frame still advance smoothly instead of rounding to nothing.
-    const backlog = state.pendingRuns.length
+    //
+    // The backlog is counted in characters: the rates below are characters a second,
+    // and a run is a stretch of characters inside one text node, not one character.
+    let backlog = 0
+    for (const run of state.pendingRuns) backlog += run.length
     if (backlog > 0 && gap > 0) {
       // The pace is the arrival's, not a curve's. `base` is how fast the answer is
       // actually being written — the faster of two moving averages of what has
@@ -268,20 +382,46 @@ function createRevealPainter(state, hooks) {
       )
       const idleMs = state.lastArrivalAt === 0 ? Number.POSITIVE_INFINITY : performance.now() - state.lastArrivalAt
       const writing = idleMs <= CHAT_REVEAL_ACTIVE_WINDOW_MS
-      let speedCps
-      if (writing) {
-        const overflow = Math.max(0, backlog - CHAT_REVEAL_LIVE_LAG_CHARS)
-        const catchup = overflow > 0 ? overflow / CHAT_REVEAL_CATCHUP_SECONDS : 0
-        speedCps = Math.max(
-          CHAT_REVEAL_MIN_CPS,
-          Math.min(CHAT_REVEAL_MAX_FLUSH_CPS, baseCps * 1.08 + catchup),
-        )
-      } else {
-        // Nothing has arrived for a moment: this is the tail of an answer, or a block
-        // whose producer is already done. It drains faster than it was written so the
-        // end does not drag, but never so fast that it stops looking drawn.
-        const idle = Math.max(CHAT_REVEAL_FLUSH_CPS, baseCps * CHAT_REVEAL_IDLE_MULTIPLE, state.arrivalCpsEma * 0.8)
-        speedCps = Math.max(CHAT_REVEAL_FLUSH_CPS, Math.min(CHAT_REVEAL_MAX_FLUSH_CPS, idle))
+      // The rate the answer is being written at, and no faster: a reader's pace for
+      // an answer that is arriving a few characters at a time. Once nothing has
+      // arrived for a moment the tail drains a little faster than it was written, so
+      // the end of an answer does not drag.
+      const written = writing
+        ? Math.min(CHAT_REVEAL_MAX_FLUSH_CPS, baseCps * 1.08)
+        : Math.max(CHAT_REVEAL_IDLE_CPS, Math.min(CHAT_REVEAL_MAX_FLUSH_CPS, baseCps * CHAT_REVEAL_IDLE_MULTIPLE))
+      // How much is queued past the lag the reveal is allowed to sit behind, and the
+      // rate that closes it within CATCHUP_SECONDS.
+      //
+      // This is added on top of the written pace and is not held to the same
+      // ceiling. Clamping the sum to MAX_FLUSH_CPS left the catch-up term with
+      // nothing to add: the written pace alone filled the ceiling, so a queue of a
+      // few hundred characters drained at the written pace — measured at three
+      // hundred characters a second, the last 480 of a block taking a second and a
+      // half. What is queued past the lag is behind, not being written, and the
+      // reader is waiting for it.
+      const overflow = Math.max(0, backlog - CHAT_REVEAL_LIVE_LAG_CHARS)
+      const catchup = overflow > 0 ? overflow / CHAT_REVEAL_CATCHUP_SECONDS : 0
+      const speedCps = Math.max(CHAT_REVEAL_MIN_CPS, written + catchup)
+      // A block is mounted whole, not written: a code fence or a table puts a few
+      // thousand characters into the queue in one batch, and fading them at a
+      // reader's pace leaves the queue deep for seconds after the block is finished —
+      // measured at 2690 characters for a 120-line block, still 1374 after a second
+      // and a half, never catching up while the prose after it kept arriving.
+      //
+      // So a queue past the burst mark is cleared in BURST_SECONDS rather than at a
+      // rate. What the reader sees is the block arriving quickly and then the prose
+      // resuming at its own pace, which is how the block itself was delivered.
+      let burstPerFrame = 0
+      if (backlog > CHAT_REVEAL_BURST_BACKLOG) {
+        // Clearing the backlog in BURST_SECONDS. The count is what this frame's own
+        // length is worth at that rate, so the queue empties in the same wall-clock
+        // time whatever the refresh rate is, and a slow frame does not hand the
+        // reader half the block: the frame's length is capped first. A count per
+        // frame divided by sixty was the same rate read as if every display drew
+        // sixty frames — measured at 300 Hz, it cleared a 1400-character queue at
+        // a third of the intended pace and the block after it never drained.
+        const frameMs = Math.min(gap, CHAT_REVEAL_MAX_FRAME_STEP_MS)
+        burstPerFrame = Math.min((CHAT_REVEAL_BURST_PER_FRAME * frameMs) / CHAT_REVEAL_BURST_FRAME_MS, (backlog * frameMs) / (CHAT_REVEAL_BURST_SECONDS * 1000))
       }
       // The interval is the fade's own, not the wall clock's. A frame that took a
       // hundred milliseconds — a markdown re-render, a tool's output landing, the
@@ -294,23 +434,50 @@ function createRevealPainter(state, hooks) {
       // At least one character a frame while anything is queued: a pace under a
       // character a frame would otherwise sit on a fractional remainder and the fade
       // would stall, which reads as the answer freezing rather than being drawn.
-      const revealChars = Math.min(backlog, Math.max(1, Math.floor(earned)))
+      const fromRate = Math.max(1, Math.floor(earned))
+      // A burst takes its count off the queue on top of what the rate earned.
+      let revealChars = Math.min(backlog, burstPerFrame > 0 ? Math.max(fromRate, Math.floor(burstPerFrame)) : fromRate)
+      // While the answer is being written, one frame does not start more than a
+      // frame's worth: the frame is the instant the reader sees by, so characters
+      // taken together fade together. A late frame has earned more, and spending it
+      // here is a block of text lighting at once — measured, twenty-five neighbours
+      // in one step. What is earned and not spent is carried to the frames that
+      // follow. A burst is not capped: its characters were never written one at a
+      // time, so there is no arrival order for the reader to follow.
+      if (burstPerFrame === 0) {
+        const perFrame = Math.ceil((speedCps * CHAT_REVEAL_BURST_FRAME_MS) / 1000)
+        const cap = Math.min(CHAT_REVEAL_START_CAP_MAX, Math.max(CHAT_REVEAL_START_CAP_MIN, perFrame))
+        if (revealChars > cap) revealChars = cap
+      }
       state.queueDebt = revealChars >= backlog ? 0 : Math.max(0, earned - revealChars)
       if (revealChars > 0) {
-        for (let at = 0; at < revealChars; at += 1) {
-          const run = state.pendingRuns[at]
-          if (run === undefined) break
+        // Runs are taken whole, never split. A run is one character — two code units for
+        // a surrogate pair — so a budget in characters is met by taking runs until the
+        // next one would overrun it. Splitting a run was what made a paragraph arrive in
+        // pieces: its head started fading while its rest waited in the same text node.
+        //
+        // THE FADE IS PER CHARACTER: each character starts after the one before it and
+        // never with it. What keeps it so is HOW MANY one frame takes while the answer
+        // is being written — the frame is the instant the reader sees by — and that is
+        // decided above, by the rate: a frame takes about what arrived in a frame, so
+        // one frame's characters and the next frame's are a step of the fade apart.
+        const queue = state.pendingRuns
+        let spent = 0
+        let taken = 0
+        while (taken < queue.length) {
+          const run = queue[taken]
+          if (spent >= revealChars || (spent > 0 && spent + run.length > revealChars)) break
           run.bornAt = state.clock
           state.liveRuns.push(run)
+          spent += run.length
+          taken += 1
         }
-        state.pendingRuns.splice(0, revealChars)
+        queue.splice(0, taken)
       }
     }
     if (state.liveRuns.length === 0 && state.pendingRuns.length === 0) {
       clearHighlights()
-      // Nothing is drawn any more, so the next fade must draw its steps again
-      // whether or not its text index changed.
-      state.paintedRevision = -1
+      // Nothing is drawn any more, so the next fade must draw its steps again.
       state.paintedStepRuns = []
       return
     }
@@ -337,7 +504,11 @@ function createRevealPainter(state, hooks) {
       const run = state.liveRuns[index]
       if (run === undefined) continue
       // Age is read on the fade's own clock: an arrival stamped ahead of it waits
-      // its turn instead of appearing already settled.
+      // its turn in the faintest step instead of appearing already settled. Several
+      // characters taken in one frame are stamped a little apart, so the later ones
+      // start with a negative age — and a negative age floored into a step below
+      // zero fell out of every bucket, which drew those characters solid for a
+      // frame and then faint: a flash on every frame of a fast stream.
       const age = state.clock - run.bornAt
       // Done: it is as solid as the text around it and needs no highlight.
       if (age >= CHAT_REVEAL_MS) continue
@@ -389,16 +560,26 @@ function createRevealPainter(state, hooks) {
       // at the faintest step: the host lays a whole batch out in one frame, and
       // showing all of it faint at once is the paragraph of grey placeholders a
       // reader sees instead of an answer arriving character by character.
-      const step = Math.min(CHAT_REVEAL_STEPS - 1, Math.floor((age / CHAT_REVEAL_MS) * CHAT_REVEAL_STEPS))
+      const step = Math.min(CHAT_REVEAL_STEPS - 1, Math.max(0, Math.floor((age / CHAT_REVEAL_MS) * CHAT_REVEAL_STEPS)))
       const bucket = buckets[step]
       if (bucket === undefined) continue
       stepRuns[step].push(run)
+      // Two of this step's characters merge into one range when the only text
+      // between them is whitespace. Whitespace has no glyph, so covering it draws
+      // nothing, and a highlight's cost is its ranges: a code block is one text node
+      // while it streams and three thousand once it is coloured, and the characters
+      // fading through it went from a handful of ranges to fifteen hundred in the
+      // frame it was coloured — measured, 74 ms. The queue leaves whitespace out, so
+      // neighbouring characters are never adjacent and a stricter test never merged.
       const previous = drawn[step]
-      if (previous !== null && lastNode === firstEntry.node && previous.endNode === firstEntry.node && previous.end === start) {
+      if (previous !== null && previous.container === run.container && previous.endAt <= run.start
+        && blankBetween(entries, previous.endAt, run.start)) {
+        previous.endNode = lastNode
         previous.end = lastEnd
+        previous.endAt = end
         continue
       }
-      const segment = { startNode: firstEntry.node, start, endNode: lastNode, end: lastEnd }
+      const segment = { container: run.container, startNode: firstEntry.node, start, endNode: lastNode, end: lastEnd, endAt: end }
       drawn[step] = segment
       bucket.push(segment)
     }
@@ -448,15 +629,21 @@ function createRevealPainter(state, hooks) {
         // end offset is counted from the end node, so a range that spans on into
         // another node would have its end written in the wrong node's coordinates,
         // and the highlight would stop covering the text it was meant to hide.
+        //
+        // The same test as the steps', and for the same reason: the queue is in
+        // document order, so the characters of this run follow the last segment's
+        // with nothing queued between them, and the only text there can be is
+        // whitespace — which no glyph is drawn for.
         if (previousWaiting !== null
-          && lastNode === firstEntry.node
-          && previousWaiting.startNode === firstEntry.node
-          && previousWaiting.endNode === firstEntry.node
-          && previousWaiting.end === start) {
+          && previousWaiting.container === run.container
+          && previousWaiting.endAt <= run.start
+          && blankBetween(entries, previousWaiting.endAt, run.start)) {
+          previousWaiting.endNode = lastNode
           previousWaiting.end = lastEnd
+          previousWaiting.endAt = end
           continue
         }
-        const segment = { startNode: firstEntry.node, start, endNode: lastNode, end: lastEnd }
+        const segment = { container: run.container, startNode: firstEntry.node, start, endNode: lastNode, end: lastEnd, endAt: end }
         previousWaiting = segment
         waiting.push(segment)
       }
@@ -500,10 +687,13 @@ function createRevealPainter(state, hooks) {
         endContainer: segment.endNode,
         endOffset: segment.end,
       }))
-      if (step === pendingSlot) showPending(ranges)
-      else showStep(step, ranges)
+      if (step === pendingSlot) {
+        showPending(ranges)
+        // What the pending highlight now covers: the whole queue, as this pass
+        // read it. A covering drawn between frames adds to this.
+        state.pendingCovered = state.pendingRuns.length
+      } else showStep(step, ranges)
     }
-    state.paintedRevision = state.snapshotRevision
     // Once a frame, after the steps are filled: another plugin may have
     // registered a highlight since the last one, and it would paint over these.
     keepLast()
@@ -514,7 +704,7 @@ function createRevealPainter(state, hooks) {
     else clearHighlights()
   }
 
-  return paint
+  return { paint, cover }
 }
 
 /**
@@ -535,10 +725,10 @@ function createRevealEngine() {
   const state = createRevealState()
   for (const container of document.querySelectorAll(DOM.STREAMING)) state.historyContainers.add(container)
 
-  const { clearHighlights, showStep, showPending, keepLast } = createRevealHighlights(registry, HighlightConstructor)
+  const { clearHighlights, showStep, showPending, extendPending, keepLast } = createRevealHighlights(registry, HighlightConstructor)
   const publishRunColor = createRunColorPublisher()
-  const paint = createRevealPainter(state, { clearHighlights, showStep, showPending, publishRunColor, keepLast })
-  const scan = createRevealScanner(state, { publishRunColor, paint })
+  const { paint, cover } = createRevealPainter(state, { clearHighlights, showStep, showPending, extendPending, publishRunColor, keepLast })
+  const scan = createRevealScanner(state, { publishRunColor, paint, cover })
 
   /**
    * Note the containers a fold is about to reflow. Pressing a thinking row is not
