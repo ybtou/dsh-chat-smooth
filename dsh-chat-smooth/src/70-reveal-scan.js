@@ -30,6 +30,50 @@ const CHAT_REVEAL_MS = motionMs('--dsh-claude-duration-stream-fade')
  * character, so the fade never stalls on a fractional remainder.
  */
 const CHAT_REVEAL_MIN_CPS = 20
+/**
+ * The shortest a character's fade is ever compressed to.
+ *
+ * Two frames. Reached only on the burst path: at the 400 ceiling a streamed answer takes seven
+ * characters a frame, which is a fifty-five millisecond fade and never gets near this. A block
+ * mounted whole takes up to ninety, and a nine-millisecond fade is not a fade at all — the
+ * brightening would have no frame in which it is drawn.
+ */
+const CHAT_REVEAL_MIN_FADE_MS = 33
+
+/**
+ * How many characters may be mid-fade at once.
+ *
+ * This is the constraint that actually costs something. Every character being drawn is a range
+ * in one of the step highlights, and a highlight's cost is its ranges — a code block went from
+ * a handful of ranges to fifteen hundred in the frame it was coloured, measured at 74 ms. So
+ * the ceiling is set on the count in flight, not on a rate: a rate says how fast characters are
+ * taken from the queue, and what the page pays depends on how many have started and not yet
+ * finished.
+ *
+ * It is also what keeps the fade *sequential*. A character rests in each of the sixteen steps
+ * for `fadeMs / 16`; two characters closer together than that share a step, and a step is what
+ * the eye reads as one instant. Holding the count in flight at a constant while the rate rises
+ * means the fade gets shorter instead of the characters piling into one step. Measured at 22:
+ * a fast stream's worst step held 8% of what was visible, against 33% before.
+ *
+ * The rate ceiling is derived from this and the shortest fade (`CHAT_REVEAL_MIN_FADE_MS`), so
+ * there is one number to reason about rather than two that can disagree.
+ */
+const CHAT_REVEAL_MAX_IN_FLIGHT_CHARS = 22
+/**
+ * The fastest the queue is drained.
+ *
+ * 400, and it has to stay near here: the count in flight and this are two faces of one number,
+ * and raising it is not free. It was raised to 1294 — the value `IN_FLIGHT × 1000 / MIN_FADE`
+ * works out to — and the answer then drained at twenty-one characters a frame, so a two-hundred
+ * character reply was over in a tenth of a second and the fade never appeared. A rate ceiling
+ * is what the reader sees as the answer being written; the cost ceiling below only says how
+ * many ranges the page will stand.
+ *
+ * At 400 the frame takes about seven characters, so the fade sits at fifty-five milliseconds —
+ * comfortably above the floor, which is why the floor never binds while an answer streams. It
+ * binds only on the burst path, where a block mounted whole is drained far faster on purpose.
+ */
 const CHAT_REVEAL_MAX_FLUSH_CPS = 400
 /** The pace the reveal starts at, before any arrival has been measured. */
 const CHAT_REVEAL_SEED_CPS = 64
@@ -155,16 +199,6 @@ const CHAT_REVEAL_CATCHUP_CAP_MAX = 40
  * its own moment.
  */
 const CHAT_REVEAL_CATCHUP_STEP_MS = 3
-/**
- * The shortest a character's fade is ever compressed to.
- *
- * A frame that takes `n` characters divides the fade by `n` so that its characters still start
- * one after the other instead of sharing a step (see the stamp in `71-reveal.js`). At a large
- * `n` that quotient goes below what any display can draw: forty characters a frame would ask
- * for a nine-millisecond fade, which is not a fade at all. Two frames' worth is the floor —
- * below it the brightening stops reading as a fade and the compression buys nothing.
- */
-const CHAT_REVEAL_MIN_FADE_MS = 33
 /**
 
 /**

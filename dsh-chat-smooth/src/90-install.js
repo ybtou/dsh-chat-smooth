@@ -90,6 +90,14 @@ function installMotion(ctx) {
   // column the roll is already moving.
   const stopFold = motionReduced() ? () => {} : createFoldGlide(ui)
 
+  // Temporary: records every write to the conversation's scroll position, with a stack, so the
+  // jump at the end of an answer can be attributed rather than guessed at.
+  const stopScrollDiag = createScrollDiagnostics()
+
+  // The host swaps the scroll container when an answer finishes; the new one starts at the top
+  // and its own restore lands well short of the end. This puts it back where the reader was.
+  const stopTailRestore = createTailRestore(ui)
+
   // The fence and table theme, ported from upstream's typography sheet: a frame, a
   // monospaced weight, and the chip. It is not a motion, so reduced motion leaves it
   // on — a reader who asked for less animation still reads code in a rounded box.
@@ -196,6 +204,8 @@ function installMotion(ctx) {
     body.removeAttribute(MOTION_ATTR)
     stopStyles()
     stopFold()
+    stopScrollDiag()
+    stopTailRestore()
     stopMarkdownTheme()
     stopVendorStyles()
     stopVendorPrefs()

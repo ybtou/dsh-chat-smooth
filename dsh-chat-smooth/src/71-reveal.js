@@ -505,20 +505,22 @@ function createRevealPainter(state, hooks) {
         // the fade between them keeps a dozen taken together a dozen in a row.
         // How long each of these characters takes to reach solid.
         //
-        // The fade is sixteen steps over its length, so a character that takes `fadeMs` rests
-        // in each step for `fadeMs / 16`. Two characters stamped closer together than that
-        // share a step, and a step is what the eye reads as one instant: a frame's worth of
-        // characters stamped alike is a block brightening at once.
+        // The fade is sixteen steps over its length, so a character rests in each step for
+        // `fadeMs / 16`. Two characters stamped closer together than that share a step, and a
+        // step is what the eye reads as one instant: a frame's worth of characters stamped
+        // alike is a block brightening at once.
         //
-        // The frame takes more than one character exactly when the answer is arriving faster
-        // than the fade can show it, and the fade's answer is to be quicker rather than to
-        // give up the order. Dividing the fade by what this frame took keeps the step interval
-        // proportional to the stagger between characters, so they still start one after the
-        // other — the whole arrival simply brightens in less time. A frame that takes one
-        // character leaves the fade at its full length, which is every frame of an answer
-        // being written at a readable pace.
+        // The fade is divided by what this frame took, which keeps the count in flight — the
+        // ranges the page actually pays for, and what decides whether the fade still reads as
+        // sequential — the same at every rate. `IN_FLIGHT × FRAME / taken` is the length that
+        // holds exactly `IN_FLIGHT` characters mid-fade; the rate ceiling in `70-reveal-scan`
+        // is derived from the same two numbers. A frame that takes one character leaves the
+        // fade at its full length, which is every frame of an answer written at a readable pace.
         const taken1 = Math.max(1, revealChars)
-        const fadeMs = Math.max(CHAT_REVEAL_MIN_FADE_MS, CHAT_REVEAL_MS / taken1)
+        const fadeMs = Math.min(
+          CHAT_REVEAL_MS,
+          Math.max(CHAT_REVEAL_MIN_FADE_MS, (CHAT_REVEAL_MAX_IN_FLIGHT_CHARS * CHAT_REVEAL_BURST_FRAME_MS) / taken1),
+        )
         const staggerStep = fadeMs / CHAT_REVEAL_STEPS
         const queue = state.pendingRuns
         let spent = 0

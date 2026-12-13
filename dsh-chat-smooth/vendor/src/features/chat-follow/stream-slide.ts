@@ -20,57 +20,20 @@ const NOMINAL_FRAME_MS = 16.7
  * time — the small up-and-down a reader notices while an answer streams.
  */
 const LANDING_PX = 0.1
-/**
- * Under this much, an offset is stopped rather than landed: the spring has nothing
- * left it can pay back, and a scroll write for a fraction of a pixel is a write that
- * can only argue with the host's own pin.
- */
-const QUIET_STOP_PX = 0.75
 const LANDING_VELOCITY_PX_PER_SEC = 1
 /**
- * The most the column may be held back for characters that are not drawn yet.
+ * The most the column may trail where the host put it.
  *
- * The cap above is about how far a slide may trail the host's pin; this one is about
- * how far the column may be parked while the fade catches up, and the two answer
- * different questions. A fence landing mid-stream needs the whole of its height
- * carried, or it blinks into place; the fade needs the queue's height and no more,
- * and holding it by a screen turned one batch into a long push down and walk back.
+ * The offset is what the reader sees as the answer arriving late: while it stands
+ * at N pixels, the text they are reading is N pixels below the truth. A stream can
+ * grow faster than the spring pays back — measured, 24px a frame against the
+ * spring's 8px — and then the offset would climb to the full lead and stay there,
+ * which is an answer permanently half a screen behind. Past this the slide lands
+ * and starts again, so the lag stays inside one comfortable screenful.
  */
-const HOLD_BACK_MAX_PX = 120
+const LAG_MAX_PX = 240
 /** Frames a refused landing's offset waits for its claim before it is dropped. */
 const GIVE_BACK_ATTEMPTS = 30
-/**
- * A single frame's growth past which the change is a re-layout, not a stream.
- *
- * A stream grows the column a line at a time. Something larger in one frame is
- * markdown reflowing — a fence landing, a table mounting — and it still wants a
- * slide: the reader would rather see the new block come up than blink into place.
- * Only a growth larger than the viewport cannot be slid at all, because there is no
- * distance on screen to travel, so that one is accepted outright.
- *
- * This was 240 and a fence arriving mid-stream jumped 494 pixels: bigger than the
- * threshold, so it was accepted whole, on top of an offset already standing.
- */
-const STRUCTURAL_GROWTH_PX = 120
-/**
- * Characters left waiting inside the viewport before the column is held back.
- *
- * A line or so of the queue is the fade the reader is watching; holding all of it
- * out of sight made the column step back on every batch that landed and come
- * forward again as it was drawn — a breathing the reader noticed more than the
- * blank stretch it removed. Measured on a real page with a two-hundred-character
- * opening batch: the offset reached 158px whole, and 63px with this allowance.
- */
-const HOLD_BACK_FREE_CHARS = 32
-/**
- * How much of the undrawn text's height the column is held back by.
- *
- * Part of it, not all: what is behind by more than a line is still pushed below
- * the viewport, just not by its whole height, so the step back is smaller than
- * the gap it closes. At one it was the whole paragraph and the column retreated
- * by everything the fade still owed.
- */
-const HOLD_BACK_SHARE = 0.6
 
 /**
  * The slide running now: the distance still standing between the column and
@@ -129,19 +92,9 @@ function blockSize(entry: ResizeObserverEntry) {
  *     taking its place (see the composer's slide stand-down).
  * @param options.readerAway - whether the reader is holding the conversation
  *     right now; the guard asks the same question, so the answer is handed in.
- * @param options.pendingChars - how many characters are on the column but not
- *     yet drawn (the character fade's handle).
- * @param options.takeLaidOutChars - how many characters were written since the
- *     slide last measured, and the tally forgotten.
  */
-export function createStreamSlide(options: {
-  foldBusy: () => boolean
-  submissionHeld: () => boolean
-  readerAway: () => boolean
-  pendingChars: () => number
-  takeLaidOutChars: () => number
-}): StreamSlide {
-  const { foldBusy, submissionHeld, readerAway, pendingChars, takeLaidOutChars } = options
+export function createStreamSlide(options: { foldBusy: () => boolean, submissionHeld: () => boolean, readerAway: () => boolean }): StreamSlide {
+  const { foldBusy, submissionHeld, readerAway } = options
   /** The flow column the slide reads growth from. */
   let column: HTMLElement | null = null
   let stopSize: (() => void) | null = null
@@ -380,66 +333,16 @@ export function createStreamSlide(options: {
         const previous = glideAt
         glideAt = now
         const elapsed = previous === 0 ? NOMINAL_FRAME_MS : now - previous
-        // The spring always pays toward zero; the undrawn tail is a floor, not a
-        // destination.
-        //
-        // Chasing the tail made the column swing: each batch pushed the target up by
-        // a paragraph and each frame drawn brought it back down, so the offset
-        // travelled two hundred pixels and back over and over — measured at seventy
-        // reversals in a hundred and twenty frames, twenty-seven pixels between two
-        // of them. That is the stutter the reader feels, and it is the target moving,
-        // not the spring.
-        //
-        // As a floor nothing pulls the column up: it only stops the payback from
-        // going below what the undrawn text needs. A stream that is keeping up sits
-        // at the floor and never moves; one that is behind keeps its place until it
-        // is drawn.
-        const floor = holdBack()
-        // The spring holds the difference from the floor, not the distance to zero.
-        //
-        // It used to be the distance to zero, clamped up by the floor —
-        // `lag = max(step.position, floor)`. The clamp is a hard write: the floor is
-        // `pendingChars()` turned into pixels, and a character drawn drops it, so every draw
-        // moved the column by that drop in one frame. While an answer streams that is a
-        // little every frame, which the reader sees as the column repeatedly stepping up.
-        //
-        // Springing the difference makes the floor a destination instead of a limit: it is
-        // followed over a few frames, and a floor that stops moving leaves the spring at rest
-        // with nothing to pay. The reason the floor exists is unchanged — it still stops the
-        // payback from going below what the undrawn text needs.
-        const step = stepSpring(running.lag - floor, running.velocity, 0, Math.max(0, elapsed) / 1000)
-        running.lag = Math.max(0, floor + step.position)
+        const step = stepSpring(running.lag, running.velocity, 0, Math.max(0, elapsed) / 1000)
+        running.lag = step.position
         running.velocity = step.velocity
-        // Landing is only for a column that owes nothing: the queue is empty and the
-        // offset is a tenth of a pixel from where it belongs, slower than a pixel a
-        // second.
-        //
-        // Landing while the queue still held characters is what made the glide stutter:
-        // the offset reached the undrawn tail, `landSlide` took the transform off, the
-        // next batch put it back — a reversal per batch, measured sixteen of them over
-        // a hundred and twenty frames with a twenty-four pixel jump between two of them.
-        // The column owes the undrawn tail for as long as it is there, and taking the
-        // offset off and putting it back is not paying it.
-        if (floor <= LANDING_PX
-          && Math.abs(running.lag) <= LANDING_PX
-          && Math.abs(running.velocity) <= LANDING_VELOCITY_PX_PER_SEC) {
+        // Arrived: under a tenth of a pixel and slower than one pixel a second is
+        // not a distance anyone can see, and landing on it keeps the column from
+        // standing a fraction off for the rest of the turn. The threshold is this
+        // tight because a slide lands and a new one starts within one batch: a
+        // looser one put half a pixel back on the screen every time.
+        if (running.lag <= LANDING_PX && running.velocity <= LANDING_VELOCITY_PX_PER_SEC) {
           landSlide()
-          return
-        }
-        // A sub-pixel residue with nothing left to owe: the spring has done all it can
-        // and the loop would otherwise ask for a frame every frame for the rest of the
-        // session. Measured on a finished answer, the spring came to rest at 0.11 px —
-        // past the tenth above, so it never landed and never stopped.
-        //
-        // Velocity is not part of this test. While the floor holds the position the
-        // spring's own velocity never decays — it is clamped, not settled — so a
-        // condition that also required it to be slow could never be met.
-        //
-        // Stopped without a scroll write. Handing a fraction of a pixel to the scroll
-        // position is a write nothing can see, and a write is the one thing that can
-        // end up fighting the host's own pin; dropping it is invisible either way.
-        if (floor <= QUIET_STOP_PX && Math.abs(running.lag) <= QUIET_STOP_PX) {
-          landSlide(false)
           return
         }
         writeOffset(running)
@@ -449,45 +352,11 @@ export function createStreamSlide(options: {
   }
 
   /**
-   * How far the column is held back for characters that are on it but not yet
-   * drawn, in pixels.
-   *
-   * The host pins the end the moment text grows, and the slide read only the
-   * column: a paragraph that arrived in one batch was slid fully into view while
-   * every character of it was still transparent. The reader looked at blank
-   * space for as long as the fade took to fill it — and the faster the model
-   * wrote, the longer that was, because the reveal was always a paragraph behind.
-   *
-   * So the destination is where the last drawn character ends, less two allowances
-   * that keep the column from stepping back for every batch:
-   *
-   * - A line or so of the queue stays inside the viewport. That stretch is the
-   *   fade the reader is meant to watch; holding it out of sight is what made the
-   *   column breathe in and out on every arrival.
-   * - What is further behind is held by part of its height and not all of it, so
-   *   the step back is smaller than the gap it closes. The undrawn text still sits
-   *   below the viewport — just not by its full height.
-   *
-   * The distance is counted, not measured: the fade never reads layout, and this
-   * engine reads it only where it already does — the column's growth. A
-   * character's height is that growth divided by the characters written for it
-   * (`charHeight`), so a code block's lines and a table's cells count for what
-   * they take, and nothing here forces a layout.
-   *
-   * Capped at HOLD_BACK_MAX_PX for the reason that cap gives: a queue the reveal is
-   * still working through must not leave the answer half a screen behind.
-   */
-  const holdBack = () => {
-    const beyond = Math.max(0, pendingChars() - HOLD_BACK_FREE_CHARS)
-    return Math.min(HOLD_BACK_MAX_PX, beyond * charHeight * HOLD_BACK_SHARE)
-  }
-
-  /**
    * Put the column back down by this frame's growth and slide it to rest.
    *
    * A new growth mid-flight is only a wider gap to the same destination: the
    * spring keeps the velocity it carries, so a burst is glided as far as
-   * STRUCTURAL_GROWTH_PX and no farther, and the distance never outgrows the
+   * LAG_MAX_PX and no farther, and the distance never outgrows the
    * pace the pieces arrive at. The live turn's row is pinned to the scroller's
    * bottom (chat-wait.css) and would ride the column's offset, so it gets the
    * same offset reversed, written in the same frame: the two cancel and it stands.
@@ -534,36 +403,8 @@ export function createStreamSlide(options: {
    */
   const applyGrowth = (flow: HTMLElement, scroller: Element | null, grew: number) => {
     if (grew === 0) return
-    // A growth this large in one frame is a re-layout, not a stream: markdown
-    // mounting a table, a list and a fence at once reflows the column by a screen or
-    // more. Holding that back pushes the answer down by the whole of it and then
-    // walks it back over the next second — measured, the offset sat at 240 px
-    // (240) for the entire fade and the picture drifted backwards 0.7 px over ninety
-    // frames while 37 reversals of about a pixel each passed through it. What the
-    // reader sees is the column bobbing.
-    //
-    // The host's pin is already the new place for the column, and a slide cannot
-    // make a screenful of new content slide: the distance is larger than the screen.
-    // So it is accepted, and the next streamed growth slides from there.
-    if (grew > STRUCTURAL_GROWTH_PX) {
-      // Given back, not dropped: the offset this slide was carrying stands for a
-      // position the host already wrote, so taking it off the column without handing
-      // it to the scroll position moves every character on the column by that
-      // distance in one frame. That is the jump a reader sees right after sending —
-      // the offset was up to a hundred pixels and it went to zero instantly. Handing
-      // it over keeps the picture still; the two are the same view by construction.
-      landSlide(true)
-      const landed = scroller?.scrollTop ?? null
-      if (landed !== null) lastScrollTop = landed
-      return
-    }
     if (glide !== null && glide.flow === flow) {
-      // Only the growth is taken here, exactly as it was: the host has already
-      // pinned the end by this much, so this distance and the growth cancel and
-      // the settled text does not move. The queue's own distance is not added
-      // here — it is the spring's destination (see `holdBack`), and a jump to it
-      // would be content dropping the moment a batch lands.
-      const next = Math.min(STRUCTURAL_GROWTH_PX, glide.lag + grew)
+      const next = Math.min(LAG_MAX_PX, glide.lag + grew)
       if (next <= 0) {
         // The growth has already given back everything this slide was holding.
         landSlide(false)
@@ -579,7 +420,7 @@ export function createStreamSlide(options: {
       return
     }
     // Only growth leaves content that needs putting back.
-    if (grew > 0) startSlide(flow, scroller, Math.min(STRUCTURAL_GROWTH_PX, grew))
+    if (grew > 0) startSlide(flow, scroller, Math.min(LAG_MAX_PX, grew))
   }
 
   /** Take the hold mark off the column carrying it. */
@@ -699,9 +540,6 @@ export function createStreamSlide(options: {
       grew += box - height
       height = box
     }
-    // Before any return: a growth and the characters written for it are one
-    // observation, and whichever way this batch goes they leave the tally together.
-    learnCharHeight(grew)
     const scroller = flow?.closest(CONVERSATION_SCROLL_SELECTOR) ?? null
     const scrollTop = scroller?.scrollTop ?? null
     const previousScrollTop = lastScrollTop
@@ -725,30 +563,6 @@ export function createStreamSlide(options: {
     // wanted finishes its own decay and lands.
     if (!slideWanted(flow)) return
     applyGrowth(flow, scroller, grew)
-  }
-
-  /**
-   * How tall a character is, in pixels, as the last growth showed it.
-   *
-   * Zero until a growth with characters behind it has been seen. It is an
-   * average over what was written, so a block's short lines and a table's cells
-   * land where the answer's own line height is, and a line wrap — many pixels for
-   * few characters — pulls it up only for the stretch it took. The fade holds its
-   * queue to about a line, so the estimate only ever has to be right at that scale.
-   */
-  let charHeight = 0
-  /**
-   * Learn a character's height from a growth and the characters written for it.
-   *
-   * The tally is taken whatever the growth: a batch the fade queued while the
-   * reader was away still counts, and leaving it in the tally would charge the
-   * next growth with characters that grew nothing.
-   */
-  const learnCharHeight = (grew: number) => {
-    const written = takeLaidOutChars()
-    if (written <= 0 || grew <= 0) return
-    const seen = grew / written
-    charHeight = charHeight === 0 ? seen : charHeight * 0.7 + seen * 0.3
   }
 
   return {

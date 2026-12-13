@@ -36,6 +36,14 @@ const FOLD_BUSY_GRACE_MS = 50
 const FOLD_STALL_GAP_MS = 25
 /** Nominal frame length, the time a stall is measured against. */
 const FOLD_FRAME_MS = 16.7
+/**
+ * How long after a press a height change still counts as the reader's own.
+ *
+ * The host mounts and settles rows on its own schedule — opening a conversation mounts hundreds
+ * at once, and a finished process group settles all of its rows in one batch. Those are not an
+ * animation the reader asked for, and rolling them moves the column under his reading position.
+ */
+const FOLD_CLICK_WINDOW_MS = 400
 
 const FOLD_ROLLING_ATTR = 'data-dsh-motion-rolling'
 
@@ -92,6 +100,8 @@ function foldPartsOf(element) {
 function createFoldGlide(ui) {
   /** Until this moment the follow must not slide. */
   let busyUntil = 0
+  /** When a fold control was last pressed, so a height change can be told from a re-render. */
+  let lastClickAt = 0
   /** Every roll in flight, so teardown can cancel them. */
   const rolling = new Set()
   /** The roll in flight per root: a new one cancels the old before reading the truth. */
@@ -142,21 +152,33 @@ function createFoldGlide(ui) {
   /** Roll an element from `from` to `to` and hold it there. */
   const roll = (element, from, to) => {
     if (typeof element.animate !== 'function') return
-    if (Math.abs(to - from) < 1) return
+    // A height is a length: a negative one is refused by the browser, and the inline style and
+    // every keyframe built from it would be dropped as invalid, leaving the element collapsed.
+    // The caller is expected to have measured, but a measurement taken mid-layout can be short
+    // of its own content, so the guard is here as well as there.
+    const start = Math.max(0, from)
+    const end = Math.max(0, to)
+    if (Math.abs(end - start) < 1) return
+    // Nothing of this element is on screen, so nothing of the roll would be either — but it
+    // would still relayout the column for every row of a process group that settles at once.
+    // At the end of an answer that is a dozen rolls in one batch, each nudging everything below
+    // it; skipping the ones the reader cannot see leaves the one they can.
+    const visible = visibleReach(element)
+    if (visible < 1) return
     settleRoll(element)
-    const travel = Math.max(1, visibleReach(element))
-    const span = Math.abs(to - from)
+    const travel = Math.max(1, visible)
+    const span = Math.abs(end - start)
     // A row taller than the reader's window would spend most of a linear roll travelling where
     // nobody is looking; the first nine tenths run at the roll's own pace.
     const keyframes = span > travel
       ? [
-        { height: from + 'px', offset: 0 },
-        { height: (from + (to - from) * FOLD_VISIBLE_SHARE) + 'px', offset: FOLD_VISIBLE_SHARE },
-        { height: to + 'px', offset: 1 },
+        { height: start + 'px', offset: 0 },
+        { height: (start + (end - start) * FOLD_VISIBLE_SHARE) + 'px', offset: FOLD_VISIBLE_SHARE },
+        { height: end + 'px', offset: 1 },
       ]
-      : [{ height: from + 'px' }, { height: to + 'px' }]
+      : [{ height: start + 'px' }, { height: end + 'px' }]
     element.style.overflow = 'hidden'
-    element.style.height = from + 'px'
+    element.style.height = start + 'px'
     element.setAttribute(FOLD_ROLLING_ATTR, '')
     markBusy()
     let animation
@@ -206,6 +228,10 @@ function createFoldGlide(ui) {
     if (parts === null) return
     const { root, content } = parts
     if (root.closest(DOM.STREAMING) !== null) return
+    // Stamped before the early returns below: a press that opens a row has nothing to roll here —
+    // the content is not mounted yet, so `content` is null — and the roll happens on the mutation
+    // that mounts it. That mutation is the reader's own only because this stamp is fresh.
+    lastClickAt = performance.now()
     // The host is animating this very element; a height written here would replace its
     // transition and its `transitionend` would never fire.
     if (root.hasAttribute('data-chat-motion')) return
@@ -239,13 +265,30 @@ function createFoldGlide(ui) {
       // anything yet: leave it be, the removal will bring the next pass.
       if (rolls.has(root)) return
       const next = heightOf(root)
-      // Where the root is coming from. A roll that has just closed recorded the shut height when
-      // it landed, which is the only measurement of it that exists: by the time the content is
-      // mounted again the root is already open. Without one, the header alone is what it would be
-      // without the content — the same number from the other direction.
-      const previous = heights.get(root) ?? (next - heightOf(root.lastElementChild ?? root))
+      // Where the root is coming from. A roll that has just closed recorded the shut height
+      // when it landed, which is the only measurement of it that exists: by the time the
+      // content is mounted again the root is already open. Without one, the header alone is
+      // what it would be without the content — the same number from the other direction.
+      //
+      // Never below zero. The subtraction goes negative whenever the root is shorter than the
+      // child it is measured against, which happens for a moment while the host is laying the
+      // row out: a root at no height holding a twenty-five pixel child gives minus twenty-five,
+      // and that was used as a keyframe — `height: -25px`, which the browser refuses, leaving
+      // the element collapsed and the whole column short by its height. That is the jump the
+      // reader sees at the instant an answer ends, when every row of a finished process group
+      // changes height at once.
+      const previous = Math.max(0, heights.get(root) ?? (next - heightOf(root.lastElementChild ?? root)))
       heights.set(root, next)
       if (Math.abs(next - previous) < 1) return
+      // Only a change the reader just asked for is rolled.
+      //
+      // This path also sees every height change the host makes on its own: opening a conversation
+      // mounts hundreds of rows at once, and a finished process group settles all of its rows in
+      // one batch. Rolling those writes an inline height on each root, the column's height moves
+      // with them, and a scroll position past the new maximum is clamped — which is what puts a
+      // reader back at the top of a conversation they just opened. A click is the one change that
+      // is meant to be animated, so the roll is kept to a moment after one.
+      if (performance.now() - lastClickAt > FOLD_CLICK_WINDOW_MS) return
       roll(root, previous, next)
     }
     for (const record of records) {
