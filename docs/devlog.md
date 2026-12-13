@@ -1,5 +1,24 @@
 # devlog
 
+## 2026-12-13 · 跟随改用上游的滑动模型（`0.3.0-ci.54`）
+
+**症状。** 新开对话发一条消息，工具行与思考行出现、模型开始回复时，画面上下跳。上一轮把成员行入场动画从 `opacity + translateY` 收成纯 `opacity` 只治掉了入场那一帧，持续性的抽动留了下来。
+
+**定位（读代码对比，不是猜）。** 拿 `vendor/src/features/chat-follow/stream-slide.ts` 与 `E:\Word\HyperLink\dsh-smooth-chat` 的同名文件对比滚动写行为：
+
+| | 滚动位置写入 |
+|---|---|
+| 上游 | **1 处**，只在「读者按住会话」时 |
+| 本插件（改前） | **3 处**：滑动落地写 `scrollTop - lag`、失败后最多 30 帧重试、以及 holdGrowth |
+
+机制：每次内容增长宿主都把滚动 pin 到底部；弹簧把列向下压之后，落地时又写一次 `scrollTop = scrollTop - lag`，宿主下一帧再 pin 回底部——一次「下去一格、弹回一格」。工具行、思考行一次增长一大截，所以触发最密，看起来就是持续抽搐。重试循环还能把这个来回重复几十帧。
+
+**改动。** `vendor/src/features/chat-follow/stream-slide.ts` 整体换成上游实现：WAAPI 直接给列做 `translateY` 动画（从「已携带距离 + 本次增长」滑回 0），并给被 pin 的行、吸顶的思考表头做反向动画抵消。**滑动路径不再写任何滚动位置。** 接口与依赖（`motionEaseAt`、`SCROLL_EASE_LEAD_PX`、`--dsh-claude-duration-slide`）两边一致，属直接替换。
+
+同时删掉：`landSlide(giveBack)` 的滚动回写与 `retryGiveBack` 重试、`holdBack` 地板、`STRUCTURAL_GROWTH_PX` 分支——它们都是为治这个跳动加的，方向本身就错。临时诊断片段 `98-jump-diag.js` 只在定位期间存在，未入库。
+
+**验证。** `grep` 确认滑动路径只剩 1 处 `writeScroll`（与上游一致）；`check` / `build` / `verify` 全过；真机新开对话发送、工具行与思考行出现、回复过程中不再上下跳。
+
 ## 2026-12-13 · 架构改造：揭示只画视口内的块（`0.3.0-ci.53`）
 
 **为什么改。** 揭示引擎每帧为每个正在淡入的 run 注册一条 `StaticRange`，而扫描范围是整个 `[data-streaming]` 容器——一条长回答里绝大多数段落早已滚出窗口，它们的 range 每帧仍要被样式匹配和重绘一次，什么也画不出来。实测的绘制开销 7–12 ms/帧（`71-reveal.js:744`）主要花在这里；纯计算的索引只有 0.025–0.076 ms/片，换语言解决不了。
