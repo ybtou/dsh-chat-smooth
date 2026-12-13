@@ -1,4 +1,16 @@
-# devlog
+## 2026-12-13 · 成员行抽搐修复 + 折叠按上游模型重写（`0.3.0-ci.52`）
+
+**成员行出现时上下跳。** `src/88-member-enter.js` 的入场动画原本同时动 `opacity` 和 `transform: translateY(6px)`。运行中的状态行（`[data-chat-running]`）本身也是 `data-turn-process-member`，正是跟随引擎做 counter-slide 时写 `transform` 的那一行；两个所有者逐帧抢同一属性，读起来就是一次上下抽动。改为只动 `opacity`，不碰 transform。
+
+**折叠：三次失败后按上游 `dsh-smooth-chat` 的模型重写。** 前三版都在动**外层 root**：`think[data-variant]` 在折叠态被宿主 `contain:size` 钉死高度，写在这里的动画要么被 CSS 覆盖（回弹），要么被 `fill` 定格（行高不跟流式内容，正文叠字）。上游 `features/chat-fold/fold-glide.ts` 动的是 **body**：`[data-open]` 根是 flex 列，body 一缩根自然缩，而且动画从不常驻。
+
+三处关键点：
+
+- `foldExpandedBody()` 只认 `aria-controls` 或「header 父元素的最后一个子元素」，思考行同样落到 `thinkBody`，不需要特例；
+- 折叠必须 `preventDefault + stopPropagation` 拦下点击，动画结束后 `control.click()` 重放（`replaying` 标记让重放直接穿到宿主）；展开则相反，点击放行、等宿主挂上 body 的 mutation 再动；
+- 展开无 `fill`、播完即 `cancel()`；折叠用 `fill: forwards` 撑到 `confirmCollapsed()` 确认 body 真的卸载（最多 3 帧）才撤，提前撤会让仍在 DOM 的 body 弹回全高。
+
+**验证。** `npm run check` / `npm run build` / `npm run verify` 全过；`.debug/probe-fold-model.mjs` 模拟宿主 React（点击切换 body 挂载），连跑三次一致：展开 24→346（首帧 40，逐帧上升）、折叠 346→24、结束后 `bodyLeft=false`、无 `data-dsh-motion-rolling` 残留、无内联高度。**真机实测通过。**
 
 ## 2026-12-13 · 成员行出现时淡入（`0.3.0-ci.51`）
 
