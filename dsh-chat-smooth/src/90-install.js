@@ -98,6 +98,10 @@ function installMotion(ctx) {
   // and its own restore lands well short of the end. This puts it back where the reader was.
   const stopTailRestore = createTailRestore(ui)
 
+  // A process member row arrives with a short fade and a small rise, so it reads as written
+  // rather than as a flash beside the characters still fading in.
+  const stopMemberEnter = motionReduced() ? () => {} : createMemberEnter(ui)
+
   // The fence and table theme, ported from upstream's typography sheet: a frame, a
   // monospaced weight, and the chip. It is not a motion, so reduced motion leaves it
   // on — a reader who asked for less animation still reads code in a rounded box.
@@ -206,6 +210,7 @@ function installMotion(ctx) {
     stopFold()
     stopScrollDiag()
     stopTailRestore()
+    stopMemberEnter()
     stopMarkdownTheme()
     stopVendorStyles()
     stopVendorPrefs()
