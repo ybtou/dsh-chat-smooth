@@ -1,5 +1,5 @@
 /**
- * Bring a process member row in the way a written line arrives: a short fade and a small rise.
+ * Bring a process member row in with a short fade, the way a written line arrives.
  *
  * A member row — 运行命令 / 编辑 / 上下文注入 / 思考 — is mounted by the host the moment the turn
  * reaches that step. Without anything here it simply appears, which reads as a flash beside the
@@ -9,16 +9,19 @@
  * bundle loads is history: it did not arrive now, and fading it would flash the whole transcript
  * on every reload and every conversation switch.
  *
+ * Only `opacity` is animated, never `transform`. The follow engine counter-slides the running
+ * row by writing `transform` on it; a second writer of that property wins for the length of this
+ * animation and then drops out, which is the up-down twitch a reader sees as a member row arrives.
+ * A fade alone carries the arrival without touching the follow's property.
+ *
  * The animation is cancelled the moment it finishes rather than left filling. A fill would keep
- * an inline `opacity` and `transform` on the row for the rest of the session, and the host writes
- * its own `height`, `margin-top` and `opacity` on these same rows while a process group collapses
- * — two owners of one property is how a row ends up stuck at half opacity.
+ * an inline `opacity` on the row for the rest of the session, and the host writes its own
+ * `opacity` on these same rows while a process group collapses — two owners of one property is
+ * how a row ends up stuck at half opacity.
  */
 
 /** How long a member row takes to arrive. */
 const MEMBER_ENTER_MS = 220
-/** How far it rises while fading in. Small: this is an entrance, not a slide. */
-const MEMBER_ENTER_RISE_PX = 6
 /** A row the host is already animating is left to it. */
 const MEMBER_HOST_MOTION = '[data-chat-motion]'
 
@@ -49,10 +52,7 @@ function createMemberEnter(ui) {
     let animation
     try {
       animation = row.animate(
-        [
-          { opacity: 0, transform: 'translateY(' + MEMBER_ENTER_RISE_PX + 'px)' },
-          { opacity: 1, transform: 'translateY(0)' },
-        ],
+        [{ opacity: 0 }, { opacity: 1 }],
         { duration: MEMBER_ENTER_MS, easing: 'ease-out', fill: 'both' },
       )
     } catch (error) {

@@ -1,5 +1,99 @@
 # devlog
 
+## 2026-12-13 · 第二次合并 `ci` 进 `dev`；版本线抬到 `0.3.3`（**合并提交**，`0.3.3-dev.1`）
+
+**合并**：`ci` 上 6 个提交（成员行入场、折叠改动画 body、揭示只画视口内的块、跟随换上游滑动模型、
+删常驻诊断、尾部恢复改事件驱动）合入 `dev`，`--no-ff`，基数 `9a28ef0`。源码全部自动合并，
+冲突只在 `package.json` / `package-lock.json` / 本文件三处元数据。
+
+**版本**：基数 `0.3.1` → `0.3.3`，按 `dev` 分支规则写成 `0.3.3-dev.1`。冲突处原为
+`0.3.1-dev.1` 与 `0.3.3-ci.1`，合并时按本分支规则定，lockfile 用
+`npm install --package-lock-only` 同步。`engines.dsh` 未动。
+
+**为什么直接跳到 0.3.3**：`ci` 侧已把版本线自行抬到 `0.3.3`（`b16a933`），且这批改动包含
+架构级变化（揭示改为只画视口内的块、跟随换成上游滑动模型），不是 `0.3.1` 的补丁。
+
+**净删除**：这批提交净减 208 行——删掉 211 行的常驻滚动诊断（`99-scroll-diag.js`），
+`stream-slide.ts` 从 382 行减到约 100 行。上一轮我在交付里指出的「诊断代码不该随版本出去」
+已由 `6b3f22d` 处理。
+
+**门禁**：check / build / verify / smoke 全绿，产物内 `API_VERSION = '0.3.3-dev.1'`。
+
+**未验证**：合并后的 `dev` 产物没有重跑真机；各条自身的实测结论见下面 `ci` 的记录。
+
+## 2026-12-13 · 尾部恢复改成事件驱动；版本线抬到 0.3.3（`0.3.3-ci.1`）
+
+这一轮把上一条审查里剩下的三项过了一遍，两项结论要更正，一项真的改了。
+
+**1. 尾部恢复：固定睡眠改成事件驱动。** 换容器后原来先睡 `260ms` 再等高度稳定两帧才写；现在给新元素挂 `scroll` 监听，**等宿主自己恢复位置的那次滚动**再写，高度仍需连续 `TAIL_STABLE_FRAMES` 帧不变，`420ms` 只在宿主什么都不做时兜底。写入前先摘监听，免得自己的滚动把自己叫醒。省掉每条回答结束时 260ms 的空转轮询，落点跟着宿主实际动作走。
+
+**2. 合并 MutationObserver：审查结论有误，撤回。** 上一轮我把 8 处 `subscribeMutations(document.body, …)` 当成 8 个观察器。读 `30-bus.js` 后确认：**每个 root 只有一個 MutationObserver**，选项取所有订阅者的并集，`deliver()` 再按每个订阅者自己的过滤分发。没有可合并的东西。
+
+**3. row-skip：没有代码可删。** `vendor/src/features/row-skip/` 目录本来就不在仓库里（打包时从未装配），只剩两处陈旧记录：`NOTICE.md` 的移植行与 `constants.ts` 的注释。两处都已清理，不涉及运行时。
+
+**版本线。** 按用户要求把基线从 `0.3.0` 抬到 `0.3.3`，分支标识仍为 `ci`，分支内序号从 1 重新起算，故为 `0.3.3-ci.1`（沿用本仓库 `x.y.z-<branch>.N` 的写法）。
+
+**验证。** `check` / `build` / `verify` 全过；`client.js` 487858 字节。真机确认回答结束后仍贴底、切换会话落点正常。
+
+## 2026-12-13 · 性能审查：删掉常驻诊断，尾部恢复加廉价前置（`0.3.0-ci.55`）
+
+按「帧预算 16.7ms、单用户单会话一条流式回答」的负载审了一遍，动了两处**只删不算**的开销。
+
+**1. 删除 `src/99-scroll-diag.js`（-202 行）。** 这个文件头自己写着 Temporary，却一直随插件安装：它包装 `scrollTop` 的 setter 和 `scrollTo`/`scroll`，任何 ≥1px 的滚动写入都要执行一次 `new Error().stack` 再切六帧入日志。流式期间滚动写入每帧都有，这是纯损耗；另外每条回答结束还会跑 1.2 秒的采样循环，每帧遍历全部成员行量高度。它换不到任何用户可见的东西。删除时一并去掉 `90-install.js` 里的安装与 teardown。
+
+**2. `src/87-tail-restore.js` 加廉价前置判断。** 它订阅 `document.body` 的 subtree childList，回调里直接 `currentScrollport()`——一次 querySelector 加沿祖先逐个 `getComputedStyle`。流式回答每个片段就是一批，等于每来一段文字都遍历一次祖先链。现在先比较「被标记的滚动元素」和「聊天列」是否还是上一次那两个，没变就直接返回；宿主换容器时这两个之一必然改变，不会漏判。
+
+**没做的（记下来备用）。** ① 8 个 `document.body` 级 MutationObserver 各自 subtree 遍历，可合并到 `30-bus.js` 的总线只分发一次，改动面较大；② 尾部恢复用固定 260ms 等待 + 1600ms 上限轮询，可改成布局稳定事件；③ `vendor/src/features/row-skip/row-heights.ts` 是死文件（`entry.ts` 只装配 caret / chat-follow / chat-rise / chat-wait），已被打包摇掉，仓库里可删。
+
+**验证。** `check` / `build` / `verify` 全过；`client.js` 495512 → 486996 字节（-8.5KB）。真机跑长回答确认逐字淡入、跟随、折叠与输出结束后的贴底均正常。
+
+## 2026-12-13 · 跟随改用上游的滑动模型（`0.3.0-ci.54`）
+
+**症状。** 新开对话发一条消息，工具行与思考行出现、模型开始回复时，画面上下跳。上一轮把成员行入场动画从 `opacity + translateY` 收成纯 `opacity` 只治掉了入场那一帧，持续性的抽动留了下来。
+
+**定位（读代码对比，不是猜）。** 拿 `vendor/src/features/chat-follow/stream-slide.ts` 与 `E:\Word\HyperLink\dsh-smooth-chat` 的同名文件对比滚动写行为：
+
+| | 滚动位置写入 |
+|---|---|
+| 上游 | **1 处**，只在「读者按住会话」时 |
+| 本插件（改前） | **3 处**：滑动落地写 `scrollTop - lag`、失败后最多 30 帧重试、以及 holdGrowth |
+
+机制：每次内容增长宿主都把滚动 pin 到底部；弹簧把列向下压之后，落地时又写一次 `scrollTop = scrollTop - lag`，宿主下一帧再 pin 回底部——一次「下去一格、弹回一格」。工具行、思考行一次增长一大截，所以触发最密，看起来就是持续抽搐。重试循环还能把这个来回重复几十帧。
+
+**改动。** `vendor/src/features/chat-follow/stream-slide.ts` 整体换成上游实现：WAAPI 直接给列做 `translateY` 动画（从「已携带距离 + 本次增长」滑回 0），并给被 pin 的行、吸顶的思考表头做反向动画抵消。**滑动路径不再写任何滚动位置。** 接口与依赖（`motionEaseAt`、`SCROLL_EASE_LEAD_PX`、`--dsh-claude-duration-slide`）两边一致，属直接替换。
+
+同时删掉：`landSlide(giveBack)` 的滚动回写与 `retryGiveBack` 重试、`holdBack` 地板、`STRUCTURAL_GROWTH_PX` 分支——它们都是为治这个跳动加的，方向本身就错。临时诊断片段 `98-jump-diag.js` 只在定位期间存在，未入库。
+
+**验证。** `grep` 确认滑动路径只剩 1 处 `writeScroll`（与上游一致）；`check` / `build` / `verify` 全过；真机新开对话发送、工具行与思考行出现、回复过程中不再上下跳。
+
+## 2026-12-13 · 架构改造：揭示只画视口内的块（`0.3.0-ci.53`）
+
+**为什么改。** 揭示引擎每帧为每个正在淡入的 run 注册一条 `StaticRange`，而扫描范围是整个 `[data-streaming]` 容器——一条长回答里绝大多数段落早已滚出窗口，它们的 range 每帧仍要被样式匹配和重绘一次，什么也画不出来。实测的绘制开销 7–12 ms/帧（`71-reveal.js:744`）主要花在这里；纯计算的索引只有 0.025–0.076 ms/片，换语言解决不了。
+
+**改了什么。**
+
+- `70-reveal-scan.js`：索引条目多记一个 `block` 字段——文本节点所属的容器顶层子元素。这个信息在原本就要做的遍历里顺手得到，不需要 `closest()`（每次 2.4 ms 的代价已有实测记录）。顶层子元素顺手交给 IntersectionObserver。
+- 新增 `observeRevealBlock` / `revealBlockVisible`：前者维护可见集合（`rootMargin: 400px`，提前一屏开始画），后者回答「这块现在值不值得画」。**观察器没报告过的块一律视为可见**，所以第一帧不会丢字。
+- `71-reveal.js`：构图 range 时跳过不可见块的**已结算档位**。`pending` 档永不跳——那些字符必须是透明的，跳过会让未淡入的字提前可见。
+- 诊断：`globalThis.__dshRevealClip = { skipped, drawn }`；`document.body` 上带 `data-dsh-motion-reveal-noclip` 可一键关掉裁剪做 A/B。
+
+**没有做的事。** 相邻 range 合并：现有代码已在同一档内把「只隔空白」的 run 合并（`blankBetween`），再跨段合并要处理非连续段落，收益小于复杂度。档位 16 → 8 也没动，而且**不再考虑**：淡入精细度是明确要保住的观感，不作为性能手段。
+
+**验证。** `check` / `build` / `verify` 全过；`.debug/test-reveal-clip.mjs` 单测五项语义（未报告的块可见、离屏跳过、回屏恢复、开关强制可见、空块可见）全过。无头浏览器复现不出宿主的流式触发（揭示不进队列），真机实测通过；诊断口 `__dshRevealClip` 与 `data-dsh-motion-reveal-noclip` 保留，供后续 A/B。
+## 2026-12-13 · 成员行抽搐修复 + 折叠按上游模型重写（`0.3.0-ci.52`）
+
+**成员行出现时上下跳。** `src/88-member-enter.js` 的入场动画原本同时动 `opacity` 和 `transform: translateY(6px)`。运行中的状态行（`[data-chat-running]`）本身也是 `data-turn-process-member`，正是跟随引擎做 counter-slide 时写 `transform` 的那一行；两个所有者逐帧抢同一属性，读起来就是一次上下抽动。改为只动 `opacity`，不碰 transform。
+
+**折叠：三次失败后按上游 `dsh-smooth-chat` 的模型重写。** 前三版都在动**外层 root**：`think[data-variant]` 在折叠态被宿主 `contain:size` 钉死高度，写在这里的动画要么被 CSS 覆盖（回弹），要么被 `fill` 定格（行高不跟流式内容，正文叠字）。上游 `features/chat-fold/fold-glide.ts` 动的是 **body**：`[data-open]` 根是 flex 列，body 一缩根自然缩，而且动画从不常驻。
+
+三处关键点：
+
+- `foldExpandedBody()` 只认 `aria-controls` 或「header 父元素的最后一个子元素」，思考行同样落到 `thinkBody`，不需要特例；
+- 折叠必须 `preventDefault + stopPropagation` 拦下点击，动画结束后 `control.click()` 重放（`replaying` 标记让重放直接穿到宿主）；展开则相反，点击放行、等宿主挂上 body 的 mutation 再动；
+- 展开无 `fill`、播完即 `cancel()`；折叠用 `fill: forwards` 撑到 `confirmCollapsed()` 确认 body 真的卸载（最多 3 帧）才撤，提前撤会让仍在 DOM 的 body 弹回全高。
+
+**验证。** `npm run check` / `npm run build` / `npm run verify` 全过；`.debug/probe-fold-model.mjs` 模拟宿主 React（点击切换 body 挂载），连跑三次一致：展开 24→346（首帧 40，逐帧上升）、折叠 346→24、结束后 `bodyLeft=false`、无 `data-dsh-motion-rolling` 残留、无内联高度。**真机实测通过。**
+
 ## 2026-12-13 · 合并 `ci` 进 `dev`；版本基数升到 `0.3.1`（**合并提交**，`0.3.1-dev.1`）
 
 **合并**：`ci` 上 `ci.3`–`ci.51` 的 14 个提交合入 `dev`（`--no-ff`，基数 `119e833`，两边各自改过

@@ -94,7 +94,7 @@ export const MESSAGE_ENTER_GROW = 'grow'
 export const STATUS_MOTION_SWEEP = 'sweep'
 export const STATUS_MOTION_WASH = 'wash'
 export const BRAND_DEEPSEEK = 'deepseek'
-/** Marks and selectors the ported fold/send/row-skip features key on. */
+/** Marks and selectors the ported fold and send features key on. */
 export const MESSAGE_FOLD_ATTR = 'data-dsh-claude-message-fold'
 export const MESSAGE_ENTER_ATTR = 'data-dsh-claude-message-enter'
 export const INTERFACE_FONT_SIZE_ATTR = 'data-dsh-claude-interface-font-size'

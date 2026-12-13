@@ -21,13 +21,17 @@
 /** Within this of the end counts as following the tail. */
 const TAIL_SLACK_PX = 48
 /**
- * How long to wait before writing.
+ * A backstop, not a schedule.
  *
  * The host restores the new element itself, shortly after mounting it — measured, a hundred
- * milliseconds after the swap. Writing first would be overwritten; writing at once would also
+ * milliseconds after the swap, and writing before it would simply be overwritten. Rather than
+ * sleep a fixed 260 ms and hope, the write waits for the host's own scroll of the new element;
+ * this number only covers a host that decides nothing needs moving. Writing at once would also
  * land before the content is laid out, when `scrollHeight` still describes a half-built column.
  */
-const TAIL_SETTLE_MS = 260
+const TAIL_HOST_BACKSTOP_MS = 420
+/** Frames the height must hold still before writing: a growing column has no bottom yet. */
+const TAIL_STABLE_FRAMES = 2
 /** Give up after this: a container that never settles is not one to be moved. */
 const TAIL_GIVE_UP_MS = 1600
 
@@ -67,6 +71,9 @@ function distanceFromTail(element) {
 function createTailRestore(ui) {
   /** The container last seen, so a swap can be recognised. */
   let seen = null
+  /** The marked element and the column the last inspection was taken from. */
+  let seenMarked
+  let seenFlow
   /** The conversation the last seen container belonged to. */
   let seenSession = null
   /** The container waiting to be put back at its tail. */
@@ -74,6 +81,9 @@ function createTailRestore(ui) {
   let frame = 0
 
   const stopSettle = () => {
+    if (settling !== null && settling.onScroll !== undefined) {
+      settling.element.removeEventListener('scroll', settling.onScroll)
+    }
     settling = null
     if (frame !== 0) {
       cancelFrame(frame)
@@ -99,12 +109,12 @@ function createTailRestore(ui) {
       else frame = requestFrame({ write: settle })
       return
     }
-    // The height must hold still across two frames. A growing column would be pinned to a bottom
-    // that no longer exists by the time the write lands.
+    // The height must hold still across a couple of frames. A growing column would be pinned to
+    // a bottom that no longer exists by the time the write lands.
     const height = element.scrollHeight
     if (height !== pending.lastHeight) {
       pending.lastHeight = height
-      pending.writeAt = Math.max(pending.writeAt, performance.now() + TAIL_SETTLE_MS)
+      pending.stable = 0
       if (performance.now() > pending.giveUpAt) {
         stopSettle()
         return
@@ -112,18 +122,36 @@ function createTailRestore(ui) {
       frame = requestFrame({ write: settle })
       return
     }
-    if (performance.now() < pending.writeAt) {
+    pending.stable += 1
+    if (pending.stable < TAIL_STABLE_FRAMES) {
+      frame = requestFrame({ write: settle })
+      return
+    }
+    // The host's own restore is what this must land after; a host that never writes gets the
+    // backstop instead. Waiting for the event rather than a fixed sleep is what keeps this off
+    // the frame budget of every answer that ends.
+    if (!pending.hostWrote && performance.now() < pending.backstopAt) {
       frame = requestFrame({ write: settle })
       return
     }
     // Written once and then never again: this is not a follower, it puts a swapped container
     // back where the reader already was and stops.
+    element.removeEventListener('scroll', pending.onScroll)
     element.scrollTop = element.scrollHeight - element.clientHeight
     settling = null
   }
 
   /** Look at the container; when it has been swapped, remember what the reader was doing. */
   const inspect = () => {
+    // The host swaps the marked element, so a batch that left it (and the column) in place
+    // cannot have replaced the scrollport. This batch would otherwise pay
+    // `currentScrollport()` — a query plus a computed-style read on every ancestor — on every
+    // mutation of a streaming answer, which is once per piece of text.
+    const marked = document.querySelector(DOM.CONVERSATION_SCROLL)
+    const flow = document.querySelector(DOM.CHAT_FLOW)
+    if (marked === seenMarked && flow === seenFlow) return
+    seenMarked = marked
+    seenFlow = flow
     const next = currentScrollport()
     if (next === seen) return
     const previous = seen
@@ -139,7 +167,19 @@ function createTailRestore(ui) {
     // A reader who had scrolled up is reading; a new container is theirs to keep.
     if (next === null) return
     const now = performance.now()
-    settling = { element: next, writeAt: now + TAIL_SETTLE_MS, giveUpAt: now + TAIL_GIVE_UP_MS, lastHeight: 0 }
+    const onScroll = () => { if (settling !== null) settling.hostWrote = true }
+    settling = {
+      element: next,
+      backstopAt: now + TAIL_HOST_BACKSTOP_MS,
+      giveUpAt: now + TAIL_GIVE_UP_MS,
+      lastHeight: 0,
+      stable: 0,
+      hostWrote: false,
+      onScroll,
+    }
+    // The host's restore arrives as a scroll on the new element. Ours does too, which is why the
+    // listener is dropped before this bundle writes.
+    next.addEventListener('scroll', onScroll, { passive: true })
     if (frame === 0) frame = requestFrame({ write: settle })
   }
 

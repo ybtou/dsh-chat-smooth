@@ -7,7 +7,6 @@
 - `packages/client/src/features/chat-follow/` → `src/features/chat-follow/`
 - `packages/client/src/features/caret/` → `src/features/caret/`
 - `packages/client/src/features/chat-send/` → `src/features/chat-send/`
-- `packages/client/src/features/row-skip/` → `src/features/row-skip/`
 - `packages/engine/src/`（frame、bus、size-bus、scroll-ease、scroll-owner、chat-dom、host-seats、stylesheet、skin）→ `src/engine/`
 The model picker, the reasoning-level slider and their vendor lockups were ported
 from the same package and have since been removed: the host's own picker stands

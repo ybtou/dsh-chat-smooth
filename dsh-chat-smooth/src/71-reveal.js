@@ -642,6 +642,15 @@ function createRevealPainter(state, hooks) {
         : Math.min(CHAT_REVEAL_STEPS - 1, Math.floor((age / fadeMs) * CHAT_REVEAL_STEPS))
       const bucket = buckets[step]
       if (bucket === undefined) continue
+      // A settled step's characters already carry their own colour, so drawing them for a block
+      // the reader cannot see pays for a repaint nobody looks at — measured, that is where most of
+      // a long answer's frame goes. The pending slot is never skipped: those characters are
+      // invisible until their turn, and dropping their range would show unfaded text the moment
+      // it scrolled into view.
+      if (step !== pendingSlot && !revealBlockVisible(firstEntry.block)) {
+        REVEAL_CLIP_STATS.skipped += 1
+        continue
+      }
       stepRuns[step].push(run)
       // Two of this step's characters merge into one range when the only text
       // between them is whitespace. Whitespace has no glyph, so covering it draws
@@ -760,6 +769,7 @@ function createRevealPainter(state, hooks) {
         })
       state.paintedStepRuns[step] = list
       if (same) continue
+      REVEAL_CLIP_STATS.drawn += list.length
       const ranges = list.map((segment) => new StaticRange({
         startContainer: segment.startNode,
         startOffset: segment.start,

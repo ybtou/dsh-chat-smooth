@@ -1,32 +1,28 @@
 /**
- * Fold glide: a disclosure widens and narrows over 200ms instead of switching.
+ * Fold glide: a disclosure opens and folds over 200ms instead of switching.
  *
- * The host swaps folded content in and out — a body element is added to the root on open and
- * removed on close — so a row holding a page of thinking text appears and disappears whole.
+ * The shape of this module is taken from upstream `dsh-smooth-chat`
+ * (`features/chat-fold/fold-glide.ts`), after three attempts that animated the wrong element had
+ * each broken the page in a different way:
  *
- * This was written from a recording of the live DOM, after sixteen rounds of guessing had each
- * broken the page. The structure that was finally read is not the one any of those rounds
- * assumed:
+ *   think[data-variant=think][data-expanded]     <- the host pins this with `contain:size`
+ *   └─ div[data-open]                            <- height follows its children
+ *      ├─ div[data-disclosure-header]            <- always one row tall
+ *      │  └─ div[data-disclosure-row]            <- what the reader presses
+ *      └─ <the body>                             <- the only thing that may be animated
  *
- *   div._7syNpa_root[data-open]              height 25 -> 302.3   <- this one carries the fold
- *   ├─ div._7syNpa_header[data-disclosure-header]   height 25, always
- *   │   └─ div._7syNpa_row[data-disclosure-row]     height 25, always
- *   └─ div.o8Duxq_bodyWrap                   added on open, removed on close
+ * Animating the outer root fights the host: while the row is shut the root is `contain: size`
+ * with a fixed height, so a height written there is replaced the moment the attribute flips, and
+ * an animation left filling pins the row at a stale height while its text keeps growing. Animating
+ * the body has neither problem — the root is a flex column, so it follows the body on its own.
  *
- * So the row's parent is the header, and the header never changes height: every round that
- * animated `row.parentElement` was animating a constant and created nothing at all. The header's
- * parent is the root, and it is the only element of the three that both carries the change and
- * stays in the document through both directions.
- *
- * A process group's own header — `button.tSsCWG_title[aria-controls]`, whose body is the group's
- * `[data-step-process-body]` — carries its height on `div.tSsCWG_root[data-step-process]`, one
- * level further up, and is found the same way from that root.
- *
- * The host's turn-process button ("已完成，用时 1 分 33 秒") is left alone: the host runs its own
- * collapse on those, and a height written here would replace its transition.
+ * Neither direction keeps an animation alive. Opening animates the freshly mounted body from zero
+ * and cancels on finish; folding animates the still-mounted body down, holds the end with
+ * `fill: forwards` only until the host has actually removed it, then replays the click and cancels.
+ * Between folds the row carries no animation at all, which is what keeps the column honest.
  */
 
-/** How long a roll takes, in milliseconds. Upstream's `--dsh-claude-duration-move`. */
+/** How long a fold takes, in milliseconds. Upstream's `--dsh-claude-duration-move`. */
 const FOLD_ROLL_MS = 200
 /** The share of the distance a body taller than the viewport travels at visible pace. */
 const FOLD_VISIBLE_SHARE = 0.9
@@ -36,62 +32,60 @@ const FOLD_BUSY_GRACE_MS = 50
 const FOLD_STALL_GAP_MS = 25
 /** Nominal frame length, the time a stall is measured against. */
 const FOLD_FRAME_MS = 16.7
-/**
- * How long after a press a height change still counts as the reader's own.
- *
- * The host mounts and settles rows on its own schedule — opening a conversation mounts hundreds
- * at once, and a finished process group settles all of its rows in one batch. Those are not an
- * animation the reader asked for, and rolling them moves the column under his reading position.
- */
-const FOLD_CLICK_WINDOW_MS = 400
+/** An intent older than this is no longer trustworthy: no layout change followed it. */
+const FOLD_INTENT_TTL_MS = 500
+/** Frames to wait at most for the host to take the collapse before the hold is withdrawn. */
+const FOLD_SHUT_CONFIRM_FRAMES = 3
+/** Margin past the roll for the backstop that unlocks the click if `finish` never arrives. */
+const FOLD_ROLL_BACKSTOP_MS = 200
 
 const FOLD_ROLLING_ATTR = 'data-dsh-motion-rolling'
 
 /**
- * The element whose height carries a fold, and the folded content under it.
- *
- * From the recorded structure: the row's parent is the header, the header's parent is the root,
- * and the root's last child — when the row is open — is the folded content.
- *
- * @returns the root and its folded content, or null when this control is not a fold this
- *   bundle should touch.
+ * The control a press works: an expandable DisclosureRow (whole-row button or its inner leading
+ * `[aria-expanded]` button), or any other control carrying `aria-expanded`.
  */
-function foldPartsOf(element) {
-  if (element.closest(DOM.TURN_PROCESS) !== null) return null
-
-  // A press: the target is inside the clickable row, so the root is reached by walking up.
-  // The recorded chain is row -> header -> root, and the header never changes height.
-  const row = element.closest(DOM.DISCLOSURE_ROW)
-  if (row !== null) {
-    const header = row.parentElement !== null && row.parentElement.matches(DOM.DISCLOSURE_HEADER)
-      ? row.parentElement
-      : row
-    const root = header.parentElement
-    if (root === null) return null
-    const last = root.lastElementChild
-    return { root, content: last !== null && last !== header ? last : null }
+function foldControlAt(target) {
+  const disclosure = target.closest(DOM.DISCLOSURE_ROW)
+  if (disclosure !== null) {
+    if (disclosure.hasAttribute('aria-expanded')
+      || disclosure.matches(DOM.DISCLOSURE_EXPANDABLE)
+      || disclosure.tagName === 'BUTTON') return disclosure
+    const toggle = target.closest('[aria-expanded]')
+    return toggle !== null && disclosure.contains(toggle) ? toggle : null
   }
+  return target.closest('[aria-expanded]')
+}
 
-  // A mutation: the element is the folded content arriving or leaving, or the root itself.
-  // Neither carries a fold attribute of its own — the content is a sibling of the header — so
-  // the root is found by what it holds. Its last child, when that is not the header, is the
-  // content.
-  const holder = element.querySelector(DOM.DISCLOSURE_HEADER) !== null
-    ? element
-    : (element.parentElement !== null && element.parentElement.querySelector(DOM.DISCLOSURE_HEADER) !== null
-      ? element.parentElement
-      : null)
-  if (holder !== null) {
-    const header = holder.querySelector(DOM.DISCLOSURE_HEADER)
-    const last = holder.lastElementChild
-    return { root: holder, content: last !== null && last !== header ? last : null }
+/**
+ * The body a control opens: named by `aria-controls` when the host gives one, otherwise found by
+ * the shape every DisclosureRow in this build shares — the header's parent's last child.
+ */
+function foldExpandedBody(control) {
+  const controls = control.getAttribute('aria-controls')
+  if (controls !== null) {
+    const target = document.getElementById(controls)
+    return target instanceof HTMLElement ? target : null
   }
+  const row = control.matches(DOM.DISCLOSURE_ROW) ? control : (control.closest(DOM.DISCLOSURE_ROW) ?? control)
+  const wrapper = row.parentElement
+  const header = wrapper !== null && row.matches(DOM.DISCLOSURE_ROW) && wrapper.matches(DOM.DISCLOSURE_HEADER)
+    ? wrapper
+    : row
+  const family = header.parentElement
+  const last = family === null ? null : family.lastElementChild
+  if (!(last instanceof HTMLElement) || last === header) return null
+  if (!last.contains(header)) return last
+  const inner = last.lastElementChild
+  return inner instanceof HTMLElement && inner !== row ? inner : null
+}
 
-  // A process group's header: the button, a plain wrapper, then the root that carries the body.
-  const group = element.closest(DOM.PROCESS_GROUP)
-  if (group === null) return null
-  const body = group.querySelector(DOM.PROCESS_BODY)
-  return { root: group, content: body }
+/** A process group's own body: only a header carrying `aria-controls` points at one. */
+function foldProcessBody(control) {
+  const controls = control.getAttribute('aria-controls')
+  if (controls === null) return null
+  const target = document.getElementById(controls)
+  return target instanceof HTMLElement && target.matches(DOM.PROCESS_BODY) ? target : null
 }
 
 /**
@@ -100,27 +94,31 @@ function foldPartsOf(element) {
 function createFoldGlide(ui) {
   /** Until this moment the follow must not slide. */
   let busyUntil = 0
-  /** When a fold control was last pressed, so a height change can be told from a re-render. */
-  let lastClickAt = 0
-  /** Every roll in flight, so teardown can cancel them. */
-  const rolling = new Set()
-  /** The roll in flight per root: a new one cancels the old before reading the truth. */
-  const rolls = new WeakMap()
-  /** The height each root stood at after its last roll. */
-  const heights = new WeakMap()
+  /** The opening direction, waiting for the host to insert the body it will animate. */
+  let intent = null
+  /** A fold is rolling: a second press waits for it instead of being dropped. */
+  let shutting = false
+  /** The press that arrived during a fold, replayed once that fold lets go. */
+  let queued = null
+  /** A click this module is replaying must go straight through to the host. */
+  let replaying = false
+  /** The waiting frame loops, so a new fold or teardown can stop them. */
+  let stopStall = null
+  let stopConfirm = null
 
   const isBusy = () => performance.now() < busyUntil
-
   const markBusy = () => {
     busyUntil = Math.max(busyUntil, performance.now() + FOLD_ROLL_MS + FOLD_BUSY_GRACE_MS)
   }
-
   const heightOf = (element) => element.getBoundingClientRect().height
 
-  /**
-   * How much of this element the reader can actually see: its box cropped to the viewport and
-   * to every ancestor that clips, walked as a chain because each one can narrow it further.
-   */
+  /** Replace a waiting loop with the next one. */
+  const replace = (current, next) => {
+    if (current !== null) current()
+    return next
+  }
+
+  /** How much of this element the reader can see, cropped to the viewport and clipping ancestors. */
   const visibleReach = (element) => {
     const rect = element.getBoundingClientRect()
     let bottom = Math.min(rect.bottom, window.innerHeight)
@@ -133,221 +131,263 @@ function createFoldGlide(ui) {
   }
 
   /**
-   * Take whatever roll this element has running off it.
+   * Clip the animated element for the length of the roll, and hand back the undo.
    *
-   * A running animation is not removed by clearing the style: it keeps applying its own height,
-   * so a read taken while it runs is the animation's value.
+   * `border-box` matters: a body with padding would otherwise add that padding on top of every
+   * animated height and move twice.
    */
-  const settleRoll = (element) => {
-    const running = rolls.get(element)
-    if (running !== undefined) {
-      rolls.delete(element)
-      try { running.cancel() } catch (error) { /* already gone */ }
-    }
-    element.removeAttribute(FOLD_ROLLING_ATTR)
-    element.style.removeProperty('height')
-    element.style.removeProperty('overflow')
-  }
-
-  /** Roll an element from `from` to `to` and hold it there. */
-  const roll = (element, from, to) => {
-    if (typeof element.animate !== 'function') return
-    // A height is a length: a negative one is refused by the browser, and the inline style and
-    // every keyframe built from it would be dropped as invalid, leaving the element collapsed.
-    // The caller is expected to have measured, but a measurement taken mid-layout can be short
-    // of its own content, so the guard is here as well as there.
-    const start = Math.max(0, from)
-    const end = Math.max(0, to)
-    if (Math.abs(end - start) < 1) return
-    // Nothing of this element is on screen, so nothing of the roll would be either — but it
-    // would still relayout the column for every row of a process group that settles at once.
-    // At the end of an answer that is a dozen rolls in one batch, each nudging everything below
-    // it; skipping the ones the reader cannot see leaves the one they can.
-    const visible = visibleReach(element)
-    if (visible < 1) return
-    settleRoll(element)
-    const travel = Math.max(1, visible)
-    const span = Math.abs(end - start)
-    // A row taller than the reader's window would spend most of a linear roll travelling where
-    // nobody is looking; the first nine tenths run at the roll's own pace.
-    const keyframes = span > travel
-      ? [
-        { height: start + 'px', offset: 0 },
-        { height: (start + (end - start) * FOLD_VISIBLE_SHARE) + 'px', offset: FOLD_VISIBLE_SHARE },
-        { height: end + 'px', offset: 1 },
-      ]
-      : [{ height: start + 'px' }, { height: end + 'px' }]
+  const beginClip = (element) => {
+    const previousOverflow = element.style.overflow
+    const previousBoxSizing = element.style.boxSizing
     element.style.overflow = 'hidden'
-    element.style.height = start + 'px'
+    element.style.boxSizing = 'border-box'
     element.setAttribute(FOLD_ROLLING_ATTR, '')
-    markBusy()
-    let animation
-    try {
-      animation = element.animate(keyframes, { duration: FOLD_ROLL_MS, easing: 'ease-out', fill: 'forwards' })
-    } catch (error) {
-      settleRoll(element)
-      return
+    return () => {
+      element.style.overflow = previousOverflow
+      element.style.boxSizing = previousBoxSizing
+      element.removeAttribute(FOLD_ROLLING_ATTR)
     }
-    rolls.set(element, animation)
-    rolling.add(animation)
-    // A late frame gets its time taken back: the roll holds where it had reached and continues
-    // from there instead of covering the stall in one step.
-    let lastAt = 0
-    const watch = () => {
-      if (rolls.get(element) !== animation) return
-      const now = performance.now()
-      if (lastAt !== 0 && now - lastAt > FOLD_STALL_GAP_MS) {
-        const excess = now - lastAt - FOLD_FRAME_MS
-        animation.currentTime = Math.max(0, (animation.currentTime ?? 0) - excess)
-        markBusy()
+  }
+
+  /**
+   * Hold a roll through main-thread stalls: a late frame carries its pre-stall timestamp, so the
+   * gap shows up on the frame after it, and the animation would cover the whole stall in one step.
+   */
+  const holdThroughStalls = (animation) => {
+    let lastFrameAt = 0
+    let lastTime = 0
+    let stopped = false
+    let cancel = null
+    const timeOf = () => {
+      const time = animation.currentTime
+      return typeof time === 'number' ? time : 0
+    }
+    const look = (now) => {
+      cancel = null
+      if (stopped || animation.playState !== 'running') return
+      const gap = lastFrameAt === 0 ? 0 : now - lastFrameAt
+      if (gap > FOLD_STALL_GAP_MS) {
+        const resumeAt = lastTime + FOLD_FRAME_MS
+        const skipped = timeOf() - resumeAt
+        if (skipped > 0) {
+          animation.currentTime = resumeAt
+          busyUntil += skipped
+        }
       }
-      lastAt = now
-      if ((animation.currentTime ?? 0) < FOLD_ROLL_MS) requestFrame({ write: watch })
+      lastFrameAt = now
+      lastTime = timeOf()
+      cancel = requestFrame({ write: look })
     }
-    requestFrame({ write: watch })
-    const finish = () => {
-      rolling.delete(animation)
-      if (rolls.get(element) !== animation) return
-      settleRoll(element)
-      heights.set(element, heightOf(element))
+    cancel = requestFrame({ write: look })
+    return () => {
+      stopped = true
+      if (cancel !== null) cancel()
+      cancel = null
     }
-    animation.addEventListener('finish', finish)
-    animation.addEventListener('cancel', finish)
   }
 
   /**
-   * Pin the root's height on the click and start closing it.
-   *
-   * The click is not stopped. The host removes the folded content a moment later, under a root
-   * whose height has already stopped depending on it — which is what makes a closing animation
-   * possible without replaying the click.
+   * Wait for the host to actually remove the folded body before the holding height is withdrawn.
+   * A `fill: forwards` that is cancelled too early snaps the still-mounted body back to full height.
    */
-  const onClickCapture = (event) => {
-    if (!(event.target instanceof Element)) return
-    const parts = foldPartsOf(event.target)
-    if (parts === null) return
-    const { root, content } = parts
-    if (root.closest(DOM.STREAMING) !== null) return
-    // Stamped before the early returns below: a press that opens a row has nothing to roll here —
-    // the content is not mounted yet, so `content` is null — and the roll happens on the mutation
-    // that mounts it. That mutation is the reader's own only because this stamp is fresh.
-    lastClickAt = performance.now()
-    // The host is animating this very element; a height written here would replace its
-    // transition and its `transitionend` would never fire.
-    if (root.hasAttribute('data-chat-motion')) return
-    // Nothing folded: this control is shut already, and the mutation side will roll it open.
-    if (content === null) return
-    const from = heightOf(root)
-    const to = Math.max(0, from - heightOf(content))
-    if (from < 1 || to >= from - 1) return
-    roll(root, from, to)
-  }
-
-  /**
-   * Read the opening side from the mutation: the content is already in, so the root's new height
-   * is known and it rolls up from the height it had while shut.
-   */
-  const onRecords = (records) => {
-    const seen = new Set()
-    const consider = (element) => {
-      if (!(element instanceof Element)) return
-      const parts = foldPartsOf(element)
-      if (parts === null) return
-      const { root } = parts
-      if (seen.has(root)) return
-      seen.add(root)
-      if (root.closest(DOM.STREAMING) !== null) return
-      if (root.hasAttribute('data-chat-motion')) {
-        markBusy()
+  const confirmCollapsed = (settled, done) => {
+    let stopped = false
+    let cancel = null
+    let tries = 0
+    const step = () => {
+      cancel = null
+      if (stopped) return
+      if (settled() || tries >= FOLD_SHUT_CONFIRM_FRAMES) {
+        done()
         return
       }
-      // A roll already running for this root is the closing one, and the host has not removed
-      // anything yet: leave it be, the removal will bring the next pass.
-      if (rolls.has(root)) return
-      const next = heightOf(root)
-      // Where the root is coming from. A roll that has just closed recorded the shut height
-      // when it landed, which is the only measurement of it that exists: by the time the
-      // content is mounted again the root is already open. Without one, the header alone is
-      // what it would be without the content — the same number from the other direction.
-      //
-      // Never below zero. The subtraction goes negative whenever the root is shorter than the
-      // child it is measured against, which happens for a moment while the host is laying the
-      // row out: a root at no height holding a twenty-five pixel child gives minus twenty-five,
-      // and that was used as a keyframe — `height: -25px`, which the browser refuses, leaving
-      // the element collapsed and the whole column short by its height. That is the jump the
-      // reader sees at the instant an answer ends, when every row of a finished process group
-      // changes height at once.
-      const previous = Math.max(0, heights.get(root) ?? (next - heightOf(root.lastElementChild ?? root)))
-      heights.set(root, next)
-      if (Math.abs(next - previous) < 1) return
-      // Only a change the reader just asked for is rolled.
-      //
-      // This path also sees every height change the host makes on its own: opening a conversation
-      // mounts hundreds of rows at once, and a finished process group settles all of its rows in
-      // one batch. Rolling those writes an inline height on each root, the column's height moves
-      // with them, and a scroll position past the new maximum is clamped — which is what puts a
-      // reader back at the top of a conversation they just opened. A click is the one change that
-      // is meant to be animated, so the roll is kept to a moment after one.
-      if (performance.now() - lastClickAt > FOLD_CLICK_WINDOW_MS) return
-      roll(root, previous, next)
+      tries += 1
+      cancel = requestFrame({ write: step })
     }
-    for (const record of records) {
-      if (record.type === 'attributes') consider(record.target)
-      for (const node of record.addedNodes) {
-        if (node instanceof Element) consider(node)
-        else if (node.parentElement instanceof Element) consider(node.parentElement)
-      }
-      for (const node of record.removedNodes) {
-        if (node instanceof Element) consider(node)
-        else if (node.parentElement instanceof Element) consider(node.parentElement)
-      }
+    step()
+    return () => {
+      stopped = true
+      if (cancel !== null) cancel()
+      cancel = null
     }
+  }
+
+  /** Hand a press back to the host, through this module's own capture listener. */
+  const replay = (control) => {
+    shutting = false
+    replaying = true
+    try { control.click() } finally { replaying = false }
+    flushQueued()
+  }
+
+  /** Press the click held during a roll, once that roll has let go. */
+  function flushQueued() {
+    const target = queued
+    queued = null
+    if (!(target instanceof HTMLElement) || !target.isConnected) return
+    if (shutting) {
+      queued = target
+      return
+    }
+    target.click()
+  }
+
+  /** Open: the body is mounted at its natural height, so pull it out from `from`. */
+  const rollOpen = (target, from) => {
+    markBusy()
+    const height = heightOf(target)
+    if (height <= from) return
+    const travel = Math.max(from, visibleReach(target))
+    const restore = beginClip(target)
+    const growing = target.animate(
+      travel >= height
+        ? [{ height: from + 'px' }, { height: height + 'px' }]
+        : [
+          { height: from + 'px', offset: 0 },
+          { height: travel + 'px', offset: FOLD_VISIBLE_SHARE },
+          { height: height + 'px', offset: 1 },
+        ],
+      { duration: FOLD_ROLL_MS, easing: 'ease-out' },
+    )
+    stopStall = replace(stopStall, holdThroughStalls(growing))
+    // No fill: the body's own height is the end state, so cancelling cannot move it.
+    growing.onfinish = () => {
+      growing.cancel()
+      restore()
+    }
+  }
+
+  /**
+   * Fold: shrink the still-mounted element, hold the end, then replay the press so the host
+   * removes the body under a row that has already reached its shut height.
+   */
+  const rollShut = (target, floor, collapsed, control) => {
+    markBusy()
+    const height = heightOf(target)
+    const release = window.setTimeout(() => {
+      shutting = false
+      flushQueued()
+    }, FOLD_ROLL_MS + FOLD_ROLL_BACKSTOP_MS)
+    if (height <= floor) {
+      window.clearTimeout(release)
+      replay(control)
+      return
+    }
+    const travel = Math.max(floor, visibleReach(target))
+    const restore = beginClip(target)
+    const shrinking = target.animate(
+      travel >= height
+        ? [{ height: height + 'px' }, { height: floor + 'px' }]
+        : [
+          { height: height + 'px', offset: 0 },
+          { height: travel + 'px', offset: 1 - FOLD_VISIBLE_SHARE },
+          { height: floor + 'px', offset: 1 },
+        ],
+      { duration: FOLD_ROLL_MS, easing: 'ease-out', fill: 'forwards' },
+    )
+    stopStall = replace(stopStall, holdThroughStalls(shrinking))
+    shrinking.onfinish = () => {
+      window.clearTimeout(release)
+      replay(control)
+      stopConfirm = replace(stopConfirm, confirmCollapsed(collapsed, () => {
+        shrinking.cancel()
+        restore()
+      }))
+    }
+  }
+
+  const onClick = (event) => {
+    if (replaying) return
+    const target = event.target
+    if (!(target instanceof Element)) return
+    if (target.closest(DOM.CHAT_FLOW) === null) return
+    // The host's turn-process header runs its own collapse; a height written here would replace
+    // its transition and its `transitionend` would never fire.
+    if (target.closest(DOM.TURN_PROCESS) !== null) return
+    // Inside its motion scope the host rolls rows shut on its own clock.
+    if (target.closest('[data-chat-motion]') !== null) return
+    if (shutting) {
+      queued = target
+      event.stopPropagation()
+      event.preventDefault()
+      return
+    }
+    intent = null
+    const control = foldControlAt(target)
+    if (control === null) return
+    if (control.closest(DOM.STREAMING) !== null) return
+    const groupBody = foldProcessBody(control)
+    const groupParent = groupBody === null ? null : groupBody.parentElement
+    const groupRoot = groupParent === null ? null : groupParent.closest(DOM.PROCESS_GROUP)
+    const body = groupBody !== null ? groupBody : foldExpandedBody(control)
+    // Nothing mounted yet: this is an opening. The body arrives on the host's next commit, and
+    // the height it will be pulled out of is measured here.
+    if (body === null || body.hasAttribute('hidden')) {
+      intent = {
+        control,
+        groupBody,
+        groupRoot,
+        from: groupRoot === null ? 0 : heightOf(groupRoot),
+        takenAt: Date.now(),
+      }
+      return
+    }
+    // The closing direction: take the press, roll the element up, and hand the press back.
+    event.stopPropagation()
+    event.preventDefault()
+    shutting = true
+    const collapsed = groupBody !== null
+      ? () => groupBody.hasAttribute('hidden')
+      : () => !body.isConnected
+    rollShut(
+      groupRoot !== null ? groupRoot : body,
+      groupRoot === null
+        ? 0
+        : Math.max(0, heightOf(groupRoot) - heightOf(body) - parseFloat(getComputedStyle(body).marginTop)),
+      collapsed,
+      control,
+    )
+  }
+
+  /** The host committed: if an opening was waiting for this body, roll it out now. */
+  const onRecords = () => {
+    const current = intent
+    intent = null
+    if (current === null) return
+    if (Date.now() - current.takenAt > FOLD_INTENT_TTL_MS) return
+    if (current.groupBody !== null && current.groupRoot !== null) {
+      if (current.groupBody.hasAttribute('hidden')) return
+      rollOpen(current.groupRoot, current.from)
+      return
+    }
+    const body = foldExpandedBody(current.control)
+    if (body === null) return
+    rollOpen(body, 0)
   }
 
   const stopWatch = subscribeMutations(document.body, {
     attributes: true,
-    attributeFilter: ['data-open', 'hidden'],
+    attributeFilter: ['hidden', DOM.EXPANDED_ATTRIBUTE],
     childList: true,
     subtree: true,
     skipQuiet: true,
   }, onRecords)
 
-  /** Record every root's height while it is shut, so its first opening can roll. */
-  const remember = () => {
-    for (const row of document.querySelectorAll(DOM.DISCLOSURE_ROW)) {
-      const parts = foldPartsOf(row)
-      if (parts === null) continue
-      if (heights.has(parts.root) || rolls.has(parts.root)) continue
-      heights.set(parts.root, heightOf(parts.root))
-    }
-    for (const group of document.querySelectorAll(DOM.PROCESS_GROUP)) {
-      if (heights.has(group) || rolls.has(group)) continue
-      heights.set(group, heightOf(group))
-    }
-  }
-  remember()
-  const stopArrivals = subscribeMutations(document.body, {
-    childList: true,
-    subtree: true,
-    skipQuiet: true,
-  }, remember)
+  document.addEventListener('click', onClick, true)
 
-  document.addEventListener('click', onClickCapture, true)
-
-  ui.chatFold = {
-    isBusy,
-    sync: remember,
-  }
+  ui.chatFold = { isBusy }
 
   return () => {
     delete ui.chatFold
-    document.removeEventListener('click', onClickCapture, true)
+    document.removeEventListener('click', onClick, true)
     stopWatch()
-    stopArrivals()
-    for (const animation of rolling) {
-      try { animation.cancel() } catch (error) { /* already gone */ }
-    }
-    rolling.clear()
+    if (stopStall !== null) stopStall()
+    stopStall = null
+    if (stopConfirm !== null) stopConfirm()
+    stopConfirm = null
+    intent = null
+    queued = null
+    shutting = false
     busyUntil = 0
   }
 }

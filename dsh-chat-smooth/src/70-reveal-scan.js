@@ -243,6 +243,60 @@ const CHAT_REVEAL_LOCAL_REWRITE_LIMIT = 64
  */
 const CHAT_REVEAL_RECUT_NODES = 64
 
+/**
+ * Which blocks of a streaming container are on screen right now.
+ *
+ * The reveal registers one range per queued or fading run, and a long answer holds hundreds of
+ * blocks whose text is far outside the window. Every registered range costs a style match and a
+ * repaint each frame while drawing nothing anyone can see, so a block that is off screen simply
+ * does not get one.
+ *
+ * An IntersectionObserver answers this without laying anything out; asking the DOM per text node
+ * would put a forced layout inside the very frame this is meant to shorten. A block the observer
+ * has not reported yet counts as visible, so nothing vanishes on the frame a block first appears.
+ */
+const REVEAL_VISIBLE_BLOCKS = new WeakSet()
+const REVEAL_KNOWN_BLOCKS = new WeakSet()
+let revealBlockObserver = null
+/**
+ * How many runs the clipping skipped and how many ranges it still drew.
+ *
+ * Read it from the page (`__dshRevealClip`) after a long answer: a `skipped` that stays at zero
+ * means no block was ever off screen — or the observer never reported — and the win there is
+ * the width of the window, not the code.
+ */
+const REVEAL_CLIP_STATS = { skipped: 0, drawn: 0 }
+globalThis.__dshRevealClip = REVEAL_CLIP_STATS
+
+/** Diagnostic switch: `data-dsh-motion-reveal-noclip` on `<body>` turns the clipping off. */
+function revealClipOff() {
+  return document.body !== null && document.body.hasAttribute('data-dsh-motion-reveal-noclip')
+}
+
+/** Start watching one container child, so its off-screen stretches can be skipped. */
+function observeRevealBlock(block) {
+  if (typeof IntersectionObserver !== 'function') return
+  if (REVEAL_KNOWN_BLOCKS.has(block)) return
+  if (revealBlockObserver === null) {
+    revealBlockObserver = new IntersectionObserver((records) => {
+      for (const record of records) {
+        REVEAL_KNOWN_BLOCKS.add(record.target)
+        if (record.isIntersecting) REVEAL_VISIBLE_BLOCKS.add(record.target)
+        else REVEAL_VISIBLE_BLOCKS.delete(record.target)
+      }
+    }, { rootMargin: '400px 0px' })
+  }
+  revealBlockObserver.observe(block)
+}
+
+/** Whether a block is worth drawing this frame. Unknown blocks are drawn: never hide text. */
+function revealBlockVisible(block) {
+  if (block === null || block === undefined) return true
+  if (revealClipOff()) return true
+  if (!REVEAL_KNOWN_BLOCKS.has(block)) return true
+  return REVEAL_VISIBLE_BLOCKS.has(block)
+}
+
 function createRevealState() {
   return {
     liveRuns: [],
@@ -423,17 +477,25 @@ function readContainerEntries(container) {
   // visits none of them: the same frame came to 0.31 ms.
   const skipped = container.querySelectorAll(DOM.PROCESS_BODY)
   const skip = skipped.length === 0 ? null : new Set(skipped)
-  const collect = (node) => {
+  // Every entry carries the container child it lives under, so the painter can ask whether
+  // that block is on screen without walking ancestors. The block is free here — the walk is
+  // already descending through it — while a `closest()` per text node was measured at 2.4 ms
+  // of a single frame.
+  const collect = (node, block) => {
     for (const child of node.childNodes) {
       // 3 is a text node, 1 an element: anything else has no text of its own.
       const type = child.nodeType
       if (type === 3) {
-        entries.push({ node: child, start: length, data: child.data })
+        entries.push({ node: child, start: length, data: child.data, block })
         length += child.data.length
-      } else if (type === 1 && (skip === null || !skip.has(child))) collect(child)
+      } else if (type === 1 && (skip === null || !skip.has(child))) {
+        const own = block === null ? child : block
+        if (block === null) observeRevealBlock(child)
+        collect(child, own)
+      }
     }
   }
-  collect(container)
+  collect(container, null)
   return { length, entries }
 }
 
@@ -464,7 +526,7 @@ function appendRevealSnapshot(previous, records) {
   // as one would skip the comparison that tells a rewrite apart.
   if (data.length <= tail.data.length) return null
   if (!data.startsWith(tail.data)) return null
-  previous.entries[index] = { node: tail.node, start: tail.start, data }
+  previous.entries[index] = { node: tail.node, start: tail.start, data, block: tail.block }
   return { length: tail.start + data.length, entries: previous.entries }
 }
 
