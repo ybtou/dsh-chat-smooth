@@ -1,3 +1,19 @@
+# devlog
+
+## 2026-12-13 · 架构改造：揭示只画视口内的块（`0.3.0-ci.53`）
+
+**为什么改。** 揭示引擎每帧为每个正在淡入的 run 注册一条 `StaticRange`，而扫描范围是整个 `[data-streaming]` 容器——一条长回答里绝大多数段落早已滚出窗口，它们的 range 每帧仍要被样式匹配和重绘一次，什么也画不出来。实测的绘制开销 7–12 ms/帧（`71-reveal.js:744`）主要花在这里；纯计算的索引只有 0.025–0.076 ms/片，换语言解决不了。
+
+**改了什么。**
+
+- `70-reveal-scan.js`：索引条目多记一个 `block` 字段——文本节点所属的容器顶层子元素。这个信息在原本就要做的遍历里顺手得到，不需要 `closest()`（每次 2.4 ms 的代价已有实测记录）。顶层子元素顺手交给 IntersectionObserver。
+- 新增 `observeRevealBlock` / `revealBlockVisible`：前者维护可见集合（`rootMargin: 400px`，提前一屏开始画），后者回答「这块现在值不值得画」。**观察器没报告过的块一律视为可见**，所以第一帧不会丢字。
+- `71-reveal.js`：构图 range 时跳过不可见块的**已结算档位**。`pending` 档永不跳——那些字符必须是透明的，跳过会让未淡入的字提前可见。
+- 诊断：`globalThis.__dshRevealClip = { skipped, drawn }`；`document.body` 上带 `data-dsh-motion-reveal-noclip` 可一键关掉裁剪做 A/B。
+
+**没有做的事。** 相邻 range 合并：现有代码已在同一档内把「只隔空白」的 run 合并（`blankBetween`），再跨段合并要处理非连续段落，收益小于复杂度。档位 16 → 8 也没动，而且**不再考虑**：淡入精细度是明确要保住的观感，不作为性能手段。
+
+**验证。** `check` / `build` / `verify` 全过；`.debug/test-reveal-clip.mjs` 单测五项语义（未报告的块可见、离屏跳过、回屏恢复、开关强制可见、空块可见）全过。无头浏览器复现不出宿主的流式触发（揭示不进队列），真机实测通过；诊断口 `__dshRevealClip` 与 `data-dsh-motion-reveal-noclip` 保留，供后续 A/B。
 ## 2026-12-13 · 成员行抽搐修复 + 折叠按上游模型重写（`0.3.0-ci.52`）
 
 **成员行出现时上下跳。** `src/88-member-enter.js` 的入场动画原本同时动 `opacity` 和 `transform: translateY(6px)`。运行中的状态行（`[data-chat-running]`）本身也是 `data-turn-process-member`，正是跟随引擎做 counter-slide 时写 `transform` 的那一行；两个所有者逐帧抢同一属性，读起来就是一次上下抽动。改为只动 `opacity`，不碰 transform。
