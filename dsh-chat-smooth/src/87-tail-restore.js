@@ -67,6 +67,9 @@ function distanceFromTail(element) {
 function createTailRestore(ui) {
   /** The container last seen, so a swap can be recognised. */
   let seen = null
+  /** The marked element and the column the last inspection was taken from. */
+  let seenMarked
+  let seenFlow
   /** The conversation the last seen container belonged to. */
   let seenSession = null
   /** The container waiting to be put back at its tail. */
@@ -124,6 +127,15 @@ function createTailRestore(ui) {
 
   /** Look at the container; when it has been swapped, remember what the reader was doing. */
   const inspect = () => {
+    // The host swaps the marked element, so a batch that left it (and the column) in place
+    // cannot have replaced the scrollport. This batch would otherwise pay
+    // `currentScrollport()` — a query plus a computed-style read on every ancestor — on every
+    // mutation of a streaming answer, which is once per piece of text.
+    const marked = document.querySelector(DOM.CONVERSATION_SCROLL)
+    const flow = document.querySelector(DOM.CHAT_FLOW)
+    if (marked === seenMarked && flow === seenFlow) return
+    seenMarked = marked
+    seenFlow = flow
     const next = currentScrollport()
     if (next === seen) return
     const previous = seen

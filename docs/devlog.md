@@ -1,5 +1,17 @@
 # devlog
 
+## 2026-12-13 · 性能审查：删掉常驻诊断，尾部恢复加廉价前置（`0.3.0-ci.55`）
+
+按「帧预算 16.7ms、单用户单会话一条流式回答」的负载审了一遍，动了两处**只删不算**的开销。
+
+**1. 删除 `src/99-scroll-diag.js`（-202 行）。** 这个文件头自己写着 Temporary，却一直随插件安装：它包装 `scrollTop` 的 setter 和 `scrollTo`/`scroll`，任何 ≥1px 的滚动写入都要执行一次 `new Error().stack` 再切六帧入日志。流式期间滚动写入每帧都有，这是纯损耗；另外每条回答结束还会跑 1.2 秒的采样循环，每帧遍历全部成员行量高度。它换不到任何用户可见的东西。删除时一并去掉 `90-install.js` 里的安装与 teardown。
+
+**2. `src/87-tail-restore.js` 加廉价前置判断。** 它订阅 `document.body` 的 subtree childList，回调里直接 `currentScrollport()`——一次 querySelector 加沿祖先逐个 `getComputedStyle`。流式回答每个片段就是一批，等于每来一段文字都遍历一次祖先链。现在先比较「被标记的滚动元素」和「聊天列」是否还是上一次那两个，没变就直接返回；宿主换容器时这两个之一必然改变，不会漏判。
+
+**没做的（记下来备用）。** ① 8 个 `document.body` 级 MutationObserver 各自 subtree 遍历，可合并到 `30-bus.js` 的总线只分发一次，改动面较大；② 尾部恢复用固定 260ms 等待 + 1600ms 上限轮询，可改成布局稳定事件；③ `vendor/src/features/row-skip/row-heights.ts` 是死文件（`entry.ts` 只装配 caret / chat-follow / chat-rise / chat-wait），已被打包摇掉，仓库里可删。
+
+**验证。** `check` / `build` / `verify` 全过；`client.js` 495512 → 486996 字节（-8.5KB）。真机跑长回答确认逐字淡入、跟随、折叠与输出结束后的贴底均正常。
+
 ## 2026-12-13 · 跟随改用上游的滑动模型（`0.3.0-ci.54`）
 
 **症状。** 新开对话发一条消息，工具行与思考行出现、模型开始回复时，画面上下跳。上一轮把成员行入场动画从 `opacity + translateY` 收成纯 `opacity` 只治掉了入场那一帧，持续性的抽动留了下来。
