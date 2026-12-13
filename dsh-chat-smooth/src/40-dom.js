@@ -24,8 +24,24 @@ const DOM = {
   MESSAGE_BUBBLE: '[data-message-bubble]',
   /** A streaming answer. */
   STREAMING: '[data-streaming]',
+  /** The same mark as an attribute name, for the places that ask a single element. */
+  STREAMING_ATTRIBUTE: 'data-streaming',
   /** A wrapped process group's body: a tool call or a service report, not the answer's prose. */
   PROCESS_BODY: '[data-step-process-body]',
+  /** A fold: the host's DisclosureRow, and every other control that opens and closes something. */
+  DISCLOSURE_ROW: '[data-disclosure-row]',
+  /** Optional DisclosureRow wrapper; when present, the body is its sibling rather than the row's. */
+  DISCLOSURE_HEADER: '[data-disclosure-header]',
+  /** A DisclosureRow that has a body to open; a row without one draws no chevron. */
+  DISCLOSURE_EXPANDABLE: '[data-expandable="true"]',
+  /** A process group's root; its header's collapse is carried by this element's height. */
+  PROCESS_GROUP: '[data-step-process]',
+  /** The host's turn-process header button; its collapse is the host's own animation. */
+  TURN_PROCESS: '[data-turn-process]',
+  /** A member row inside a process group; the host animates these itself. */
+  TURN_PROCESS_MEMBER: '[data-turn-process-member]',
+  /** On a disclosure row while it is open. An attribute name, not a selector. */
+  EXPANDED_ATTRIBUTE: 'data-expanded',
   DARK: 'data-ds-dark-theme',
 }
 

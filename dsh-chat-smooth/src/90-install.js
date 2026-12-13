@@ -85,6 +85,31 @@ function installMotion(ctx) {
   /** The object the flight publishes its entrance answer on, and the copied features publish their handles on. */
   const ui = {}
 
+  // The fold's roll is what tells the follow to stand down while a row opens or closes.
+  // Without it a height change reads to the follow as content growth and the slide moves the
+  // column the roll is already moving.
+  const stopFold = motionReduced() ? () => {} : createFoldGlide(ui)
+
+  // Temporary: records every write to the conversation's scroll position, with a stack, so the
+  // jump at the end of an answer can be attributed rather than guessed at.
+  const stopScrollDiag = createScrollDiagnostics()
+
+  // The host swaps the scroll container when an answer finishes; the new one starts at the top
+  // and its own restore lands well short of the end. This puts it back where the reader was.
+  const stopTailRestore = createTailRestore(ui)
+
+  // A process member row arrives with a short fade and a small rise, so it reads as written
+  // rather than as a flash beside the characters still fading in.
+  const stopMemberEnter = motionReduced() ? () => {} : createMemberEnter(ui)
+
+  // The fence and table theme, ported from upstream's typography sheet: a frame, a
+  // monospaced weight, and the chip. It is not a motion, so reduced motion leaves it
+  // on — a reader who asked for less animation still reads code in a rounded box.
+  const stopMarkdownTheme = mountMarkdownTheme()
+
+  // Rows outside the viewport stop being painted, which is the one real saving a long
+  // conversation has: a stream still moves every row below its insertion point through
+
   const wants = {
     smoothFollow: () => readPrefs().smoothFollow && !motionReduced(),
     charFade: () => readPrefs().charFade && !motionReduced(),
@@ -104,7 +129,11 @@ function installMotion(ctx) {
       return __DSH_CHAT_SMOOTH_VENDOR__.installFollow(ctx, ui) ?? (() => {})
     },
     charFade() {
-      const stop = createRevealEngine()
+      // The engine publishes how many characters are laid out but not yet drawn,
+      // and the follow holds its column back by that much: the two were
+      // independent, and a paragraph that arrived in one batch was slid fully
+      // into view while still transparent.
+      const stop = createRevealEngine(ui)
       return stop === null ? () => {} : stop
     },
     statusSweep() {
@@ -178,6 +207,11 @@ function installMotion(ctx) {
     body.removeAttribute(BODY_ATTR)
     body.removeAttribute(MOTION_ATTR)
     stopStyles()
+    stopFold()
+    stopScrollDiag()
+    stopTailRestore()
+    stopMemberEnter()
+    stopMarkdownTheme()
     stopVendorStyles()
     stopVendorPrefs()
     // Anything a rejected flight or a copied feature's torn-down layer left

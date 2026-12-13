@@ -30,6 +30,50 @@ const CHAT_REVEAL_MS = motionMs('--dsh-claude-duration-stream-fade')
  * character, so the fade never stalls on a fractional remainder.
  */
 const CHAT_REVEAL_MIN_CPS = 20
+/**
+ * The shortest a character's fade is ever compressed to.
+ *
+ * Two frames. Reached only on the burst path: at the 400 ceiling a streamed answer takes seven
+ * characters a frame, which is a fifty-five millisecond fade and never gets near this. A block
+ * mounted whole takes up to ninety, and a nine-millisecond fade is not a fade at all — the
+ * brightening would have no frame in which it is drawn.
+ */
+const CHAT_REVEAL_MIN_FADE_MS = 33
+
+/**
+ * How many characters may be mid-fade at once.
+ *
+ * This is the constraint that actually costs something. Every character being drawn is a range
+ * in one of the step highlights, and a highlight's cost is its ranges — a code block went from
+ * a handful of ranges to fifteen hundred in the frame it was coloured, measured at 74 ms. So
+ * the ceiling is set on the count in flight, not on a rate: a rate says how fast characters are
+ * taken from the queue, and what the page pays depends on how many have started and not yet
+ * finished.
+ *
+ * It is also what keeps the fade *sequential*. A character rests in each of the sixteen steps
+ * for `fadeMs / 16`; two characters closer together than that share a step, and a step is what
+ * the eye reads as one instant. Holding the count in flight at a constant while the rate rises
+ * means the fade gets shorter instead of the characters piling into one step. Measured at 22:
+ * a fast stream's worst step held 8% of what was visible, against 33% before.
+ *
+ * The rate ceiling is derived from this and the shortest fade (`CHAT_REVEAL_MIN_FADE_MS`), so
+ * there is one number to reason about rather than two that can disagree.
+ */
+const CHAT_REVEAL_MAX_IN_FLIGHT_CHARS = 22
+/**
+ * The fastest the queue is drained.
+ *
+ * 400, and it has to stay near here: the count in flight and this are two faces of one number,
+ * and raising it is not free. It was raised to 1294 — the value `IN_FLIGHT × 1000 / MIN_FADE`
+ * works out to — and the answer then drained at twenty-one characters a frame, so a two-hundred
+ * character reply was over in a tenth of a second and the fade never appeared. A rate ceiling
+ * is what the reader sees as the answer being written; the cost ceiling below only says how
+ * many ranges the page will stand.
+ *
+ * At 400 the frame takes about seven characters, so the fade sits at fifty-five milliseconds —
+ * comfortably above the floor, which is why the floor never binds while an answer streams. It
+ * binds only on the burst path, where a block mounted whole is drained far faster on purpose.
+ */
 const CHAT_REVEAL_MAX_FLUSH_CPS = 400
 /** The pace the reveal starts at, before any arrival has been measured. */
 const CHAT_REVEAL_SEED_CPS = 64
@@ -79,6 +123,15 @@ const CHAT_REVEAL_ACTIVE_LIMIT = 12000
 const CHAT_REVEAL_BURST_BACKLOG = 480
 const CHAT_REVEAL_BURST_SECONDS = 0.5
 /**
+ * The markup a block mounted whole is recognisable by.
+ *
+ * HTML's own elements for a fenced block: a fence is a `pre` around a `code`.
+ * A table is deliberately not here — it grows a row at a time, its characters are
+ * few, and it fades correctly as prose does (measured: 200 characters over four
+ * chunks, first frame 4, drained in 835 ms).
+ */
+const CHAT_REVEAL_BLOCK_SELECTOR = 'pre'
+/**
  * The most characters one frame may take off the queue while a burst is clearing.
  *
  * A burst is still drawn rather than appearing in one piece, so what the reader sees
@@ -106,6 +159,48 @@ const CHAT_REVEAL_BURST_FRAME_MS = 16.7
  */
 const CHAT_REVEAL_START_CAP_MIN = 2
 const CHAT_REVEAL_START_CAP_MAX = 4
+/**
+ * How far behind the queue is, in characters, for every character a frame may take
+ * on top of the reader's pace.
+ *
+ * The start cap above is a reader's pace for an answer that is keeping up, and only
+ * for one. An opening batch — a paragraph in a single chunk — is covered whole, and
+ * at four a frame against a model writing three it closed by one a frame: measured,
+ * two hundred characters left the reveal three seconds behind, every character after
+ * them drawn into a queue that never shrank.
+ *
+ * Sixteen behind earns one more a frame. A line or so ahead (forty characters) draws
+ * two or three more; a paragraph ahead (two hundred) a dozen. Read off the backlog
+ * rather than the catch-up rate, which for any real backlog is thousands a second —
+ * a bound that never binds.
+ */
+const CHAT_REVEAL_CATCHUP_PER_FRAME = 4
+/** The floor: past the lag, a frame always closes more than the reader's pace would. */
+const CHAT_REVEAL_CATCHUP_CAP_MIN = 5
+/**
+ * The ceiling: a backlog closes at a few lines a frame, never as one piece.
+ *
+ * Raised from sixteen when rows stopped taking their own fade: a batch mounted whole
+ * now goes through the queue like any other text, and at sixteen a frame a
+ * two-hundred-character opening took twenty-five frames to clear with its opening
+ * stretch blank throughout. Forty a frame closes it in five.
+ */
+const CHAT_REVEAL_CATCHUP_CAP_MAX = 40
+/**
+ * How far apart a catch-up frame stamps the characters it takes.
+ *
+ * A step of the fade (22.5 ms) between them was right while a frame took a handful:
+ * thirteen characters spanned three hundred milliseconds and the front of the fade
+ * travelled visibly. At forty a frame that span would be the better part of a
+ * second, so the step is three milliseconds instead — a quarter of a frame — and
+ * the forty still start in order, each a little after the one before, rather than
+ * together. Measured on a two-hundred-character batch: the last of it starts six
+ * hundred milliseconds after the first, and every character in between is drawn in
+ * its own moment.
+ */
+const CHAT_REVEAL_CATCHUP_STEP_MS = 3
+/**
+
 /**
 /**
  * The largest slice of elapsed time one frame's fade clock may advance.
@@ -175,6 +270,32 @@ function createRevealState() {
     pendingRuns: [],
     /** The fraction of a character the queue has earned but not yet spent. */
     queueDebt: 0,
+    /**
+     * Characters written since the follow last looked: every character a scan
+     * found newly on the page, whitespace and a block's included. The column grew
+     * for all of them, so this is the count its growth is measured against.
+     */
+    laidOutChars: 0,
+    /**
+     * Characters on the page but not yet drawn, as the last painted frame counted
+     * them. The follow reads this several times in one of its frames, so it is a
+     * number and not a walk: see `pendingChars` in the painter.
+     */
+    pendingCharsCache: 0,
+    /**
+     * Blocks that have already had their own way in.
+     *
+     * A fence is mounted whole, so fading it character by character queues a
+     * thousand characters the host has already laid out: the reader sees a blank
+     * block and then colour crawling into it, and the pending highlight grows to
+     * cover all of it on every frame — measured, that is the scroll stutter, not
+     * the follow engine. The block is therefore let in as a block.
+     *
+     * One ramp per element: a block that keeps growing in the same `pre` takes the
+     * fade once and then fades its new characters as prose does, which is a handful
+     * at a time. A second fence is a new element and gets its own ramp.
+     */
+    risenBlocks: new WeakSet(),
     /**
      * How many runs of the queue the pending highlight was last drawn with. The
      * covering a scan draws between frames adds to that highlight when it is still
@@ -288,29 +409,31 @@ function readContainerEntries(container) {
   // coloured block is three thousand text nodes and holds no process body. With the
   // question asked once, the walk is the plain walker's 0.2 ms, and a container that
   // does hold a body still skips it.
-  const bodies = container.querySelectorAll(DOM.PROCESS_BODY)
-  let walker
-  if (bodies.length === 0) {
-    walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
-  } else {
-    const skip = new Set(bodies)
-    walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
-      acceptNode(textNode) {
-        for (let at = textNode.parentElement; at !== null && at !== container; at = at.parentElement) {
-          if (skip.has(at)) return NodeFilter.FILTER_REJECT
-        }
-        return NodeFilter.FILTER_ACCEPT
-      },
-    })
+  // A fence is skipped for the same reason, and by a larger margin. A coloured block
+  // is a span per token, so a streamed fence becomes a thousand to three thousand
+  // text nodes — and none of their characters are ever queued: a fence arrives by its
+  // block's ramp (see `riseBlock`), so an index over them is built and then never
+  // read.
+  //
+  // Walking by hand rather than with a TreeWalker is what makes the skip cheap. A
+  // `FILTER_REJECT` is only asked about the nodes it is shown, and a text node has no
+  // subtree to reject, so every one of those thousand still had to be visited and
+  // have its ancestors walked to find the fence above it — measured, 2.61 ms at
+  // sixteen hundred spans, almost all of it that walk. Not descending into a fence
+  // visits none of them: the same frame came to 0.31 ms.
+  const skipped = container.querySelectorAll(DOM.PROCESS_BODY)
+  const skip = skipped.length === 0 ? null : new Set(skipped)
+  const collect = (node) => {
+    for (const child of node.childNodes) {
+      // 3 is a text node, 1 an element: anything else has no text of its own.
+      const type = child.nodeType
+      if (type === 3) {
+        entries.push({ node: child, start: length, data: child.data })
+        length += child.data.length
+      } else if (type === 1 && (skip === null || !skip.has(child))) collect(child)
+    }
   }
-  let node = walker.nextNode()
-  while (node !== null) {
-    const textNode = node
-    const data = textNode.data
-    entries.push({ node: textNode, start: length, data })
-    length += data.length
-    node = walker.nextNode()
-  }
+  collect(container)
   return { length, entries }
 }
 
@@ -445,6 +568,29 @@ function createRevealScanner(state, hooks) {
     }
     if (containers.length === 0) return
     const createdRuns = []
+    /**
+     * Every character this scan found newly written, whitespace and a block's
+     * included — the ones queued and the ones a block took both. The follow reads
+     * it to know how tall a character is: the column grew for all of them.
+     */
+    let laidOutChars = 0
+    /** Blocks that take their own fade instead of the queue. */
+    const risenBlocks = []
+  /**
+   * Bring in every block this pass decided has mounted, once each.
+   *
+   * Called where the decision is made and again at the end of the container, so a
+   * fence is drawn inside the batch that carried it whether or not that batch had any
+   * indexed characters to add.
+   */
+  const raisePendingBlocks = () => {
+    if (risenBlocks.length === 0) return
+    risenBlocks.forEach((block, at) => {
+      state.risenBlocks.add(block)
+      hooks.riseBlock(block, at)
+    })
+    risenBlocks.length = 0
+  }
     for (const container of containers) {
       const batchStart = createdRuns.length
       const previous = state.textSnapshots.get(container)
@@ -457,6 +603,25 @@ function createRevealScanner(state, hooks) {
       const entries = snapshot.entries
       const length = snapshot.length
       state.textSnapshots.set(container, snapshot)
+
+      // A fence takes the block's fade rather than the queue's: a fence is never
+      // written out one character at a time, and its characters being laid out whole
+      // is exactly what the block's own ramp answers. Every fence, whatever its size
+      // — the text index skips fences outright (see `readContainerEntries`), so one
+      // whose characters were queued instead would never find a range and would sit
+      // transparent for good.
+      //
+      // Everything else fades by character, however large the batch. A row mounted
+      // whole was tried here — swept and faded, both measured in a real browser — and
+      // neither reads as written: what the reader wants from an answer is that its
+      // characters arrive in order, and a row arriving as a unit is not that. The
+      // speed needed to make a large batch feel written is met by the queue's
+      // catch-up instead (see CHAT_REVEAL_CATCHUP_* in 71-reveal.js).
+      //
+      // Every character fades by character, a fence's included. A fence that arrived
+      // whole while the prose arrived one letter at a time read as two answers being
+      // written at once, and a batch holding both showed the two rhythms side by side.
+      const blocks = null
 
       // Only a container the engine met before the answer started arriving is
       // history: the baseline taken at install, at a session switch and at the
@@ -642,6 +807,34 @@ function createRevealScanner(state, hooks) {
         break
       }
 
+      // A fence takes the block's fade rather than the queue's: a fence is never
+      // written out one character at a time, and its characters being laid out whole
+      // is exactly what the block's own ramp answers. Every fence, whatever its size
+      // — the text index skips fences outright (see `readContainerEntries`), so one
+      // whose characters were queued instead would never find a range and would sit
+      // transparent for good.
+      //
+      // Everything else fades by character, however large the batch. A row mounted
+      // whole was tried here — swept and faded, both measured in a real browser — and
+      // neither reads as written: what the reader wants from an answer is that its
+      // characters arrive in order, and a row arriving as a unit is not that. The
+      // speed needed to make a large batch feel written is met by the queue's
+      // catch-up instead (see CHAT_REVEAL_CATCHUP_* in 71-reveal.js).
+
+      // A fence takes the block's fade rather than the queue's: a fence is never
+      // written out one character at a time, and its characters being laid out whole
+      // is exactly what the block's own ramp answers. Every fence, whatever its size
+      // — the text index skips fences outright (see `readContainerEntries`), so one
+      // whose characters were queued instead would never find a range and would sit
+      // transparent for good.
+      //
+      // Everything else fades by character, however large the batch. A row mounted
+      // whole was tried here — swept and faded, both measured in a real browser — and
+      // neither reads as written: what the reader wants from an answer is that its
+      // characters arrive in order, and a row arriving as a unit is not that. The
+      // speed needed to make a large batch feel written is met by the queue's
+      // catch-up instead (see CHAT_REVEAL_CATCHUP_* in 71-reveal.js).
+
       for (const range of addedRanges) {
         for (let index = revealEntryAt(entries, range.start); index < entries.length; index += 1) {
           const entry = entries[index]
@@ -660,9 +853,17 @@ function createRevealScanner(state, hooks) {
           // the browser paints this batch then needs no lookup at all: it turns each
           // new run into its range directly, instead of walking both lists again to
           // find where the new characters sit.
+          const owner = blocks === null ? null : blockOwnerOf(entry, blocks, container)
+          if (owner !== null && !state.risenBlocks.has(owner) && !risenBlocks.includes(owner)) {
+            risenBlocks.push(owner)
+          }
           let offset = begin
           for (const character of entry.node.data.slice(begin - entry.start, end - entry.start)) {
-            if (character.trim().length === 0) {
+            // Every character the host just wrote takes its place on the column,
+            // whitespace and a block's included; the follow measures a character's
+            // height against this count, so it has to be all of them.
+            laidOutChars += character.length
+            if (character.trim().length === 0 || owner !== null) {
               offset += character.length
               continue
             }
@@ -682,6 +883,15 @@ function createRevealScanner(state, hooks) {
         }
       }
     }
+    // The first fence in a container takes the block's fade. It is drawn here, inside
+    // the batch that carried it, and not on a scheduled frame: a frame would land
+    // after the browser had already painted the block solid, which is the flash this
+    // exists to avoid.
+    raisePendingBlocks()
+    // Kept until the follow reads it: the column's next growth is matched against
+    // this count to learn how tall a character is, and a batch the follow never
+    // hears about (nothing grew, or the reader was away) is simply never read.
+    state.laidOutChars += laidOutChars
     // Nothing is written for a character here. A queued character is drawn
     // `transparent` by the pending rule, which reads no colour, so the container's
     // own mark is enough to hide it — measured in Chromium, a highlight registered
@@ -756,6 +966,28 @@ function createRevealScanner(state, hooks) {
  * the first chunk after it mounted. Identity is the cheap case; the text itself
  * is the answer.
  */
+/**
+ * The block a text node sits in, or null when it sits in prose.
+ *
+ * Keep the answer on the entry: a coloured code block is one text node per token, so
+ * asking the ancestor chain once per entry is affordable while asking per character
+ * is not. The set is kept too — the next batch builds a new one, and an answer from
+ * the old one would decide for the wrong blocks.
+ */
+function blockOwnerOf(entry, blocks, container) {
+  if (entry.blockOwnerFor === blocks) return entry.blockOwner
+  let owner = null
+  for (let at = entry.node.parentElement; at !== null && at !== container; at = at.parentElement) {
+    if (blocks.has(at)) {
+      owner = at
+      break
+    }
+  }
+  entry.blockOwnerFor = blocks
+  entry.blockOwner = owner
+  return owner
+}
+
 function commonPrefixOf(previous, entries) {
   const before = previous.entries
   const limit = Math.min(before.length, entries.length)

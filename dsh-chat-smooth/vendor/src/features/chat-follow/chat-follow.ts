@@ -41,6 +41,13 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
      * entrance.
      */
     submissionHeld: () => (ui.chatSend === undefined ? submissionHolds() : ui.chatSend.isEntering()),
+    /**
+     * How many characters are laid out but not yet drawn. Read on every call and
+     * not kept: the follow starts before the fade does — it comes first in the
+     * entry's order — and the fade may be switched off and on while it runs.
+     */
+    pendingChars: () => ui.charFade?.pendingChars() ?? 0,
+    takeLaidOutChars: () => ui.charFade?.takeLaidOutChars() ?? 0,
   })
   const stopProcess = createChatProcessFollow()
   const tailStamp = createStamp<HTMLElement>(FOLLOW_TAIL_ATTR)

@@ -32,12 +32,29 @@ export interface ChatSendHandle extends FeatureHandle {
   isEntering(): boolean
 }
 
+/**
+ * What the character fade publishes for the follow.
+ *
+ * A character the host has written takes its place on the column whether or not
+ * its turn to fade has come, so a slide that reads only the column's growth
+ * treats an answer with a thousand characters still in the queue as one that is
+ * entirely on the page. The count is the reveal's own; the follow turns it into
+ * a distance.
+ */
+export interface CharFadeHandle extends FeatureHandle {
+  /** Characters laid out but not yet drawn — in the queue, not yet fading. */
+  pendingChars(): number
+  /** Characters written since this was last asked; the tally starts over. */
+  takeLaidOutChars(): number
+}
+
 /** The handles the ported features read off `ui`. */
 export interface Ui {
   chatFold?: ChatFoldHandle
   chatSend?: ChatSendHandle
   chatFollow?: FeatureHandle
   chatWait?: FeatureHandle
+  charFade?: CharFadeHandle
   schedule?: () => void
   retire?: (name: string) => void
 }

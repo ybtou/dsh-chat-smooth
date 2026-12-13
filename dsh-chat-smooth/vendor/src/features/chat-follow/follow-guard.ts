@@ -18,10 +18,20 @@ import { createStreamSlide } from './stream-slide'
  * @param options.foldBusy - whether a fold glide is animating a height right now.
  * @param options.submissionHeld - whether the reader's own message is still
  *     taking its place (see the composer's slide stand-down).
+ * @param options.pendingChars - how many characters are laid out but not yet
+ *     drawn (see the character fade's handle); the slide keeps its column back
+ *     by what they take up.
+ * @param options.takeLaidOutChars - how many characters were written since the
+ *     slide last measured, and the tally forgotten.
  * @returns teardown: the subscriptions go away.
  */
-export function createChatFollowGuard(options: { foldBusy: () => boolean, submissionHeld: () => boolean }) {
-  const { foldBusy, submissionHeld } = options
+export function createChatFollowGuard(options: {
+  foldBusy: () => boolean
+  submissionHeld: () => boolean
+  pendingChars: () => number
+  takeLaidOutChars: () => number
+}) {
+  const { foldBusy, submissionHeld, pendingChars, takeLaidOutChars } = options
   const leaveOwner = joinScrollOwner()
 
   /** Whether the reader is reading up there right now (the owner's hold on the conversation). */
@@ -31,7 +41,7 @@ export function createChatFollowGuard(options: { foldBusy: () => boolean, submis
   }
 
   /** The stream slide, its size subscription and the door's hold mark (stream-slide.ts, D95). */
-  const slide = createStreamSlide({ foldBusy, submissionHeld, readerAway })
+  const slide = createStreamSlide({ foldBusy, submissionHeld, readerAway, pendingChars, takeLaidOutChars })
 
   const onRecords = (records: MutationRecord[]) => {
     for (const record of records) {
