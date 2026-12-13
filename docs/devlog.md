@@ -1,5 +1,80 @@
 # devlog
 
+## 2026-12-13 · 淡入时长随每帧取出量压缩，跟随偏移量改为弹簧追 floor（`0.3.0-ci.39`，淡入**已实测**，跟随**待实测**）
+
+### 一、块状淡入：根因是「每档时长」与「每帧取出量」不相干
+
+令牌 `--dsh-claude-duration-stream-fade: 360ms`，16 档 → **每档 22.5ms**。「一个字符占一档」
+要求速率 ≤ 44 字/秒，而 `MAX_FLUSH_CPS = 400` 是它的**九倍**：输出一快，同一档就挤进九个字符，
+它们在同一帧被判为同一档，于是同时亮起。
+
+改法不是调上限，而是让淡入时长跟着走：
+
+```js
+const taken1 = Math.max(1, revealChars)
+const fadeMs = Math.max(CHAT_REVEAL_MIN_FADE_MS, CHAT_REVEAL_MS / taken1)
+const staggerStep = fadeMs / CHAT_REVEAL_STEPS
+run.fadeMs = fadeMs
+```
+
+- 一帧取 1 个 → `fadeMs` 仍 360ms，**观感与改动前完全一致**
+- 一帧取 6 个 → `fadeMs` 60ms，每档 3.75ms，六个字符正好铺满原一档的间隔，**仍然依次起步**
+- 下限 33ms（两帧）
+
+`fadeMs` 记在每个 `run` 上，收尾判断 `age >= run.fadeMs` 用各自的值——否则短淡入的字符会在队列里滞留。
+
+实测（`probe-block-fade.mjs`，真实 Chromium，逐帧统计各档覆盖字数）：
+
+| 场景 | 最大单档占比 | 分布档数 | 挤在同档的字数 |
+|---|---|---|---|
+| 慢流 2 字/帧 | 0.22 → **0.17** | 3.1 → 7.7 | 11 → 8 |
+| 快流 12 字/帧 | 0.33 → **0.08** | 3.5 → 11.6 | **49 → 11** |
+| 突发 60 字/帧 | 0.31 → **0.09** | 7 → 11.6 | 54 → 15 |
+
+用户实测确认「淡入正常了」。
+
+### 二、跟随往上跳：偏移量被硬夹到 floor 上
+
+`stream-slide.ts` 帧循环原本是：
+
+```ts
+const floor = holdBack()
+const step = stepSpring(running.lag, running.velocity, 0, dt)
+running.lag = Math.max(step.position, floor)   // 硬写
+```
+
+`floor` 由 `pendingChars()` 算成像素，而 `pendingChars` **每画出一个字符就下降一点**。`Math.max`
+把偏移量直接贴到它上面，于是每画出一点字符，列就被硬移一次——输出过程中每帧都在发生。
+
+改为让弹簧去追 floor：
+
+```ts
+const step = stepSpring(running.lag - floor, running.velocity, 0, dt)
+running.lag = Math.max(0, floor + step.position)
+```
+
+floor 成为**目的地**而非限制：它不动时弹簧静止、零位移；它变化时由弹簧用几帧平滑跟过去。
+floor 存在的原意不变——仍保证未绘制文字不会被追进视口。
+
+**待实测。** 若仍跳，需要在真机记录每帧 `scrollTop` / `flow.style.transform` / `scrollHeight`，
+不再靠探针推断。
+
+### 三、这一轮撤回的一整批（重置到 `a559386`）
+
+之前为「长会话卡顿」加的四项全部撤掉，因为它们反而引入了新问题：
+
+| 撤回项 | 为什么 |
+|---|---|
+| `86-row-skip.js`（`content-visibility`） | 改变 `scrollHeight`，直接让跟随失效、往上跳 |
+| 每帧标记回收 `unmarkFinished` | 每帧对每个 run 遍历整段文本索引，开销随内容平方增长 → 掉帧 → 每帧取更多字符 → 块状 |
+| 会话范围过滤 | 一并回退，避免残留状态 |
+| `staggerStep` 固定 15ms | 由「每帧压缩」取代 |
+
+折叠缓动（展开改 `cubic-bezier(0.25,0.1,0.25,1)`、慢帧阈值 25→20ms）也一并重置，未提交。
+
+**教训（第三次踩同一个坑）**：探针量的是我自己构造的场景，不是用户的真实会话。折叠那块因此改了
+十七轮。今后行为型改动必须拿到真机数据再动手。
+
 ## 2026-12-13 · 折叠动画按真机记录的结构重写，markdown 主题与逐字统一（`0.3.0-ci.37`，**已提交**，用户实测确认折叠动画修好）
 
 ### 一、折叠动画：`src/84-fold.js`（新增，15 个片段）

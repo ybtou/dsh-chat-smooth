@@ -395,8 +395,20 @@ export function createStreamSlide(options: {
         // at the floor and never moves; one that is behind keeps its place until it
         // is drawn.
         const floor = holdBack()
-        const step = stepSpring(running.lag, running.velocity, 0, Math.max(0, elapsed) / 1000)
-        running.lag = Math.max(step.position, floor)
+        // The spring holds the difference from the floor, not the distance to zero.
+        //
+        // It used to be the distance to zero, clamped up by the floor —
+        // `lag = max(step.position, floor)`. The clamp is a hard write: the floor is
+        // `pendingChars()` turned into pixels, and a character drawn drops it, so every draw
+        // moved the column by that drop in one frame. While an answer streams that is a
+        // little every frame, which the reader sees as the column repeatedly stepping up.
+        //
+        // Springing the difference makes the floor a destination instead of a limit: it is
+        // followed over a few frames, and a floor that stops moving leaves the spring at rest
+        // with nothing to pay. The reason the floor exists is unchanged — it still stops the
+        // payback from going below what the undrawn text needs.
+        const step = stepSpring(running.lag - floor, running.velocity, 0, Math.max(0, elapsed) / 1000)
+        running.lag = Math.max(0, floor + step.position)
         running.velocity = step.velocity
         // Landing is only for a column that owes nothing: the queue is empty and the
         // offset is a tenth of a pixel from where it belongs, slower than a pixel a

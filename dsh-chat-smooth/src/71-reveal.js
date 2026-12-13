@@ -503,15 +503,31 @@ function createRevealPainter(state, hooks) {
         // A catch-up frame takes more than arrived, and those stamped alike would all
         // draw in one step — one piece, which is what it exists not to be. One step of
         // the fade between them keeps a dozen taken together a dozen in a row.
-        // Three milliseconds, not a whole step: see CHAT_REVEAL_CATCHUP_STEP_MS.
-        const catchupStep = catchingUp ? CHAT_REVEAL_CATCHUP_STEP_MS : 0
+        // How long each of these characters takes to reach solid.
+        //
+        // The fade is sixteen steps over its length, so a character that takes `fadeMs` rests
+        // in each step for `fadeMs / 16`. Two characters stamped closer together than that
+        // share a step, and a step is what the eye reads as one instant: a frame's worth of
+        // characters stamped alike is a block brightening at once.
+        //
+        // The frame takes more than one character exactly when the answer is arriving faster
+        // than the fade can show it, and the fade's answer is to be quicker rather than to
+        // give up the order. Dividing the fade by what this frame took keeps the step interval
+        // proportional to the stagger between characters, so they still start one after the
+        // other — the whole arrival simply brightens in less time. A frame that takes one
+        // character leaves the fade at its full length, which is every frame of an answer
+        // being written at a readable pace.
+        const taken1 = Math.max(1, revealChars)
+        const fadeMs = Math.max(CHAT_REVEAL_MIN_FADE_MS, CHAT_REVEAL_MS / taken1)
+        const staggerStep = fadeMs / CHAT_REVEAL_STEPS
         const queue = state.pendingRuns
         let spent = 0
         let taken = 0
         while (taken < queue.length) {
           const run = queue[taken]
           if (spent >= revealChars || (spent > 0 && spent + run.length > revealChars)) break
-          run.bornAt = state.clock + spent * catchupStep
+          run.bornAt = state.clock + spent * staggerStep
+          run.fadeMs = fadeMs
           state.liveRuns.push(run)
           spent += run.length
           taken += 1
@@ -562,9 +578,13 @@ function createRevealPainter(state, hooks) {
       // same frame, then climbed together. Measured on the real page, an opening
       // batch showed its first thirteen characters at once that way.
       const age = state.clock - run.bornAt
+      // The length this character was stamped with, not the constant: a frame that took more
+      // than one character shortened it, so that its characters finish brightening inside the
+      // time the frame's worth of them spans. See the stamp above.
+      const fadeMs = run.fadeMs ?? CHAT_REVEAL_MS
       if (age < 0) notStarted += run.length
       // Done: it is as solid as the text around it and needs no highlight.
-      if (age >= CHAT_REVEAL_MS) continue
+      if (age >= fadeMs) continue
       state.liveRuns[kept] = run
       kept += 1
       const snapshot = state.textSnapshots.get(run.container)
@@ -617,7 +637,7 @@ function createRevealPainter(state, hooks) {
       // not started either.
       const step = age < 0
         ? pendingSlot
-        : Math.min(CHAT_REVEAL_STEPS - 1, Math.floor((age / CHAT_REVEAL_MS) * CHAT_REVEAL_STEPS))
+        : Math.min(CHAT_REVEAL_STEPS - 1, Math.floor((age / fadeMs) * CHAT_REVEAL_STEPS))
       const bucket = buckets[step]
       if (bucket === undefined) continue
       stepRuns[step].push(run)

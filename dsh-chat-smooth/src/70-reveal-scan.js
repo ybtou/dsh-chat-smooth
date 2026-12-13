@@ -156,6 +156,16 @@ const CHAT_REVEAL_CATCHUP_CAP_MAX = 40
  */
 const CHAT_REVEAL_CATCHUP_STEP_MS = 3
 /**
+ * The shortest a character's fade is ever compressed to.
+ *
+ * A frame that takes `n` characters divides the fade by `n` so that its characters still start
+ * one after the other instead of sharing a step (see the stamp in `71-reveal.js`). At a large
+ * `n` that quotient goes below what any display can draw: forty characters a frame would ask
+ * for a nine-millisecond fade, which is not a fade at all. Two frames' worth is the floor —
+ * below it the brightening stops reading as a fade and the compression buys nothing.
+ */
+const CHAT_REVEAL_MIN_FADE_MS = 33
+/**
 
 /**
 /**
