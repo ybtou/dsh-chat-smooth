@@ -1,5 +1,16 @@
 # devlog
 
+## 2026-12-14 · 平滑跟随还原为 `3038ea0` 的 transform 弹簧模型（`0.3.3-ci.5`，**已提交**，用户确认后提交）
+
+用户实测反馈输出速度/停顿异常，核对后确认揭示引擎与淡入相关文件（`70-reveal-scan.js`、`71-reveal.js`、`05-styles.js`、`vendor/shared/fade.ts`、`20-frame.js`、`engine/frame|bus|size-bus`、`chat-follow.ts`、`follow-guard.ts`、`chat-rise.ts`）与 `3038ea0` 逐字节相同，节奏常量也一致（`BURST_PER_FRAME=90`、`CATCHUP_CAP_MAX=40`、`BURST_BACKLOG=480`、`MAX_IN_FLIGHT_CHARS=22`、`MIN_FADE_MS=33`）。唯一可能影响观感的是跟随的滚动模型，因此按要求把滚动动画整段还原。
+
+**改动。**
+- `vendor/src/features/chat-follow/stream-slide.ts` 与 `vendor/entry.ts` 直接取回 `3038ea0` 版本（`git checkout 3038ea0 --`，两者与已知正常版逐字节相同）：恢复临界阻尼弹簧驱动列 `transform`，不再逐帧写 `scrollTop`；恢复 `SCROLL_EASE_LEAD_PX` 领先量、running 行与吸顶思考表头的反向补偿。上一版新加的两处符号在 `3038ea0` 中已由 `scroll-owner.ts` 与 `scrolls-ease.ts` 提供，逐一核对无缺失，故无需补任何 engine 代码。
+- 删除 `scripts/check-stream-slide.mjs`（它只验证“不写 transform、逐帧写 scrollTop”的新模型，已不适用），并从 `package.json` 的 `verify` 中移除；`verify` 回到 `check-reveal` + `check-tail-restore`。
+- README 跟随条目恢复 spring/transform 描述，verify 计数改为 37 + 7。
+
+**验证。** `build / verify / smoke / check / bench` 全过：揭示 37 项、尾部恢复 7 项，共 **44 项**。产物 `476187` 字符，`vendor/bundle.js` 241614 字节，与 `3038ea0` 构建规模一致。**未真机实测**：请刷新后重点看代码块逐行输出时的轻微跳动是否重现（该模型正是此前诊断为“变换计入 scrollHeight 引发 pin 回写”的来源），以及整体速度感是否回到已知正常状态。若速度仍异常，则与跟随无关，需查宿主/模型生成间隔；若跳动重现，说明需要在 transform 模型上单独处理 scrollHeight 反馈，而不是改回 scrollTop。确认后说“提交”，我再升 `0.3.3-ci.5`。
+
 ## 2026-12-14 · 代码块流式输出轻微跳动：去掉列的变换，改为受尾阈值约束的 scrollTop 缓动（`0.3.3-ci.4`，**已提交**，用户确认后提交）
 
 **现象。** 输出含代码块时出现轻微跳动。检查发现旧 `stream-slide` 对整列 `flow.animate([{transform:translateY(from)},0])`。Chromium 实测：变换后的列底边计入滚动容器 `scrollHeight`（`h = layout + ty`）。宿主 `0.3.0-rc.1` 的 `ChatViewport` ResizeObserver 以 `scrollTop = scrollHeight - clientHeight` 跟随，于是把 `ty` 当作新增内容再写进滚动位置；动画衰减时浏览器又按缩小的滚动范围夹回。合成页面里出现文本停住多帧、随后上跳；代码块逐行换行时正好频繁触发这种高度增长。

@@ -21,7 +21,6 @@ import { install as installCaret } from './src/features/caret/caret'
 import { install as installFollow } from './src/features/chat-follow/chat-follow'
 import { install as installRise } from './src/features/chat-rise/chat-rise'
 import { install as installWait } from './src/features/chat-wait/chat-wait'
-import { createStreamSlide } from './src/features/chat-follow/stream-slide'
 import { STYLESHEET } from 'virtual:dsh-smooth-chat/generated'
 
 adoptSkin({
@@ -60,4 +59,4 @@ function mountSheet(): () => void {
   }
 }
 
-export { PREFS_BRIDGE_KEY, createStreamSlide, installCaret, installFollow, installRise, installWait, mountSheet }
+export { PREFS_BRIDGE_KEY, installCaret, installFollow, installRise, installWait, mountSheet }
