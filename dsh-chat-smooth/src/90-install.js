@@ -92,7 +92,7 @@ function installMotion(ctx) {
 
   // The host swaps the scroll container when an answer finishes; the new one starts at the top
   // and its own restore lands well short of the end. This puts it back where the reader was.
-  const stopTailRestore = createTailRestore(ui)
+  const stopTailRestore = createTailRestore()
 
   // A process member row arrives with a short fade and a small rise, so it reads as written
   // rather than as a flash beside the characters still fading in.

@@ -1,5 +1,16 @@
 # devlog
 
+## 2026-12-14 · 续审其余动效：尾部恢复去掉逐帧等待，发送与跟随接线修正（`0.3.3-ci.3`，**已提交**，用户确认后提交）
+
+**范围。** 上一轮已提交 `3038ea0`（`0.3.3-ci.2`）后，继续只读审查 `80`–`88`、`src/90-install.js`、vendor 的 caret / chat-wait / chat-rise / size-bus / bus。
+
+- **尾部恢复等待时不再逐帧轮询**（`src/87-tail-restore.js`）：容器稳定后若宿主还没写滚动，原实现仍每帧 `requestFrame` 直到 420ms 后备或 1600ms 放弃，每次回答结束都占着动画帧。现在只有高度变化/需要稳定确认的两三帧走 rAF；之后由新容器 `scroll`、正文 mutation 或定时器唤醒一次检查，稳定且宿主已写才写 `scrollTop`。视觉落点逻辑不变；高度不稳定时仍逐帧确认，超过放弃时限即停。顺带修复原模块停止时调用未定义的 `cancelFrame(frame)`（应调用 `requestFrame` 返回的取消函数）——旧代码一旦在待恢复期间 teardown，会在此处抛 ReferenceError。`createTailRestore` 去掉未使用的 `ui` 参数。
+- **发送与跟随的契约对齐**（`src/83-send-flight.js`、vendor `follow-guard` 已读 `ui.chatSend`）：旧代码写的是 `ui.isEntering`，跟随总有不到这个握手，只能退回全局 `submissionHolds()`。现发布 `ui.chatSend = { isEntering }`，飞行/落地或原地生长期间由真正的动画状态让路，teardown 删除。
+- **原地生长入口不再常驻订阅**（`src/83-send-flight.js`）：默认发送是 `fly`，旧实现仍常驻一个 body `childList/subtree` 订阅供 `grow` 检查，并每个批次都进回调。现在只在偏好为 `grow` 且未要求减弱动效时订阅；切换偏好立即退订、撤掉未完成的入场标记，teardown 一并释放。
+- **审过但不动的部分**：`84-fold` 只在点击/折叠时走 rAF 与几何读取，静止时不持帧；`85-md-theme` 为静态样式；caret 的测量合并在一帧并只在输入/选区/尺寸变化触发；wait-loader 的四个 lane 未激活时 `display:none`，计时器只在运行行存在时每秒同步。vendor 与 src 两套全局观察器确实重复，但调度/大批量延迟/错误隔离语义不同，合并风险高，不在本轮动。
+
+**验证。** 新增独立 `scripts/check-tail-restore.mjs`（7 项，`npm run verify` 一并执行）：模拟容器替换、三帧后确认无 pending rAF、宿主 scroll 只唤醒一帧并写回末尾、写后摘监听、再次替换后 teardown 能取消待执行 rAF。`check-reveal` 的 37 项继续通过；`build / check / verify / smoke / bench` 全过，产物 476187 字符（UTF-8 文件 476513 字节），API 版本 `0.3.3-ci.3`。**用户确认后提交**：真机表现以用户实测为准，本地验证覆盖构建、回归、调度与冒烟，不包含真机帧率。
+
 ## 2026-12-14 · 性能审查：释放揭示标记与颜色表，清理失效块级淡入和跟随死参数（`0.3.3-ci.2`，**已提交**，用户确认后提交）
 
 **背景。** 读取 `session-b4f277e8-9834-4806-bf27-fbd1e071023a` 的全部结论，并按用户澄清在当前 `ci` 工作树继续。前几轮已保留：16 档、逐字淡入、视口裁剪与不抢滚动位置的 WAAPI 滑动模型。这次不换语言、不接管宿主 Markdown 渲染：已安装的 DSH 0.3.0-rc.1 宿主本身已有增量 `StreamingHighlightSession`，重写渲染器会丢原生高亮/工具栏且不减少 CSS Highlight 的重绘成本。
