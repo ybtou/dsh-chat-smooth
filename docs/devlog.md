@@ -1,5 +1,19 @@
 # devlog
 
+## 2026-12-13 · 补 README，写清与两个上游项目的归属
+
+仓库此前没有 README（根目录只有 `.gitignore` 与 `AGENTS.md`）。新增 `dsh-chat-smooth/README.md`，结构照 `nwflower/dsh-claude-style` 的 README 走：居中标题 + 徽章 → 动效表 → 安装 → 目录结构 → 校验 → 文档 → 许可 → 鸣谢。
+
+**鸣谢写的是实况，不是笼统致谢。**
+
+1. `nwflower/dsh-claude-style`（MIT）：揭示、折叠、跟随、发送飞入、光标、等待行、行淡入七项加 `engine/` 基础设施的来源，并交代了改写范围（`@dsh-claude-style/*` → `@dsh-smooth-chat/*`、页面印章改 `data-dsh-smooth-chat`）。顺带记录它自身注明的 `alm-allen/dsh-chat-ux` 血缘。
+2. `Laplace-bit/dsh-smooth-stream`（MIT）：只写它实际影响的两处——揭示节奏的 `base × 1.08 + catchup` 与 `silky` 预设数值（`src/70-reveal-scan.js`），以及「逐帧积分 + 携带速度 + 合成层 transform 补偿」这个跟随做法。**曲线本身是本地 `vendor/src/engine/spring.ts` 的临界阻尼（ω=28 / 2400px·s⁻¹ / 24000px·s⁻²），不是上游的 `k=130, c=24`**，README 里明说了，避免虚标。
+
+**两处旧记录有误，以实况为准。** ① 淡入档数是 `CHAT_REVEAL_STEPS = 16`（`src/05-styles.js`），`vendor/NOTICE.md` 里那句「跟随上游为 8」是移植时抄的上游值；② `npm run verify` 实测 32 项通过，不是早前记的 25。README 取实况。
+
+**许可待定。** 仓库至今没有 `LICENSE`，`package.json` 也没有 `license` 字段，README 只能如实写「未附独立 LICENSE，移植代码沿用上游 MIT」。要立许可需要用户定，未擅自添加。
+
+**验证。** `npm run build` 通过（`client.js` 487857 字节 / 17 片段）；README 内相对链接逐个 `Test-Path` 校验，`docs/devlog.md` 原本指向包内不存在的路径，已改为 `../docs/devlog.md`（它在仓库根）。纯文档改动，不涉及运行时。
 ## 2026-12-13 · 尾部恢复改成事件驱动；版本线抬到 0.3.3（`0.3.3-ci.1`）
 
 这一轮把上一条审查里剩下的三项过了一遍，两项结论要更正，一项真的改了。

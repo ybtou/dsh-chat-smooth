@@ -1,0 +1,115 @@
+<div align="center">
+
+# DSH Chat Smooth
+
+**为 DeepSeekRuntime 的对话区加上逐字符淡入、平滑跟随与消息飞入的动效插件。**
+
+> 让答案像被写出来，而不是被贴上来。
+
+源自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的会话区动效，
+并借鉴 [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) 的揭示与跟随引擎。详见 [鸣谢](#鸣谢)。
+
+[![version](https://img.shields.io/badge/version-0.3.3--ci.1-D97757?style=flat&label=version)](package.json)
+[![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1-08C?style=flat&label=dsh)](package.json)
+[![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
+
+</div>
+
+## 动效
+
+下面八项是动效，第九项是主题。它们都作用在宿主的对话 DOM 上：不改宿主的 React 树、不接管渲染、不改写消息文本。
+
+| 动效 | 做什么 | 实现要点 |
+| --- | --- | --- |
+| 逐字符淡入 `chat-reveal` | 新到的字符从无色渐显到自己的颜色 | CSS `::highlight()` + `StaticRange`，16 档；档位与字符颜色都由样式表给出，脚本只换 range |
+| 平滑跟随 `chat-follow` | 内容增长时列不硬跳，而是滑过去 | 临界阻尼弹簧（ω=28、限速 2400px/s、限加速 24000px/s²、1ms 积分）驱动合成层 `transform`；**不写滚动位置**，所以不与宿主的 pin 抢 |
+| 折叠 `fold` | 运行命令／编辑／上下文注入／思考 四类行展开与收起 | 展开与折叠共用**同一个动画**，折叠即倒放；动画对象是 body 而非被 `contain:size` 钉死的外层 root；播完即 `cancel`，不常驻 `fill` |
+| 消息飞入 `chat-send` | 发送时输入卡的一份副本飞入对话区 | 快照 → 形变 → 飞行三段，落点是宿主行的真实盒子 |
+| 等待行扫光 `chat-wait` | 运行中的状态行：loader、文案、时钟、扫光带 | 扫光是一道渐变遮罩，随状态行吸顶 |
+| 跟随光标 `caret` | 输入框里绘制一个跟随插入点的光标 | 由内容镜像测量位置，输入法组合期间不动 |
+| 行淡入 `chat-rise` | 过程组、调用里新到的行淡入 | 行被宿主卸载时补一段离场，避免下方的行跳一格 |
+| 成员行入场 `member-enter` | 运行命令／编辑／上下文注入／思考 出现时淡入 | 只动 `opacity`：运行中的状态行本身是跟随引擎写 `transform` 的那一行，两者不能抢同一属性 |
+| 代码块与表格主题 `md-theme` | 围栏与表格的圆角、边框、留白 | `overflow: clip` 让圆角真正裁掉表头底色；它是主题不是动效，减弱动效时仍然保留 |
+
+另有一处不属于动效的兜底：**尾部恢复**。宿主在回答结束时替换滚动容器，新容器从零开始，本插件在宿主写完自己的猜测之后把读者放回原来的位置——只在「读者原本就在末尾」时动手。
+
+跟随系统 `prefers-reduced-motion`：开启后所有动效停止，主题保留。
+
+## 安装
+
+需要 DeepSeekRuntime `>= 0.3.0-alpha.1 < 0.4.0-0`。本仓库以 `link:` 方式装进 profile：
+
+```bash
+# profile 名跟随你的安装（web 或 desktop），路径指向本目录
+dsh plugin --profile desktop add link:<仓库绝对路径>/dsh-chat-smooth
+```
+
+改完源码必须重新构建，再让宿主重新组合（刷新页面，或把该行禁用再启用）：
+
+```bash
+npm install
+npm run build          # 产出 client.js（浏览器半边）与 vendor/bundle.js
+```
+
+## 结构
+
+```
+src/                   浏览器半边：本插件自己的动效
+  70-reveal-scan.js    文本索引、扫描、视口裁剪
+  71-reveal.js         揭示的帧循环与高亮注册
+  80-83-send-*.js      消息飞入：快照、形变、飞行
+  84-fold.js           折叠
+  85-md-theme.js       代码块与表格主题
+  87-tail-restore.js   滚动容器被替换后的尾部恢复
+  88-member-enter.js   成员行入场
+  90-install.js        装配与开关
+vendor/src/            从上游移植的特性（见「鸣谢」）
+  features/            caret、chat-follow、chat-rise、chat-wait
+  engine/              帧管线、总线、弹簧、滚动所有权
+scripts/               构建与校验
+index.js               宿主半边：只登记 bundle 行，不含逻辑
+```
+
+浏览器半边的产物是一个 `factory(require)` 闭包，片段之间共享作用域、不各自成为模块；`vendor/bundle.js` 由 esbuild 单独打包后内联在它前面。
+
+## 校验
+
+```bash
+npm run check     # 解析两个产物，不落盘
+npm run verify    # 揭示引擎的 32 项行为检查
+npm run bench     # 文本索引重建 vs 复用的耗时对比
+```
+
+`.debug/` 下是一次性的探针脚本：用无头浏览器复现宿主 DOM 结构，加载真实产物测行为。它们不入库。
+
+## 文档
+
+| 文档 | 说明 |
+| --- | --- |
+| [docs/DETAIL.md](docs/DETAIL.md) | 插件详情页文案 |
+| [../docs/devlog.md](../docs/devlog.md) | 逐轮改动记录（在仓库根）：改了什么、为什么、怎么验证的 |
+| [vendor/NOTICE.md](vendor/NOTICE.md) | 移植来源的逐文件对照，以及移植时的改动 |
+
+## 许可
+
+本仓库未附独立 `LICENSE` 文件。从 `dsh-claude-style`（MIT）移植的代码沿用其 MIT 许可，逐文件对照见 [vendor/NOTICE.md](vendor/NOTICE.md)。
+
+## 鸣谢
+
+这个插件是站在两个项目肩上的二次创作：一个给了它身体，一个给了它呼吸。
+
+### [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) —— 本插件的来源
+
+DeepSeekRuntime 的 Claude Code 风格主题插件（MIT；其中钠渲染引擎为 PolyForm Shield 1.0.0，本插件未使用该引擎）。本仓库的会话区特性是从它抽离出来的：**揭示、折叠、跟随、发送飞入、光标、等待行、行淡入**，以及它们依赖的 `engine/` 基础设施（帧管线、总线、滚动所有权、皮肤挂载），都来自该项目，按本插件的作用域改写（`@dsh-claude-style/*` → `@dsh-smooth-chat/*`、页面印章改为 `data-dsh-smooth-chat`，与主题包同页时两套规则互不干扰）。逐文件对照与移植时的改动见 [vendor/NOTICE.md](vendor/NOTICE.md)。
+
+上游自身也注明了它的来源：对话区的增强动效改自 [alm-allen/dsh-chat-ux](https://github.com/alm-allen/dsh-chat-ux)（MIT）。
+
+### [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) —— 揭示与跟随的引擎思路
+
+一个把「内容呈现」与「视口运动」拆成两个独立状态机的流式渲染插件（MIT）。本插件借用了它两个引擎的做法：
+
+- **动态自适应的揭示引擎**。淡入节奏不是一条固定曲线，而是跟着回答**实际到达的速度**走：`base × 1.08 + catchup`——比到达速度略快一点，队列因此会排空而不是越积越多；慢速回答逐字写出，高速回答不至于被压成几秒的积压。`useSmoothStreamContent` 的 `silky` 预设数值直接沿用，见 `src/70-reveal-scan.js`。
+- **平滑跟随引擎**。逐帧积分、**携带速度**的弹簧：内容在飞行中增长只是「一段更宽的差距」，而不是从零重新起步，所以连续分块不会把缓动曲线一次次重置。本插件用它驱动合成层 `transform` 补偿；曲线本身是本仓库自己的临界阻尼实现（`vendor/src/engine/spring.ts`），不是上游的 `k` / `c` 常数。
+
+两者都在「每帧」而不是「每个到达事件」上做决定——这是本插件性能取舍的出发点：与其把计算搬到别的语言里，不如让每帧要做的事变少。
+
