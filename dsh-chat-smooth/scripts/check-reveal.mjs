@@ -39,6 +39,7 @@ class FakeElement {
   getAttribute(k) { return this.attributes.get(k) ?? null }
   hasAttribute(k) { return this.attributes.has(k) }
   removeAttribute(k) { this.attributes.delete(k) }
+  remove() { const at = this.parentElement?.childNodes.indexOf(this) ?? -1; if (at >= 0) this.parentElement.childNodes.splice(at, 1) }
   matches() { return true }
   closest(selector) { return selector === '[data-streaming]' && this.attributes.has('data-streaming') ? this : null }
   querySelector() { return null }
@@ -718,6 +719,32 @@ for (let frame = 0; frame < 60; frame += 1) {
 }
 report('the fade finishes after a slow stretch', queued(slowState).length === 0, queued(slowState).length + ' runs left')
 report('nothing is left painted once the fade is over', slowRegistry.size === 0, slowRegistry.size + ' highlights registered')
+report('a finished fade leaves no marks on its container', !slowBlock.hasAttribute('data-dsh-motion-reveal-run'), 'run=' + slowBlock.hasAttribute('data-dsh-motion-reveal-run'))
+report('a finished fade leaves no colour key on its element', !slowBlock.hasAttribute('data-dsh-motion-reveal-c'), 'key=' + slowBlock.getAttribute('data-dsh-motion-reveal-c'))
+
+// A later fade on the same element must publish its colour again after the
+// previous frame released the mark. A stale cache here would leave the text
+// without its highlight colour variable for the new fade.
+slowTail.data += '再次到达。'
+slowScan(new Set([slowBlock]), new Map([[slowBlock, [{ type: 'characterData', target: slowTail, addedNodes: [], removedNodes: [] }]]]))
+slowNow += 16.7
+slowPaint(slowNow)
+report('a later fade reuses released element marks',
+  slowBlock.hasAttribute('data-dsh-motion-reveal-run') && slowBlock.hasAttribute('data-dsh-motion-reveal-c'),
+  'run=' + slowBlock.hasAttribute('data-dsh-motion-reveal-run') + ' key=' + slowBlock.getAttribute('data-dsh-motion-reveal-c'))
+for (let frame = 0; frame < 60 && queued(slowState).length > 0; frame += 1) {
+  slowNow += 16.7
+  slowPaint(slowNow)
+}
+report('the second fade also leaves no marks', queued(slowState).length === 0
+  && !slowBlock.hasAttribute('data-dsh-motion-reveal-run') && !slowBlock.hasAttribute('data-dsh-motion-reveal-c'))
+
+const colorSheets = () => document.head.childNodes.filter((node) => node.hasAttribute?.('data-dsh-motion-reveal-colors')).length
+const sheetsBeforeDispose = colorSheets()
+slowColor.dispose()
+report('disposing the colour publisher removes only its generated sheet',
+  sheetsBeforeDispose > 0 && colorSheets() === sheetsBeforeDispose - 1,
+  sheetsBeforeDispose + ' before, ' + colorSheets() + ' after')
 
 console.log(failures === 0 ? 'all checks passed' : failures + ' check(s) failed')
 process.exit(failures === 0 ? 0 : 1)

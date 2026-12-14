@@ -1,5 +1,22 @@
 # devlog
 
+## 2026-12-14 · 性能审查：释放揭示标记与颜色表，清理失效块级淡入和跟随死参数（`0.3.3-ci.2`，**已提交**，用户确认后提交）
+
+**背景。** 读取 `session-b4f277e8-9834-4806-bf27-fbd1e071023a` 的全部结论，并按用户澄清在当前 `ci` 工作树继续。前几轮已保留：16 档、逐字淡入、视口裁剪与不抢滚动位置的 WAAPI 滑动模型。这次不换语言、不接管宿主 Markdown 渲染：已安装的 DSH 0.3.0-rc.1 宿主本身已有增量 `StreamingHighlightSession`，重写渲染器会丢原生高亮/工具栏且不减少 CSS Highlight 的重绘成本。
+
+**发现问题与改动。**
+
+- **长会话常驻标记**：淡入结束后 `data-dsh-motion-reveal-run` / `data-dsh-motion-reveal-c` 留在容器与每个着色元素上。现在 painter 逐帧只发布仍在淡入的可见元素，元素最后一个 run 结束时立即释放并清 `readUnder` 缓存；全部排空时同时撤掉容器标记；dispose 移除生成的颜色样式表、释放 IntersectionObserver、清掉两属性。颜色发布器支持复用同一元素的后续淡入。测试新增释放、再次标记与仅移除本发布器样式表的断言。
+- **无用的块级淡入残骸**：`blocks = null` 已禁用该路径，却保留 `blockOwnerOf`、`risenBlocks`、`raisePendingBlocks`、`riseBlock`、未使用常量与重复注释。全部删除；`readContainerEntries` 不再为已不存在的 fence 跳过做记录。只保留一种逐字路径与 16 档。
+- **Diagnostic 清理**：删除常驻 `__dshRevealClip` 与 `data-dsh-motion-reveal-noclip` 分支（每次可见 run 都读一次的调试属性）；保留实际视口裁剪实现。
+- **流式扫描热路径**：进度容器内的 `data-step-process-body` 更新在 `onRecords` 入口就丢弃，不再触发整段正文重新建索引；`appendRevealSnapshot` 缓存拼好的文本，重排时不再每次拼两份整串；节点数不变时 run 不再复制。
+- **逐帧分配**：去掉从未读取的 `stepRuns` 及对应子数组；颜色发布只遍历实际绘制元素的 Set；移除 `pendingChars` / `laidOutChars` / `takeLaidOutChars` / `charFade` 断开的跟随传参链（当前 WAAPI `stream-slide` 已不读它）。第 16 档直接输出元素本色，其他 15 档继续 `color-mix`，档位与曲线不变。
+- **vendor 低风险精简**：`size-bus` 单订阅时直通且核对目标仍归属；`chat-rise` 删除仅 0.2.3-alpha.3 需要的 `data-current-subcall` 死分支并复用淡入关键帧；`follow-guard` 去掉末尾再次遍历 records。保留 WAAPI 滑行的取消/替换逻辑。
+
+**验证（本地，不是真机）。** `npm run check / build / verify / smoke / bench` 全过，`verify` 37 项通过。真实 Chromium 探针使用预置 16000 个历史标记：改前新消息第一帧出现 175–190ms long task，干净页面无；改后源码的同类探针一次 8720 字符带 token span 的流式代码淡入结束后，残留 `reveal-run`/`reveal-c` 从改前 1075 个降为 0；淡入过程中最高约 55 个（之前随历史单调增长到 1080）。同一合成负载里插件回调累计时间下降，但不同次运行波动明显，不能当作真机帧时间。构建产物由 485726 字节降到约 474K（dev 路径同源对照）。
+
+**未验证。** 没有刷新真实 DSH 页面，也没有真机帧率/手感数据。下一步由用户刷新（profile junction 已指向 `ci/dsh-chat-smooth`）实测：流式正文、带语法高亮代码块、结束后贴底与切换会话。
+
 ## 2026-12-13 · 补 README，写清与两个上游项目的归属
 
 仓库此前没有 README（根目录只有 `.gitignore` 与 `AGENTS.md`）。新增 `dsh-chat-smooth/README.md`，结构照 `nwflower/dsh-claude-style` 的 README 走：居中标题 + 徽章 → 动效表 → 安装 → 目录结构 → 校验 → 文档 → 许可 → 鸣谢。

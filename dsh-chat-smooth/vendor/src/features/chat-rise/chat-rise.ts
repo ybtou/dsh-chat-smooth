@@ -25,16 +25,6 @@ const FADE_DURATION_MS = motionMs('--dsh-claude-duration-stream-fade')
 const FLOW_ROW_SELECTOR = `[${FLOW_KIND_ATTRIBUTE}]`
 const CALL_ROW_SELECTOR = `[${CHAT_CALL_ID_ATTRIBUTE}]`
 /**
- * 0.2.3-alpha.3 ONLY: the box that wraps the running call's single visible
- * sub-call while its row stands folded. The host rebuilds it every time that
- * call's state moves, so it is recognised here only to be kept out of the fade:
- * an arrival or a ghost per rebuild is the flicker, not a farewell.
- *
- * 0.2.3-alpha.4 dropped the box and always mounts the whole `SubCallList`; the
- * selector matches nothing there.
- */
-const CURRENT_SUBCALL_SELECTOR = '[data-current-subcall]'
-/**
  * A sub-call row: a call row inside another one. `parent` is the element the
  * row hangs from — its own `parentElement` while it stands, the record's target
  * once the host has unmounted it and that chain is gone.
@@ -201,12 +191,7 @@ export function install(): () => void {
           // so the row's own mark and the element it left are what tell it.
           for (const node of record.removedNodes) {
             if (!(node instanceof HTMLElement)) continue
-            // A call's sub-list is opened and closed without a fade on every version
-            // served. 0.2.3-alpha.3 rewrites that list often enough that a fade on it
-            // reads as a layout jump and a stutter, and both hosts mount it as the
-            // same `<div data-subcalls>` holding the same rows, so no shape tells
-            // them apart: the swap is an instant one here.
-            if (node.matches(SUBCALLS_SELECTOR) || node.matches(CURRENT_SUBCALL_SELECTOR)) continue
+            if (node.matches(SUBCALLS_SELECTOR)) continue
             if (isSubCall(node, parent)) continue
             if (!(parent.matches(PROCESS_CONTENT_SELECTOR) && node.matches(FLOW_ROW_SELECTOR))) continue
             departed.push({ node, parent, before: placeOf(record, parent) })
@@ -219,10 +204,7 @@ export function install(): () => void {
           if (node.matches(PROCESS_GROUP_SELECTOR)) mounted.add(node)
           for (const group of node.querySelectorAll(PROCESS_GROUP_SELECTOR)) mounted.add(group)
           if (!(node instanceof HTMLElement)) continue
-          // A call's sub-list takes no fade either way: alpha.3 rebuilds its box on
-          // every state move of the running call, so a fade per rebuild is the
-          // flicker rather than an entrance.
-          if (node.matches(SUBCALLS_SELECTOR) || node.matches(CURRENT_SUBCALL_SELECTOR)) continue
+          if (node.matches(SUBCALLS_SELECTOR)) continue
           if (isSubCall(node, node.parentElement)) continue
           if (node.matches(PROCESS_ROW_SELECTOR)) {
             arrived.push(node)
@@ -235,9 +217,6 @@ export function install(): () => void {
           for (const row of node.querySelectorAll<HTMLElement>(
             `${PROCESS_ROW_SELECTOR}, ${CALL_ROW_SELECTOR}`,
           )) {
-            // A row inside a box that fades as one block stays out of it: the
-            // folded row's own call row would otherwise fade twice.
-            if (row.closest(CURRENT_SUBCALL_SELECTOR) !== null) continue
             if (isSubCall(row, row.parentElement)) continue
             if (row.matches(PROCESS_ROW_SELECTOR)) arrived.push(row)
           }

@@ -125,11 +125,7 @@ function installMotion(ctx) {
       return __DSH_CHAT_SMOOTH_VENDOR__.installFollow(ctx, ui) ?? (() => {})
     },
     charFade() {
-      // The engine publishes how many characters are laid out but not yet drawn,
-      // and the follow holds its column back by that much: the two were
-      // independent, and a paragraph that arrived in one batch was slid fully
-      // into view while still transparent.
-      const stop = createRevealEngine(ui)
+      const stop = createRevealEngine()
       return stop === null ? () => {} : stop
     },
     statusSweep() {
@@ -217,9 +213,10 @@ function installMotion(ctx) {
     for (const layer of document.querySelectorAll('[' + VENDOR_CARET_LAYER_ATTR + ']')) layer.remove()
     for (const scroller of document.querySelectorAll('[' + READER_HOLD_ATTR + ']')) scroller.removeAttribute(READER_HOLD_ATTR)
     for (const column of document.querySelectorAll('[' + FOLLOW_HOLD_ATTR + ']')) column.removeAttribute(FOLLOW_HOLD_ATTR)
-    for (const node of document.querySelectorAll('[' + REVEAL_RUN_ATTR + ']')) {
+    for (const node of document.querySelectorAll('[' + REVEAL_RUN_ATTR + '], [' + REVEAL_COLOR_KEY_ATTR + ']')) {
       node.removeAttribute(REVEAL_RUN_ATTR)
-      node.style.removeProperty(REVEAL_COLOR_VAR)
+      node.removeAttribute(REVEAL_COLOR_KEY_ATTR)
     }
+    for (const sheet of document.querySelectorAll('style[data-dsh-motion-reveal-colors]')) sheet.remove()
   }
 }

@@ -59,8 +59,13 @@ const REVEAL_STEP_RULES = (() => {
   rules.push(scope + '::highlight(' + REVEAL_PENDING_HIGHLIGHT + ') { color: transparent; }')
   for (let step = 0; step < CHAT_REVEAL_STEPS; step += 1) {
     const reached = step / (CHAT_REVEAL_STEPS - 1)
-    const alpha = ((REVEAL_FLOOR + (1 - REVEAL_FLOOR) * (1 - (1 - reached) ** 2)) * 100).toFixed(2)
-    rules.push(scope + '::highlight(dsh-motion-reveal-' + step + ') { color: color-mix(in srgb, var(--dsh-motion-reveal-color, currentColor) ' + alpha + '%, transparent); }')
+    const color = 'var(--dsh-motion-reveal-color, currentColor)'
+    // The last step is the element's own opaque colour; mixing it with
+    // transparent at 100% is the same paint through a needless colour-mix.
+    const value = step === CHAT_REVEAL_STEPS - 1
+      ? color
+      : 'color-mix(in srgb, ' + color + ' ' + ((REVEAL_FLOOR + (1 - REVEAL_FLOOR) * (1 - (1 - reached) ** 2)) * 100).toFixed(2) + '%, transparent)'
+    rules.push(scope + '::highlight(dsh-motion-reveal-' + step + ') { color: ' + value + '; }')
   }
   return rules.join('\n')
 })()
@@ -121,11 +126,11 @@ body[data-dsh-motion-smooth] [data-dsh-motion-message-enter] {
 /* ---------- the character fade's step rules ---------- */
 /* ::highlight() accepts no opacity, so the fade rides on colour, one rule per
    step, walked evenly in time; the curve is the square of the remaining share.
-   Eight steps already read as continuous, and every step is another rule the
-   page re-matches. The subject is the element the reveal paints text in, never
-   "anything under the streaming block": a broader subject re-matches every
-   element below it on each batch, which measures as the whole page's style
-   recalculation while a stream runs.
+   All sixteen steps stay: every step is another rule the page re-matches, and
+   the step count is the fade's visible resolution. The subject is the element
+   the reveal paints text in, never "anything under the streaming block": a
+   broader subject re-matches every element below it on each batch, which
+   measures as the whole page's style recalculation while a stream runs.
 
    These rules mount with the reveal engine and come off with it, so a page that
    shows no fade carries none of them. */
