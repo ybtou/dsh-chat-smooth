@@ -1,6 +1,6 @@
 {
   "name": "dsh-chat-smooth",
-  "version": "0.3.3-ci.3",
+  "version": "0.3.3-ci.4",
   "private": true,
   "type": "module",
   "description": "Chat motion for DeepSeekRuntime: message flight, smooth follow, character fade-in, waiting-line sweep, caret follow.",
@@ -38,7 +38,7 @@
     "build": "node scripts/build-vendor.mjs && node scripts/build.mjs",
     "check": "node scripts/build-vendor.mjs --check && node scripts/build.mjs --check",
     "smoke": "node scripts/smoke.mjs",
-    "verify": "node scripts/check-reveal.mjs && node scripts/check-tail-restore.mjs",
+    "verify": "node scripts/check-reveal.mjs && node scripts/check-tail-restore.mjs && node scripts/check-stream-slide.mjs",
     "bench": "node scripts/bench-reveal.mjs"
   },
   "devDependencies": {

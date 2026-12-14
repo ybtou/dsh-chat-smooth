@@ -1,5 +1,23 @@
 # devlog
 
+## 2026-12-14 · 代码块流式输出轻微跳动：去掉列的变换，改为受尾阈值约束的 scrollTop 缓动（`0.3.3-ci.4`，**已提交**，用户确认后提交）
+
+**现象。** 输出含代码块时出现轻微跳动。检查发现旧 `stream-slide` 对整列 `flow.animate([{transform:translateY(from)},0])`。Chromium 实测：变换后的列底边计入滚动容器 `scrollHeight`（`h = layout + ty`）。宿主 `0.3.0-rc.1` 的 `ChatViewport` ResizeObserver 以 `scrollTop = scrollHeight - clientHeight` 跟随，于是把 `ty` 当作新增内容再写进滚动位置；动画衰减时浏览器又按缩小的滚动范围夹回。合成页面里出现文本停住多帧、随后上跳；代码块逐行换行时正好频繁触发这种高度增长。
+
+**实验。** 在 `.debug` 的本地 Chromium 探针里对照：
+- 旧变换模型：增长后参考行连续数帧 `top` 不动，然后一次跳约 15–23px；高密增长时 `ty` 可累计到上限甚至更高。
+- 父级 `overflow: clip` / `contain: paint` / `contain: layout paint` 及 flow 负 `margin-bottom`：均未消除 `scrollHeight` 污染或仍阶梯跳动，全部放弃，未进源码。
+- 新模型（最终 20px 上限）：流式增长时参考行每帧向上约 1–7px 平滑递减（稀疏增长采样 `124→121→117→114→111→109→108`），`ty` 恒为 0，结束后距底 0；模拟宿主 500ms 采样，稀疏与高密增长两次运行均为 `followingTail=true / drops=0`。
+
+**改动**（`vendor/src/features/chat-follow/stream-slide.ts`）：
+- 不再对列或吸顶元素做任何 transform 动画，删除 `runningRows/openThinkRows`、吸顶 header 测量与 counter-slide。
+- 在宿主的 ResizeObserver 之后按纯布局的 `scrollHeight - clientHeight` 计算实际尾部增长；立刻把 `scrollTop` 放到 `floor - lag`，随后用 rAF 按原 glide 曲线把 lag 缓动回 0；新增长在旧 lag 未走完时承接剩余距离。
+- lag 上限 **20px**，小于宿主内部 24px“仍在底部”阈值，长流中宿主延迟 500ms 的采样仍判定为跟随底部，不抢用户滚动；用户手势仍由原 guard 立即停止 glide。
+- release 时若 glide 未完成，先回到底部再卸载，无常驻 rAF；teardown 仍有原 guard 取消。
+- `vendor/entry.ts` 导出 `createStreamSlide` 供离线测试使用，不改变客户端公开 API。
+
+**验证。** 新增 `scripts/check-stream-slide.mjs`（7 项，并入 `npm run verify`）用假几何/帧驱动真实构建的 `createStreamSlide`：基线不启动、增长后立刻位于宿主 pin 之下、只排一帧、不调用 `flow.animate`、首帧缓动、最终落地、无残留帧。`check-reveal` 37 项与 `check-tail-restore` 7 项继续全过，共 51 项；`build / check / verify / smoke / bench` 全过，用户确认后提交。真机帧率不由本地模拟证明。
+
 ## 2026-12-14 · 续审其余动效：尾部恢复去掉逐帧等待，发送与跟随接线修正（`0.3.3-ci.3`，**已提交**，用户确认后提交）
 
 **范围。** 上一轮已提交 `3038ea0`（`0.3.3-ci.2`）后，继续只读审查 `80`–`88`、`src/90-install.js`、vendor 的 caret / chat-wait / chat-rise / size-bus / bus。
