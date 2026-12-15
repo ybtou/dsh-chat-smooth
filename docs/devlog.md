@@ -1,5 +1,19 @@
 # devlog
 
+## 2026-12-15 · 移植上游 `2e1d5202` 的性能优化（engine / shared / caret / chat-wait），`0.3.3-ci.7`
+
+上游 `ebf6786c` 之后新增的提交里，和本插件 vendor 实际在跑的文件有关的全部搬入（`951b5776`、`0808f5e3`、`0410804e`、`5a3da47a`、`6cf55555`）；只做在 `ci`。
+
+- **engine（`951b5776` + `0808f5e3`）**：`batch-select.ts` 的 quiet/containment/bodySelections 改为按需分配，新增 `normalizeAttributeFilter` 在订阅时预小写并缓存；`bus.ts` 的 `additionsOf` 改为订阅者读取时才计算（`batchOriginBySelected` 把过滤切片关联回原始批次），动态过滤与 marker watcher 同步更新 `normalizedFilter`；`match-plan.ts` 的 `pruneRemoved` 对已断连节点直接移除；`host-seats.ts` 新增 `SeatReset` / `registerSeatReset`（`WeakRef` 登记），`closeHostSeats` 调 `resetSeats()` 释放 `cacheFirstMatch` 与新增的 process-turn reader 缓存；`chat-dom.ts` 的列缓存改为可 `reset()` 的对象并登记。这三个与上游基线逐字一致的文件直接取上游最新版（仅别名替换）；本地精简版 `host-seats.ts` / `chat-dom.ts` 按上游最终形态手工适配。`scheduler.ts` 部分未搬（本地没有整页 scheduler）。
+- **shared（`0410804e`）**：`shared/motion.ts` 的 `easeValueAt` 改为 128 项反查表 + 2 步牛顿迭代，窄区间二分兜底（文件其余部分随上游最新版带回 `withoutTransition`）；`swapping-text.ts` 保存/清理 `gapTimer`，`setSwappingText` 打 `data-swapping`、结束与 `halt` 时移除；`swapping-text.css` 的 `will-change` 收窄到 `.dsh-claude-swap-label[data-swapping] .dsh-claude-swap-copy`（保留本地印章 `data-dsh-smooth-chat`）。
+- **caret（`5a3da47a`）**：`caret-measure.ts` 用 WeakSet 记已测字体族并加 `resetMeasuredFamilies`；`caret.ts` 缓存 `blinkAnim` 与上次 transform/height，几何与裁剪移入 read 阶段、仅在坐标变化时重置闪烁，`will-change` 与闪烁动画只在可见态生效，prefs 变化时重置字体测量；`caret.css` 同步。
+- **chat-wait（`5a3da47a` + `6cf55555`）**：`wait-loader.ts` 用 `state.activeAnims` 直接取消动画、不再遍历 `getAnimations()`；`open()` 返回动画数组并在全部 finished 后释放 `fill: both`；`morph` 记录 `activeAnims`；`releaseWaitLoader` 也 drop；`resyncWaitLoader` 加 `state.handOvers += 1`。`chat-wait.ts` 的 1 秒时钟在 `pageHidden()` 时暂停，恢复可见时 `sync()`。新增 `vendor/src/core/page-visibility.ts` 本地精简实现（仅 `pageHidden` / `subscribePageHidden`，首个订阅者懒挂 `visibilitychange` 监听；不带上游 `ASLEEP_ATTR` 与 `engine/notify`）。
+- **评估后未动**：`e28a1506` 改的是上游自研 `chat-reveal` 与 `sodium` 主题。本地揭示引擎是自研 `src/70/71`，已实现三阶段批量读色（840 spans 实测 5.27ms → 1.38ms）与按帧发布；它的“连续慢帧暂停逐字淡入”与本地 `src/71-reveal.js` 的显式设计相反（本地选择慢帧照常推进、由后续帧偿还），不改。其余提交（模型菜单、turn-nav、host、主题字体）与本插件无关。
+- 版本 `0.3.3-ci.7`，`package-lock.json` 与 README 徽章同步。
+
+**验证（本地，不是真机）。** `npm run build` / `check` / `verify`（60 项）/ `smoke` 全过；额外用 esbuild 转译 `shared/motion.ts` 对 6 条曲线各 201 点与 60 步二分参考比对，`easeValueAt` 最大误差 7.7e-8。未真机实测。
+
+
 ## 2026-12-15 · 移植上游 `ebf6786c`：密集流行为用例容忍帧间隔抖动（三分支同步）
 
 上游 `ebf6786c` 只改测试 `dense-stream-slide.spec.mjs`：密集流断言从「创建动画数 ≤2 且末帧等于 created」改为「动画计数出现持续平台期 `longestStill >= 8`，且停顿后恢复」。本仓库没有上游 `packages/testing` 浏览器行为框架，故在本地以 Node 假 DOM 复现等价校验。

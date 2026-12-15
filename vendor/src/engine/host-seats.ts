@@ -61,6 +61,31 @@ function closeSessionWatch() {
   sessionListeners.clear()
 }
 
+/** A cache that holds DOM nodes and can release them when the plugin hands the page back. */
+interface SeatReset {
+  reset(): void
+}
+
+/** Weak so per-install and short-lived caches are not kept alive by the registry itself. */
+const seatResets: WeakRef<SeatReset>[] = []
+
+export function registerSeatReset(reset: SeatReset) {
+  seatResets.push(new WeakRef(reset))
+}
+
+/** Release every live cache's nodes and drop the registrations whose cache was collected. */
+function resetSeats() {
+  let live = 0
+  for (let index = 0; index < seatResets.length; index += 1) {
+    const reference = seatResets[index]!
+    const cache = reference.deref()
+    if (cache === undefined) continue
+    cache.reset()
+    seatResets[live++] = reference
+  }
+  seatResets.length = live
+}
+
 /**
  * Drop the shared seat and session watches: the entry's teardown calls it, so a
  * page that gives the plugin back keeps no body subscription behind. A later
@@ -72,6 +97,7 @@ export function closeHostSeats() {
   matchEpochWatched = false
   seatGeneration += 1
   matchEpoch += 1
+  resetSeats()
   closeSessionWatch()
 }
 
@@ -79,26 +105,40 @@ export function closeHostSeats() {
  * The first match of `selector`, resolved once and kept while it stays the first match (D40): repeated batches reuse it, and the document is queried again only when the host replaced the element or mounted one before it. An answer of "nothing matched" is kept for the rest of the batch and retried after a later one; one body watch serves every cached seat, and closeHostSeats drops it with the generation.
  */
 export function cacheFirstMatch<T extends Element>(selector: string) {
-  let kept: T | null = null
-  let answered = false
-  let seenEpoch = -1
-  let seenGeneration = -1
+  const state: SeatReset & {
+    kept: T | null
+    answered: boolean
+    seenEpoch: number
+    seenGeneration: number
+  } = {
+    kept: null,
+    answered: false,
+    seenEpoch: -1,
+    seenGeneration: -1,
+    reset() {
+      this.kept = null
+      this.answered = false
+      this.seenEpoch = -1
+      this.seenGeneration = -1
+    },
+  }
+  registerSeatReset(state)
   return () => {
     openMatchEpochWatch()
-    if (seenGeneration !== seatGeneration) {
-      kept = null
-      answered = false
-      seenGeneration = seatGeneration
-      seenEpoch = matchEpoch
-    } else if (seenEpoch !== matchEpoch) {
-      if (kept === null) answered = false
-      seenEpoch = matchEpoch
+    if (state.seenGeneration !== seatGeneration) {
+      state.kept = null
+      state.answered = false
+      state.seenGeneration = seatGeneration
+      state.seenEpoch = matchEpoch
+    } else if (state.seenEpoch !== matchEpoch) {
+      if (state.kept === null) state.answered = false
+      state.seenEpoch = matchEpoch
     }
-    if (kept !== null && stillFirstMatch(kept, selector)) return kept
-    if (kept === null && answered) return null
-    kept = document.querySelector<T>(selector)
-    answered = true
-    return kept
+    if (state.kept !== null && stillFirstMatch(state.kept, selector)) return state.kept
+    if (state.kept === null && state.answered) return null
+    state.kept = document.querySelector<T>(selector)
+    state.answered = true
+    return state.kept
   }
 }
 
@@ -115,7 +155,12 @@ export function observeComposerCards(onChange?: () => void) {
 
 /** A batch-scoped index of a flow's process groups and answered turns. */
 export function createProcessTurnReader() {
-  const flows = new Map<Element, { groups: Map<string, Element[]>, answered: Set<string> }>()
+  const cache: SeatReset & { flows: Map<Element, { groups: Map<string, Element[]>, answered: Set<string> }> } = {
+    flows: new Map(),
+    reset() { this.flows.clear() },
+  }
+  registerSeatReset(cache)
+  const flows = cache.flows
   return (flow: Element) => {
     let state = flows.get(flow)
     if (state !== undefined) return state
