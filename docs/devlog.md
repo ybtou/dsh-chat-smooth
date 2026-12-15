@@ -1,5 +1,20 @@
 # devlog
 
+## 2026-12-15 · 修正 README 跟随描述；移植上游 D116 密集流停用整列动画与 #596 提交时释放持有（`0.3.3-ci.6`，已提交，用户确认后提交）
+
+**先更正上一轮的记录。** 12-14 的 `0380808`（ci.5）把跟随描述成「临界阻尼弹簧驱动 transform」，README 与 NOTICE 也照抄了。读代码核实：`stream-slide.ts` 实际是上游 D95 的 WAAPI 滑动——`flow.animate([{transform: translateY(from)}, {transform: translateY(0)}], {duration, easing})`，同帧给运行行与吸顶思考标题做反向动画；`spring.ts` 的 ω=28 / 2400px·s⁻¹ / 24000px·s⁻² / 1ms 积分只被 `scroll-ease.ts` 用于滚动主人写 `scrollTop` 的缓动，与整列跟随无关。README 跟随条目、鸣谢里 Laplace 那条、`vendor/NOTICE.md` 的档数（实为 `CHAT_REVEAL_STEPS = 16`，不是 8）一并改正；徽章版本同步到 `0.3.3-ci.6`。
+
+**移植上游（基线 `2c5f43ce` → master `ebf6786c`，26 个提交里与移植子集相关的只有三条）。**
+
+- **`1e2ad39a` + `03d7e6f2`（D116，取代 D95）：密集流式增长直接跟随宿主。** 新增 `vendor/src/features/chat-follow/stream-arrival.ts`（上游原文）；`stream-slide.ts` 换成上游 master 版本，仅把 `@dsh-claude-style/*` 改成 `@dsh-smooth-chat/*`（4 处 import），其余逐行一致。规则：相邻正向增长间隔按 `min(gap, every*0.6 + gap*0.4)` 平滑，平滑值 ≤40ms 连续两次进入密集；密集期在 `onResize` 里 `stopSlide()` 并直接 return，不再创建整列与反向动画，高度基准与滚动位置记录照常更新，不补播；密集态下单次 gap ≥100ms 视为停顿立即退出，或连续两次慢增长才恢复滑动；换列/切会话重置节奏。
+- **`4c6e8eb7`（#596）：发送消息时结束阅读位置持有。** `scroll/submission.ts` 的 `noteBodyChanges` 改为返回本批是否武装了提交暂停；`scroll-owner.ts` 新增 `noteSubmission(records)`，提交行增删时调用 `holds.releaseReader(conversationScroller())`，订阅回调换成它。`stream-slide.ts` 的 `holdGrowth` 守卫变为 `if (foldBusy() || submissionHeld()) return`。上游把提交监听内联在 scroll-owner，本地是 `scroll/submission.ts` + 装配层的拆分，故按本地结构接线，语义一致。
+- 未移植：`fold.css` 的展开思考标题白底修复（本地折叠是 `src/84-fold.js` 自研，且该规则依赖主题 canvas token，需单独判断）；turn-nav、模型菜单等不在移植范围。
+
+**新增校验。** `scripts/check-stream-arrival.mjs`（12 项，照上游 `stream-arrival.spec.ts` 的用例）用包内 esbuild 转译纯逻辑模块后断言状态迁移，已并入 `npm run verify`（37 + 7 + 12 = 56 项）。
+
+**版本。** `0.3.3-ci.6`，`package-lock.json` 已用 `npm install --package-lock-only` 同步。
+
+**验证（本地，不是真机）。** `npm run build` 通过；`check` / `verify`（56 项）/ `smoke` / `bench` 全过；构建产物确认含 `nextStreamArrival`、`arrival.dense` 与 `submissionHeld()` 守卫。**未真机实测**：刷新后重点看 ① 高吞吐长思考时不再逐片重建整列动画、由宿主直接跟随，输出放慢或停顿后恢复滑动；② 慢速输出与突发仍平滑滑入；③ 回看历史后发送消息，跳转不再被写回旧位置、后续流式保持在末尾。ci.5 记录过的「代码块逐行输出轻微跳动是否重现」仍未验证。
 ## 2026-12-14 · 平滑跟随还原为 `3038ea0` 的 transform 弹簧模型（`0.3.3-ci.5`，**已提交**，用户确认后提交）
 
 用户实测反馈输出速度/停顿异常，核对后确认揭示引擎与淡入相关文件（`70-reveal-scan.js`、`71-reveal.js`、`05-styles.js`、`vendor/shared/fade.ts`、`20-frame.js`、`engine/frame|bus|size-bus`、`chat-follow.ts`、`follow-guard.ts`、`chat-rise.ts`）与 `3038ea0` 逐字节相同，节奏常量也一致（`BURST_PER_FRAME=90`、`CATCHUP_CAP_MAX=40`、`BURST_BACKLOG=480`、`MAX_IN_FLIGHT_CHARS=22`、`MIN_FADE_MS=33`）。唯一可能影响观感的是跟随的滚动模型，因此按要求把滚动动画整段还原。
