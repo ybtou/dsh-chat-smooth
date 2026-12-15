@@ -1,5 +1,15 @@
 # devlog
 
+## 2026-12-15 · 移植上游 `ebf6786c`：密集流行为用例容忍帧间隔抖动（三分支同步）
+
+上游 `ebf6786c` 只改测试 `dense-stream-slide.spec.mjs`：密集流断言从「创建动画数 ≤2 且末帧等于 created」改为「动画计数出现持续平台期 `longestStill >= 8`，且停顿后恢复」。本仓库没有上游 `packages/testing` 浏览器行为框架，故在本地以 Node 假 DOM 复现等价校验。
+
+- 新增 `scripts/check-dense-stream.mjs`：从构建产物 `vendor/bundle.js` 取出真实的 `createStreamSlide`，用手动时钟与 `ResizeObserver` 驱动 24 帧密集增长（每帧 +12px、宿主 pin 到底部、间隔 16.67ms），统计 `flow.animate` 调用次数；随后暂停 400ms 再增长一次。四条断言与上游一致：早段有滑动、密集期计数平台 ≥8 帧、密集期列为 0 位移、停顿后恢复滑动（2 → 3 次动画、12px）。
+- `vendor/entry.ts` 增加 `export { createStreamSlide }` 供离线校验（不属于客户端公开 API）；`package.json` 的 `verify` 追加该脚本，README 同步。
+
+**验证。** `npm run build` / `check` / `verify`（37 + 7 + 12 + 4 = 60 项）全过。
+
+
 ## 2026-12-15 · 仓库根改为插件包本体（`0.3.3-ci.6`，公开发布结构）
 
 用户指出 GitHub 仓库根应直接是插件包内容，而不是外层工作区（`dsh-chat-smooth/` 子目录 + 外层 AGENTS/devlog）。
