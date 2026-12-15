@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Chat motion for DeepSeekRuntime: message flight, smooth follow, character fade-in, waiting-line sweep, caret follow.",
+  "license": "MIT",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

@@ -1,5 +1,10 @@
 # devlog
 
+## 2026-12-15 · 确立 MIT 许可（`0.3.3-ci.6`）
+
+用户选定 MIT。新增根 `LICENSE`（MIT 全文，Copyright (c) 2026 ybtou，与 `dsh-chat-smooth/vendor/LICENSE` 一致）；`dsh-chat-smooth/package.json` 增加 `"license": "MIT"`，`package-lock.json` 随 `npm install --package-lock-only` 同步；README 许可段改为指向根 `LICENSE` 并补 license 徽章。从 `dsh-claude-style` 移植的代码仍沿用其 MIT 声明，见 `vendor/NOTICE.md`。
+
+**验证。** `npm run build` 与 `npm run check` 通过（`vendor/bundle.js` 243256 字节、`client.js` 477829 字节 / 17 片段），版本号未变。
 ## 2026-12-15 · README 移到仓库根，作为 GitHub 落地页（`0.3.3-ci.6`，公开发布准备）
 
 `git mv dsh-chat-smooth/README.md README.md`。README 内容不变，只调相对路径与目录说明：徽章与文档表的链接改到 `dsh-chat-smooth/` 前缀，devlog 链接从 `../docs/devlog.md` 改为 `docs/devlog.md`；安装与校验命令前补 `cd dsh-chat-smooth`，「结构」一节注明路径相对包目录。

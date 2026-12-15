@@ -12,6 +12,7 @@
 [![version](https://img.shields.io/badge/version-0.3.3--ci.6-D97757?style=flat&label=version)](dsh-chat-smooth/package.json)
 [![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1-08C?style=flat&label=dsh)](dsh-chat-smooth/package.json)
 [![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
+[![license](https://img.shields.io/badge/license-MIT-green?style=flat&label=license)](LICENSE)
 
 </div>
 
@@ -97,7 +98,9 @@ npm run bench     # 文本索引重建 vs 复用的耗时对比
 
 ## 许可
 
-本仓库未附独立 `LICENSE` 文件。从 `dsh-claude-style`（MIT）移植的代码沿用其 MIT 许可，逐文件对照见 [dsh-chat-smooth/vendor/NOTICE.md](dsh-chat-smooth/vendor/NOTICE.md)。
+本项目以 [MIT License](LICENSE) 授权，Copyright (c) 2026 ybtou。
+
+从 `dsh-claude-style`（MIT）移植的代码沿用其 MIT 许可，逐文件对照与上游声明见 [dsh-chat-smooth/vendor/NOTICE.md](dsh-chat-smooth/vendor/NOTICE.md) 与 [dsh-chat-smooth/vendor/LICENSE](dsh-chat-smooth/vendor/LICENSE)。
 
 ## 鸣谢
 
