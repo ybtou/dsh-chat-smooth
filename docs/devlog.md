@@ -1,5 +1,10 @@
 # devlog
 
+## 2026-12-15 · README 移到仓库根，作为 GitHub 落地页（`0.3.3-ci.6`，公开发布准备）
+
+`git mv dsh-chat-smooth/README.md README.md`。README 内容不变，只调相对路径与目录说明：徽章与文档表的链接改到 `dsh-chat-smooth/` 前缀，devlog 链接从 `../docs/devlog.md` 改为 `docs/devlog.md`；安装与校验命令前补 `cd dsh-chat-smooth`，「结构」一节注明路径相对包目录。
+
+**验证。** 根 README 的 4 类相对链接逐个 `Test-Path` 通过；纯文档改动，不涉及构建产物。
 ## 2026-12-15 · 修正 README 跟随描述；移植上游 D116 密集流停用整列动画与 #596 提交时释放持有（`0.3.3-ci.6`，已提交，用户确认后提交）
 
 **先更正上一轮的记录。** 12-14 的 `0380808`（ci.5）把跟随描述成「临界阻尼弹簧驱动 transform」，README 与 NOTICE 也照抄了。读代码核实：`stream-slide.ts` 实际是上游 D95 的 WAAPI 滑动——`flow.animate([{transform: translateY(from)}, {transform: translateY(0)}], {duration, easing})`，同帧给运行行与吸顶思考标题做反向动画；`spring.ts` 的 ω=28 / 2400px·s⁻¹ / 24000px·s⁻² / 1ms 积分只被 `scroll-ease.ts` 用于滚动主人写 `scrollTop` 的缓动，与整列跟随无关。README 跟随条目、鸣谢里 Laplace 那条、`vendor/NOTICE.md` 的档数（实为 `CHAT_REVEAL_STEPS = 16`，不是 8）一并改正；徽章版本同步到 `0.3.3-ci.6`。
