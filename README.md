@@ -9,8 +9,8 @@
 源自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的会话区动效，
 并借鉴 [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) 的揭示与跟随引擎。详见 [鸣谢](#鸣谢)。
 
-[![version](https://img.shields.io/badge/version-0.3.3--ci.6-D97757?style=flat&label=version)](dsh-chat-smooth/package.json)
-[![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1-08C?style=flat&label=dsh)](dsh-chat-smooth/package.json)
+[![version](https://img.shields.io/badge/version-0.3.3--ci.6-D97757?style=flat&label=version)](package.json)
+[![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1-08C?style=flat&label=dsh)](package.json)
 [![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
 [![license](https://img.shields.io/badge/license-MIT-green?style=flat&label=license)](LICENSE)
 
@@ -41,21 +41,20 @@
 需要 DeepSeekRuntime `>= 0.3.0-alpha.1 < 0.4.0-0`。本仓库以 `link:` 方式装进 profile：
 
 ```bash
-# profile 名跟随你的安装（web 或 desktop），路径指向本目录
-dsh plugin --profile desktop add link:<仓库绝对路径>/dsh-chat-smooth
+# profile 名跟随你的安装（web 或 desktop），路径指向本仓库根目录
+dsh plugin --profile desktop add link:<仓库绝对路径>
 ```
 
 改完源码必须重新构建，再让宿主重新组合（刷新页面，或把该行禁用再启用）：
 
 ```bash
-cd dsh-chat-smooth
 npm install
 npm run build          # 产出 client.js（浏览器半边）与 vendor/bundle.js
 ```
 
 ## 结构
 
-以下路径相对 `dsh-chat-smooth/`：
+以下路径相对仓库根：
 
 ```
 src/                   浏览器半边：本插件自己的动效
@@ -78,7 +77,7 @@ index.js               宿主半边：只登记 bundle 行，不含逻辑
 
 ## 校验
 
-在 `dsh-chat-smooth/` 目录下运行：
+在仓库根目录下运行：
 
 ```bash
 npm run check     # 解析两个产物，不落盘
@@ -92,15 +91,15 @@ npm run bench     # 文本索引重建 vs 复用的耗时对比
 
 | 文档 | 说明 |
 | --- | --- |
-| [dsh-chat-smooth/docs/DETAIL.md](dsh-chat-smooth/docs/DETAIL.md) | 插件详情页文案 |
+| [docs/DETAIL.md](docs/DETAIL.md) | 插件详情页文案 |
 | [docs/devlog.md](docs/devlog.md) | 逐轮改动记录：改了什么、为什么、怎么验证的 |
-| [dsh-chat-smooth/vendor/NOTICE.md](dsh-chat-smooth/vendor/NOTICE.md) | 移植来源的逐文件对照，以及移植时的改动 |
+| [vendor/NOTICE.md](vendor/NOTICE.md) | 移植来源的逐文件对照，以及移植时的改动 |
 
 ## 许可
 
 本项目以 [MIT License](LICENSE) 授权，Copyright (c) 2026 ybtou。
 
-从 `dsh-claude-style`（MIT）移植的代码沿用其 MIT 许可，逐文件对照与上游声明见 [dsh-chat-smooth/vendor/NOTICE.md](dsh-chat-smooth/vendor/NOTICE.md) 与 [dsh-chat-smooth/vendor/LICENSE](dsh-chat-smooth/vendor/LICENSE)。
+从 `dsh-claude-style`（MIT）移植的代码沿用其 MIT 许可，逐文件对照与上游声明见 [vendor/NOTICE.md](vendor/NOTICE.md) 与 [vendor/LICENSE](vendor/LICENSE)。
 
 ## 鸣谢
 
@@ -108,7 +107,7 @@ npm run bench     # 文本索引重建 vs 复用的耗时对比
 
 ### [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) —— 本插件的来源
 
-DeepSeekRuntime 的 Claude Code 风格主题插件（MIT；其中钠渲染引擎为 PolyForm Shield 1.0.0，本插件未使用该引擎）。本仓库的会话区特性是从它抽离出来的：**揭示、折叠、跟随、发送飞入、光标、等待行、行淡入**，以及它们依赖的 `engine/` 基础设施（帧管线、总线、滚动所有权、皮肤挂载），都来自该项目，按本插件的作用域改写（`@dsh-claude-style/*` → `@dsh-smooth-chat/*`、页面印章改为 `data-dsh-smooth-chat`，与主题包同页时两套规则互不干扰）。逐文件对照与移植时的改动见 [dsh-chat-smooth/vendor/NOTICE.md](dsh-chat-smooth/vendor/NOTICE.md)。
+DeepSeekRuntime 的 Claude Code 风格主题插件（MIT；其中钠渲染引擎为 PolyForm Shield 1.0.0，本插件未使用该引擎）。本仓库的会话区特性是从它抽离出来的：**揭示、折叠、跟随、发送飞入、光标、等待行、行淡入**，以及它们依赖的 `engine/` 基础设施（帧管线、总线、滚动所有权、皮肤挂载），都来自该项目，按本插件的作用域改写（`@dsh-claude-style/*` → `@dsh-smooth-chat/*`、页面印章改为 `data-dsh-smooth-chat`，与主题包同页时两套规则互不干扰）。逐文件对照与移植时的改动见 [vendor/NOTICE.md](vendor/NOTICE.md)。
 
 上游自身也注明了它的来源：对话区的增强动效改自 [alm-allen/dsh-chat-ux](https://github.com/alm-allen/dsh-chat-ux)（MIT）。
 

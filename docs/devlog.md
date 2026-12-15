@@ -1,5 +1,15 @@
 # devlog
 
+## 2026-12-15 · 仓库根改为插件包本体（`0.3.3-ci.6`，公开发布结构）
+
+用户指出 GitHub 仓库根应直接是插件包内容，而不是外层工作区（`dsh-chat-smooth/` 子目录 + 外层 AGENTS/devlog）。
+
+- `git mv` 把 `dsh-chat-smooth/` 下的 `docs/DETAIL.md`、`locale/`、`scripts/`、`src/`、`vendor/`、`cordis.patch.yml`、`icon.svg`、`index.js`、`package.json`、`package-lock.json` 全部移到仓库根；外层 `docs/devlog.md`、`README.md`、`LICENSE` 留在根。
+- 删除根 `AGENTS.md`（内部协作说明不进公开树）。
+- `.gitignore` 的构建产物路径改为根的 `client.js` 与 `vendor/bundle.js`；本地 `node_modules`、`client.js` 物理迁到根（未跟踪）。
+- README 的相对链接与命令改回相对仓库根：徽章指向 `package.json`，文档指向 `docs/DETAIL.md` / `vendor/NOTICE.md`，安装链接指向仓库根，构建与校验命令不再需要 `cd dsh-chat-smooth`。
+
+**验证。** 在仓库根跑 `npm run build`（`vendor/bundle.js` 243256 字节、`client.js` 477829 字节 / 17 片段）、`check`、`verify`（56 项）全过；README 相对链接逐个 `Test-Path` 通过。
 ## 2026-12-15 · 确立 MIT 许可（`0.3.3-ci.6`）
 
 用户选定 MIT。新增根 `LICENSE`（MIT 全文，Copyright (c) 2026 ybtou，与 `dsh-chat-smooth/vendor/LICENSE` 一致）；`dsh-chat-smooth/package.json` 增加 `"license": "MIT"`，`package-lock.json` 随 `npm install --package-lock-only` 同步；README 许可段改为指向根 `LICENSE` 并补 license 徽章。从 `dsh-claude-style` 移植的代码仍沿用其 MIT 声明，见 `vendor/NOTICE.md`。
