@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Chat motion for DeepSeekRuntime: message flight, smooth follow, character fade-in, waiting-line sweep, caret follow.",
+  "license": "MIT",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -38,7 +39,7 @@
     "build": "node scripts/build-vendor.mjs && node scripts/build.mjs",
     "check": "node scripts/build-vendor.mjs --check && node scripts/build.mjs --check",
     "smoke": "node scripts/smoke.mjs",
-    "verify": "node scripts/check-reveal.mjs",
+    "verify": "node scripts/check-reveal.mjs && node scripts/check-tail-restore.mjs && node scripts/check-stream-arrival.mjs",
     "bench": "node scripts/bench-reveal.mjs"
   },
   "devDependencies": {

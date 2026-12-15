@@ -32,6 +32,11 @@ repository, and the lobe-icons attribution that went with it is no longer owed.
 - 8 个共有特性（`chat-reveal`、`chat-fold`、`chat-follow`、`chat-send`、`caret`、`chat-wait`、`row-skip`、`chat-anchor`）的运行时源码采用上游实现，按本插件作用域适配（`@dsh-claude-style/*` → `@dsh-smooth-chat/*`、CSS 页面印章改为 `data-dsh-smooth-chat`）。此前历史基线里「未移植」的 `message-fold.ts`、`process-summary.ts`、`chat-anchor`、`send-grow.ts`、`follow-tail.ts` 等现已随上游实现带回。
 - 上游的偏好系统、设置页、主题/皮肤/资产、品牌选择、i18n 表单绑定未引入；`src/core/prefs.ts` 把上游偏好字段投影到本插件自己的开关，`src/core/i18n.ts`、`src/core/scheduler.ts` 只保留会话特性运行所需的部分。manifest 不携带 `settingsRows`。
 - 本地独有的 3 个特性保留：`chat-rise`、`chat-table`、`chat-table-tail`。
-- 淡入档数跟随上游为 8；本地曾长期用 32 档，现已回退。上游没有 reveal 诊断计数，本地原有的 `reveal-tally.ts` / `window.__dshSmoothChatReveal` 也已删除；`CHAT_REVEAL_SKIP_SELECTOR` 当前源码不存在（历史文档曾提及，现已不生效）。
+- 淡入档数以本地实况为准：`CHAT_REVEAL_STEPS = 16`（`src/05-styles.js`）。此前这里写的「跟随上游为 8」是移植时抄的上游值，与本地源码不符。上游没有 reveal 诊断计数，本地原有的 `reveal-tally.ts` / `window.__dshSmoothChatReveal` 也已删除；`CHAT_REVEAL_SKIP_SELECTOR` 当前源码不存在（历史文档曾提及，现已不生效）。
 - 构建期虚拟模块已接入上游机制：`virtual:dsh-smooth-chat/generated` 由 `scripts/generated.mjs` 生成 `MOTION`、`STYLESHEET`、`FEATURE_STYLESHEETS`（含 reveal 的 8 档 step 规则，生成逻辑同上游 `scripts/build/feature-sheets.mjs`）；`shared/motion.ts`、`core/stylesheet.ts`、`chat-reveal.ts` 经该模块取 token 与表，不再在运行时拼 step 规则。上游的 settings/prefs/part-classes 主题体系未随之引入。
 - 运行引擎 `bus/frame/scroll-owner` 等保持本地结构；为上游特性补齐的 host/dom/chat-dom 符号在对应 engine 模块内，未引入上游整页 scheduler 与皮肤 seam 之外的机制。
+
+### 增量对齐（2026-12-15，上游 master `ebf6786c`）
+
+- `1e2ad39a` + `03d7e6f2`（D116）：新增 `features/chat-follow/stream-arrival.ts`；`stream-slide.ts` 改用密集流判定（平滑间隔 ≤40ms 连续两次进入密集，密集期取消并停建整列与抵消动画，单次停顿 ≥100ms 或连续两次慢增长后恢复）。除 `@dsh-claude-style/*` → `@dsh-smooth-chat/*` 的别名外与上游逐行一致。
+- `4c6e8eb7`（#596）：`scroll/submission.ts` 的 `noteBodyChanges` 改为返回本批是否武装了提交暂停；`scroll-owner.ts` 的 `noteSubmission` 在提交行增删时调用 `holds.releaseReader(conversationScroller())`；`stream-slide.ts` 的 `holdGrowth` 守卫加上 `submissionHeld()`。

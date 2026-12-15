@@ -17,7 +17,7 @@ export function fadeOpacityAt(step: number): number {
  * between them: the fade is stepped, not a ramp, and a block using it looks
  * like the characters that arrived the same way.
  */
-export function fadeInKeyframes(): Keyframe[] {
+const FADE_IN_KEYFRAMES: Keyframe[] = (() => {
   const frames: Keyframe[] = []
   for (let step = 0; step < CHAT_REVEAL_STEPS; step += 1) {
     const opacity = String(fadeOpacityAt(step))
@@ -25,4 +25,8 @@ export function fadeInKeyframes(): Keyframe[] {
     frames.push({ opacity, offset: (step + 1) / CHAT_REVEAL_STEPS })
   }
   return frames
+})()
+
+export function fadeInKeyframes(): Keyframe[] {
+  return FADE_IN_KEYFRAMES
 }

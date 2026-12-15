@@ -12,6 +12,7 @@
 [![version](https://img.shields.io/badge/version-0.3.3--dev.1-D97757?style=flat&label=version)](package.json)
 [![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1-08C?style=flat&label=dsh)](package.json)
 [![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
+[![license](https://img.shields.io/badge/license-MIT-green?style=flat&label=license)](LICENSE)
 
 </div>
 
@@ -22,7 +23,7 @@
 | 动效 | 做什么 | 实现要点 |
 | --- | --- | --- |
 | 逐字符淡入 `chat-reveal` | 新到的字符从无色渐显到自己的颜色 | CSS `::highlight()` + `StaticRange`，16 档；档位与字符颜色都由样式表给出，脚本只换 range |
-| 平滑跟随 `chat-follow` | 内容增长时列不硬跳，而是滑过去 | 临界阻尼弹簧（ω=28、限速 2400px/s、限加速 24000px/s²、1ms 积分）驱动合成层 `transform`；**不写滚动位置**，所以不与宿主的 pin 抢 |
+| 平滑跟随 `chat-follow` | 内容增长时列不硬跳，而是滑过去 | WAAPI 在合成层给整列做 `translateY` 滑动（replace 模式，时长取到达间隔、上限 240ms），同帧给等待行与吸顶思考标题做反向动画抵消；滑动路径不写滚动位置。高吞吐密集增长（平滑间隔 ≤40ms 连续两次）时停用整列动画、由宿主直接跟随，单次停顿 ≥100ms 或连续两次慢增长后恢复 |
 | 折叠 `fold` | 运行命令／编辑／上下文注入／思考 四类行展开与收起 | 展开与折叠共用**同一个动画**，折叠即倒放；动画对象是 body 而非被 `contain:size` 钉死的外层 root；播完即 `cancel`，不常驻 `fill` |
 | 消息飞入 `chat-send` | 发送时输入卡的一份副本飞入对话区 | 快照 → 形变 → 飞行三段，落点是宿主行的真实盒子 |
 | 等待行扫光 `chat-wait` | 运行中的状态行：loader、文案、时钟、扫光带 | 扫光是一道渐变遮罩，随状态行吸顶 |
@@ -31,7 +32,7 @@
 | 成员行入场 `member-enter` | 运行命令／编辑／上下文注入／思考 出现时淡入 | 只动 `opacity`：运行中的状态行本身是跟随引擎写 `transform` 的那一行，两者不能抢同一属性 |
 | 代码块与表格主题 `md-theme` | 围栏与表格的圆角、边框、留白 | `overflow: clip` 让圆角真正裁掉表头底色；它是主题不是动效，减弱动效时仍然保留 |
 
-另有一处不属于动效的兜底：**尾部恢复**。宿主在回答结束时替换滚动容器，新容器从零开始，本插件在宿主写完自己的猜测之后把读者放回原来的位置——只在「读者原本就在末尾」时动手。
+另有一处不属于动效的兜底：**尾部恢复**。宿主在回答结束时替换滚动容器，新容器从零开始，本插件等待宿主自己的滚动或后备定时器，并在高度稳定两帧后把读者放回原来的位置——只在「读者原本就在末尾」时动手。等待期间不逐帧轮询。
 
 跟随系统 `prefers-reduced-motion`：开启后所有动效停止，主题保留。
 
@@ -40,8 +41,8 @@
 需要 DeepSeekRuntime `>= 0.3.0-alpha.1 < 0.4.0-0`。本仓库以 `link:` 方式装进 profile：
 
 ```bash
-# profile 名跟随你的安装（web 或 desktop），路径指向本目录
-dsh plugin --profile desktop add link:<仓库绝对路径>/dsh-chat-smooth
+# profile 名跟随你的安装（web 或 desktop），路径指向本仓库根目录
+dsh plugin --profile desktop add link:<仓库绝对路径>
 ```
 
 改完源码必须重新构建，再让宿主重新组合（刷新页面，或把该行禁用再启用）：
@@ -52,6 +53,8 @@ npm run build          # 产出 client.js（浏览器半边）与 vendor/bundle.
 ```
 
 ## 结构
+
+以下路径相对仓库根：
 
 ```
 src/                   浏览器半边：本插件自己的动效
@@ -74,9 +77,11 @@ index.js               宿主半边：只登记 bundle 行，不含逻辑
 
 ## 校验
 
+在仓库根目录下运行：
+
 ```bash
 npm run check     # 解析两个产物，不落盘
-npm run verify    # 揭示引擎的 32 项行为检查
+npm run verify    # 揭示引擎 37 项 + 尾部恢复调度 7 项 + 密集流判定 12 项检查
 npm run bench     # 文本索引重建 vs 复用的耗时对比
 ```
 
@@ -92,7 +97,9 @@ npm run bench     # 文本索引重建 vs 复用的耗时对比
 
 ## 许可
 
-本仓库未附独立 `LICENSE` 文件。从 `dsh-claude-style`（MIT）移植的代码沿用其 MIT 许可，逐文件对照见 [vendor/NOTICE.md](vendor/NOTICE.md)。
+本项目以 [MIT License](LICENSE) 授权，Copyright (c) 2026 ybtou。
+
+从 `dsh-claude-style`（MIT）移植的代码沿用其 MIT 许可，逐文件对照与上游声明见 [vendor/NOTICE.md](vendor/NOTICE.md) 与 [vendor/LICENSE](vendor/LICENSE)。
 
 ## 鸣谢
 
@@ -109,7 +116,6 @@ DeepSeekRuntime 的 Claude Code 风格主题插件（MIT；其中钠渲染引擎
 一个把「内容呈现」与「视口运动」拆成两个独立状态机的流式渲染插件（MIT）。本插件借用了它两个引擎的做法：
 
 - **动态自适应的揭示引擎**。淡入节奏不是一条固定曲线，而是跟着回答**实际到达的速度**走：`base × 1.08 + catchup`——比到达速度略快一点，队列因此会排空而不是越积越多；慢速回答逐字写出，高速回答不至于被压成几秒的积压。`useSmoothStreamContent` 的 `silky` 预设数值直接沿用，见 `src/70-reveal-scan.js`。
-- **平滑跟随引擎**。逐帧积分、**携带速度**的弹簧：内容在飞行中增长只是「一段更宽的差距」，而不是从零重新起步，所以连续分块不会把缓动曲线一次次重置。本插件用它驱动合成层 `transform` 补偿；曲线本身是本仓库自己的临界阻尼实现（`vendor/src/engine/spring.ts`），不是上游的 `k` / `c` 常数。
+- **平滑跟随引擎**。早期版本借它的做法做逐帧补偿：在合成层用 `transform` 把宿主 pin 推上去的内容拉回来再缓动归零，连续分块不重置曲线。当前实际在跑的是上游 `dsh-claude-style` 的 WAAPI 滑动模型（D116：整列 `translateY` 动画，同帧给等待行与吸顶思考标题做反向抵消；密集输出时停用整列动画、交给宿主直接跟随）。`vendor/src/engine/spring.ts` 的临界阻尼弹簧（ω=28、限速 2400px/s、限加速 24000px/s²、1ms 积分）只用于滚动主人写 `scrollTop` 的缓动（`scroll-ease.ts`），不是整列跟随。
 
 两者都在「每帧」而不是「每个到达事件」上做决定——这是本插件性能取舍的出发点：与其把计算搬到别的语言里，不如让每帧要做的事变少。
-

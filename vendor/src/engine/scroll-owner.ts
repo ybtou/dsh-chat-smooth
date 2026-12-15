@@ -1,4 +1,5 @@
 import { subscribeMutations } from './bus'
+import { conversationScroller } from './chat-dom'
 import { conversationSession, observeSession } from './host'
 import { SCROLL_EASE_LEAD_PX, stopAllScrollEases } from './scroll-ease'
 import { createScrollGestures } from './scroll/gestures'
@@ -10,7 +11,7 @@ import { createScrollWriter } from './scroll/write'
 
 /**
  * The chat area's scroll positions have one writer (D40): features ask, this module decides on the spring of scroll-ease.ts. Sources rank jump > fold > reader > composer > follow > process; a request below the ease running is refused, and composer, follow and process are refused while the reader holds the container. The reader source is his own position held under a stream's growth.
- * While content streams nothing here writes: the host's follow pins the end, and the follow feature slides what the pin pushed up (D95). The reader's own wheel stays the browser's and is only recorded (noteIntent), so the following sources stand down; the scroller above a held container carries skin().readerHold for the waiting line's pin.
+ * While content streams nothing here writes: the host's follow pins the end, and the follow feature slides what the pin pushed up, except during dense delivery, when the host's position stands (D116). The reader's own wheel stays the browser's and is only recorded (noteIntent), so the following sources stand down; the scroller above a held container carries skin().readerHold for the waiting line's pin.
  * The pieces live beside this file: the hold record in scroll/holds.ts, the gestures that write it in scroll/gestures.ts, the source ranks in scroll/source.ts, the hand-back in scroll/handback.ts, the submission pause in scroll/submission.ts and the writer in scroll/write.ts. What stays here is the assembly and the one claim per session.
  */
 
@@ -86,6 +87,17 @@ function releaseSession() {
 }
 
 /**
+ * Arm the submission pause, and end the reader's hold on the history they were
+ * reading: their own message takes the conversation to its end, so the host's
+ * jump stands (holdGrowth, features/chat-follow).
+ */
+function noteSubmission(records: MutationRecord[]) {
+  if (!noteBodyChanges(records)) return
+  const scroller = conversationScroller()
+  if (scroller !== null) holds.releaseReader(scroller)
+}
+
+/**
  * Note which conversation the owner is working in, and drop what belonged to the previous one: the submission hold is armed by the rows a conversation renders, so left standing it would hold the stream slide down over the history the new conversation opens.
  */
 function claimConversation() {
@@ -107,7 +119,7 @@ export function joinScrollOwner() {
     stopSessionWatch = observeSession(() => claimConversation())
     for (const type of INTENT_TYPES) document.addEventListener(type, gestures.noteIntent, { capture: true, passive: true })
     window.addEventListener('scroll', gestures.noteScroll, { capture: true, passive: true })
-    stopSubmissionWatch = subscribeMutations(document.body, { childList: true, subtree: true, skipQuiet: true }, noteBodyChanges)
+    stopSubmissionWatch = subscribeMutations(document.body, { childList: true, subtree: true, skipQuiet: true }, noteSubmission)
   }
   let left = false
   return () => {

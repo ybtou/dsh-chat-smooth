@@ -159,15 +159,12 @@ function createRunColorPublisher() {
   /**
    * @param elements - every element the batch is about to fade.
    */
-  return (elements) => {
+  const publish = (elements) => {
     // Pass one: which elements need a decision at all. Nothing is written here.
     const decidedBy = (document.body.hasAttribute(DOM.DARK) ? 'dark ' : 'light ')
     const pending = []
-    const seen = new Set()
     for (const element of elements) {
       if (element === null || !element.isConnected) continue
-      if (seen.has(element)) continue
-      seen.add(element)
       const key = decidedBy + (element.getAttribute('class') ?? '')
       if (readUnder.get(element) === key) continue
       pending.push([element, key])
@@ -190,6 +187,24 @@ function createRunColorPublisher() {
     }
     rewriteRules()
   }
+
+  /** Forget one element when its last fading run ends, so a later fade marks it again. */
+  publish.release = (element) => {
+    readUnder.delete(element)
+    element.removeAttribute(REVEAL_COLOR_KEY_ATTR)
+  }
+
+  /** Remove the generated sheet with the engine; a reinstall starts clean. */
+  publish.dispose = () => {
+    keysByColor.clear()
+    writtenRules = ''
+    if (sheet !== null) {
+      sheet.remove()
+      sheet = null
+    }
+  }
+
+  return publish
 }
 
 /** Whether the text of one node between two offsets is all whitespace. */
@@ -224,6 +239,21 @@ function blankBetween(entries, from, to) {
 /** The frame loop, with the engine's timestamps in `state`. */
 function createRevealPainter(state, hooks) {
   const { clearHighlights, publishRunColor, showStep, showPending, extendPending, keepLast } = hooks
+
+  /** Remove every colour mark owned by the runs that just ended. */
+  const releaseColorMarks = () => {
+    for (const element of state.liveColorElements) {
+      publishRunColor.release(element)
+      if (!state.markedContainers.has(element)) element.removeAttribute(REVEAL_RUN_ATTR)
+    }
+    state.liveColorElements.clear()
+  }
+
+  /** Pending is empty: the containers no longer need their fade scope. */
+  const releaseContainerMarks = () => {
+    for (const container of state.markedContainers) container.removeAttribute(REVEAL_RUN_ATTR)
+    state.markedContainers.clear()
+  }
 
   const scheduleFrame = () => {
     // Only ever one frame queued: a second would repaint the same steps in the
@@ -375,8 +405,6 @@ function createRevealPainter(state, hooks) {
     // The backlog is counted in characters: the rates below are characters a second,
     // and a run is a stretch of characters inside one text node, not one character.
     let backlog = 0
-    /** What this frame took off the queue, so the count below needs no second walk. */
-    let drainedChars = 0
     for (const run of state.pendingRuns) backlog += run.length
     if (backlog > 0 && gap > 0) {
       // The pace is the arrival's, not a curve's. `base` is how fast the answer is
@@ -535,37 +563,29 @@ function createRevealPainter(state, hooks) {
           taken += 1
         }
         queue.splice(0, taken)
-        drainedChars = spent
       }
     }
     if (state.liveRuns.length === 0 && state.pendingRuns.length === 0) {
       clearHighlights()
+      releaseColorMarks()
+      releaseContainerMarks()
       // Nothing is drawn any more, so the next fade must draw its steps again.
       state.paintedStepRuns = []
-      state.pendingCharsCache = 0
       return
     }
     /** The segment each step has already drawn this frame; a following segment that touches it is merged in. */
     const drawn = new Array(CHAT_REVEAL_STEPS + 1).fill(null)
     const buckets = []
-    const stepRuns = []
-    for (let step = 0; step < CHAT_REVEAL_STEPS; step += 1) {
-      buckets.push([])
-      stepRuns.push([])
-    }
+    for (let step = 0; step <= CHAT_REVEAL_STEPS; step += 1) buckets.push([])
     // One more slot for the characters still waiting: they are drawn in no colour
     // at all, so they are a step of the same shape with a rule of its own.
     const pendingSlot = CHAT_REVEAL_STEPS
-    buckets.push([])
-    stepRuns.push([])
     /** Live segments are compacted in place: splice would move every later element. */
     let kept = 0
-    /** Characters taken off the queue that have not started their fade — see `pendingChars`. */
-    let notStarted = 0
     let lastContainer = null
     let lastEntryIndex = 0
-    /** Elements whose colour has to be settled this frame, published as one batch. */
-    const recolor = []
+    /** Parent elements that still own a visible fading run after this frame. */
+    const activeElements = new Set()
     for (let index = 0; index < state.liveRuns.length; index += 1) {
       const run = state.liveRuns[index]
       if (run === undefined) continue
@@ -584,7 +604,6 @@ function createRevealPainter(state, hooks) {
       // than one character shortened it, so that its characters finish brightening inside the
       // time the frame's worth of them spans. See the stamp above.
       const fadeMs = run.fadeMs ?? CHAT_REVEAL_MS
-      if (age < 0) notStarted += run.length
       // Done: it is as solid as the text around it and needs no highlight.
       if (age >= fadeMs) continue
       state.liveRuns[kept] = run
@@ -622,15 +641,6 @@ function createRevealPainter(state, hooks) {
         lastNode = entry.node
         lastEnd = Math.min(entry.node.data.length, end - entry.start)
       }
-      // The colour is published now, when the character's turn comes, not when it
-      // was scanned. A queued character is drawn `transparent` and needs no colour,
-      // so publishing one for it at arrival was the whole cost of a code block
-      // appearing: hundreds of spans, two attribute writes each, 19ms in that frame.
-      // The publisher keeps its own record of what it has decided, so a character
-      // already published costs one map lookup here.
-      const element = firstEntry.node.parentElement
-      if (element !== null) recolor.push(element)
-
       // A character whose turn has not come is drawn in no colour at all, rather
       // than at the faintest step: the host lays a whole batch out in one frame, and
       // showing all of it faint at once is the paragraph of grey placeholders a
@@ -643,15 +653,15 @@ function createRevealPainter(state, hooks) {
       const bucket = buckets[step]
       if (bucket === undefined) continue
       // A settled step's characters already carry their own colour, so drawing them for a block
-      // the reader cannot see pays for a repaint nobody looks at — measured, that is where most of
-      // a long answer's frame goes. The pending slot is never skipped: those characters are
-      // invisible until their turn, and dropping their range would show unfaded text the moment
-      // it scrolled into view.
-      if (step !== pendingSlot && !revealBlockVisible(firstEntry.block)) {
-        REVEAL_CLIP_STATS.skipped += 1
-        continue
+      // the reader cannot see pays for a repaint nobody looks at. The pending slot is never
+      // skipped: dropped ranges would show unfaded text the moment it scrolled into view.
+      if (step !== pendingSlot && !revealBlockVisible(state, firstEntry.block)) continue
+      // Only elements that are actually painted need their colour published. Pending
+      // characters stay transparent and take no colour variable at all.
+      if (step !== pendingSlot) {
+        const element = firstEntry.node.parentElement
+        if (element !== null) activeElements.add(element)
       }
-      stepRuns[step].push(run)
       // Two of this step's characters merge into one range when the only text
       // between them is whitespace. Whitespace has no glyph, so covering it draws
       // nothing, and a highlight's cost is its ranges: a code block is one text node
@@ -672,8 +682,17 @@ function createRevealPainter(state, hooks) {
       bucket.push(segment)
     }
     state.liveRuns.length = kept
-    // One call for the frame: every read before every write.
-    if (recolor.length > 0) publishRunColor(recolor)
+    // Release colour marks the instant their last run settles, and publish only
+    // the elements still painted. A long transcript otherwise accumulates a
+    // marked element per token, and the browser re-matches all of them whenever
+    // a new highlight layer is added.
+    for (const element of state.liveColorElements) {
+      if (activeElements.has(element)) continue
+      publishRunColor.release(element)
+      if (!state.markedContainers.has(element)) element.removeAttribute(REVEAL_RUN_ATTR)
+    }
+    if (activeElements.size > 0) publishRunColor(activeElements)
+    state.liveColorElements = activeElements
     // The queue's own characters, drawn in no colour until their turn comes.
     if (state.pendingRuns.length > 0) {
       const waiting = buckets[pendingSlot]
@@ -769,7 +788,6 @@ function createRevealPainter(state, hooks) {
         })
       state.paintedStepRuns[step] = list
       if (same) continue
-      REVEAL_CLIP_STATS.drawn += list.length
       const ranges = list.map((segment) => new StaticRange({
         startContainer: segment.startNode,
         startOffset: segment.start,
@@ -786,15 +804,15 @@ function createRevealPainter(state, hooks) {
     // Once a frame, after the steps are filled: another plugin may have
     // registered a highlight since the last one, and it would paint over these.
     keepLast()
-    // What is on the page and not drawn, for the follow: what is left of the queue
-    // after this frame drained it, plus what the frame took but has not started.
-    // Counted here, where the loop above has already visited every run.
-    state.pendingCharsCache = Math.max(0, backlog - drainedChars) + notStarted
     // Keep the frame loop running while anything is still waiting, not only while
     // something is mid-fade: the queue is advanced by this loop, so stopping it
     // with a queue left would freeze the answer at its head.
     if (state.liveRuns.length > 0 || state.pendingRuns.length > 0) scheduleFrame()
-    else clearHighlights()
+    else {
+      clearHighlights()
+      releaseColorMarks()
+      releaseContainerMarks()
+    }
   }
 
   return { paint, cover }
@@ -803,11 +821,9 @@ function createRevealPainter(state, hooks) {
 /**
  * Install the reveal engine: the step rules' mark, the scan observer and the
  * paint frames.
- * @param ui - the object the bundle's features publish their handles on. The
- *   follow reads the reveal's backlog from it; see `pendingChars`.
  * @returns the disposer, or null when this browser cannot draw the fade at all.
  */
-function createRevealEngine(ui = {}) {
+function createRevealEngine() {
   const registry = globalThis.CSS?.highlights
   const HighlightConstructor = globalThis.Highlight
   if (registry === undefined || registry === null || typeof HighlightConstructor !== 'function') return null
@@ -820,90 +836,10 @@ function createRevealEngine(ui = {}) {
   const state = createRevealState()
   for (const container of document.querySelectorAll(DOM.STREAMING)) state.historyContainers.add(container)
 
-  /**
-   * How many characters have arrived and been laid out but are not yet drawn.
-   *
-   * This is what the follow needs to know and cannot find out for itself: a
-   * character the host has written takes its place on the column whether or not
-   * its turn to fade has come, so to the follow an answer with a thousand
-   * characters still in the queue looks exactly like one that is all on the
-   * page. The two engines were independent, and that is the blank stretch the
-   * reader saw while a paragraph that arrived in one batch was being drawn in.
-   *
-   * Counted in characters rather than pixels on purpose: the reveal never reads
-   * layout, and a count is what it already holds. The follow turns it into a
-   * distance with the height it measures a character to be.
-   */
-  /**
-   * How many characters are on the page but not yet drawn.
-   *
-   * Read from what the last frame counted. The follow asks for it several times in
-   * one of its frames — the spring's destination, the landing test, and every
-   * growth — and counting meant walking both lists for each of those: with a
-   * thousand queued and a thousand fading that is tens of thousands of steps a
-   * frame, which is a stutter in a motion whose whole job is to be smooth. The
-   * frame already visits every run, so it counts them there.
-   *
-   * A frame behind is harmless here: the follow is deciding where the column
-   * should come down, and a batch that landed in between is one frame away from
-   * being counted.
-   */
-  const pendingChars = () => state.pendingCharsCache
-  /**
-   * How many characters were written since this was last asked, and forgotten.
-   *
-   * The follow matches it against the column's growth to learn how tall a
-   * character is. It is a tally and not a getter on purpose: a growth and a batch
-   * are not one to one — several batches land in one frame, and a block's own fade
-   * lands without one — so the follow takes whatever has piled up since it last
-   * measured and starts the next interval from zero.
-   */
-  const takeLaidOutChars = () => {
-    const taken = state.laidOutChars
-    state.laidOutChars = 0
-    return taken
-  }
-  ui.charFade = { pendingChars, takeLaidOutChars }
-
   const { clearHighlights, showStep, showPending, extendPending, keepLast } = createRevealHighlights(registry, HighlightConstructor)
   const publishRunColor = createRunColorPublisher()
   const { paint, cover } = createRevealPainter(state, { clearHighlights, showStep, showPending, extendPending, publishRunColor, keepLast })
-  /**
-   * Bring a mounted row in the way a written line arrives: swept left to right.
-   *
-   * A row is laid out whole by the host, so its characters are on the page before
-   * any of them can be faded. Two ways in were tried and both read as the row
-   * appearing at once, which is what the character fade exists not to be:
-   *
-   * - Queued character by character: the blank stretch this removes, measured at
-   *   199 characters for a two-hundred-character opening.
-   * - One opacity ramp on the row: the whole line came up evenly, which the reader
-   *   read as a block switching on rather than as a line being written.
-   *
-   * A clip that travels across the row is neither: the line is uncovered from its
-   * left edge, character by character in appearance, and the part not yet uncovered
-   * is the line still being written. Measured in Chromium on real text, the sweep
-   * leaves the row cut at about the fraction of the fade elapsed — the effect the
-   * character fade gives, at the cost of one composited animation and no queue.
-   *
-   * Several rows in one batch are staggered a step apart, the way characters are,
-   * so a batch that mounted three of them arrives as three lines in turn.
-   */
-  const riseBlock = (element, at = 0) => {
-    if (typeof element.animate !== 'function') return
-    element.animate(
-      [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }],
-      {
-        duration: Math.max(1, CHAT_REVEAL_MS),
-        delay: at * (CHAT_REVEAL_MS / CHAT_REVEAL_STEPS),
-        // Linear: a sweep that eased would spend most of its time in the first and
-        // last few characters, and the middle of the line would jump across.
-        easing: 'linear',
-        fill: 'backwards',
-      },
-    )
-  }
-  const scan = createRevealScanner(state, { publishRunColor, paint, cover, riseBlock })
+  const scan = createRevealScanner(state, { paint, cover })
 
   /**
    * Note the containers a fold is about to reflow. Pressing a thinking row is not
@@ -955,6 +891,9 @@ function createRevealEngine(ui = {}) {
         containerOf.set(element, container)
       }
       if (container !== null) {
+        // Tool reports and process bodies are excluded from the text index. Their
+        // updates must not trigger a fresh walk of the prose around them.
+        if (element.closest(DOM.PROCESS_BODY) !== null) continue
         touched.add(container)
         const batch = changes.get(container)
         if (batch === undefined) changes.set(container, [record])
@@ -995,11 +934,17 @@ function createRevealEngine(ui = {}) {
     if (state.cancelPaintFrame !== null) state.cancelPaintFrame()
     state.cancelPaintFrame = null
     clearHighlights()
-    for (const container of document.querySelectorAll('[' + REVEAL_RUN_ATTR + ']')) {
-      container.removeAttribute(REVEAL_RUN_ATTR)
-      container.style.removeProperty(REVEAL_COLOR_VAR)
+    for (const element of state.liveColorElements) publishRunColor.release(element)
+    state.liveColorElements.clear()
+    publishRunColor.dispose()
+    if (state.blockObserver !== null) state.blockObserver.disconnect()
+    state.blockObserver = null
+    for (const container of state.markedContainers) container.removeAttribute(REVEAL_RUN_ATTR)
+    state.markedContainers.clear()
+    for (const node of document.querySelectorAll('[' + REVEAL_RUN_ATTR + '], [' + REVEAL_COLOR_KEY_ATTR + ']')) {
+      node.removeAttribute(REVEAL_RUN_ATTR)
+      node.removeAttribute(REVEAL_COLOR_KEY_ATTR)
     }
     stopSteps()
-    delete ui.charFade
   }
 }

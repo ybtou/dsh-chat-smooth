@@ -40,15 +40,16 @@ function hasSubmissionNode(nodes: NodeList) {
   return false
 }
 
-/** Every observed change of the body: a submission's arrival. */
-export function noteBodyChanges(records: MutationRecord[]) {
+/** Every observed change of the body: a submission's arrival. Returns whether this batch armed the pause. */
+export function noteBodyChanges(records: MutationRecord[]): boolean {
   for (let i = 0; i < records.length; i += 1) {
     const record = records[i]
     if (record.addedNodes.length === 0 && record.removedNodes.length === 0) continue
     if (record.target instanceof Element && record.target.closest(NON_SUBMISSION_SUBTREE) !== null) continue
     if (hasSubmissionNode(record.addedNodes) || hasSubmissionNode(record.removedNodes)) {
       holdUntil = performance.now() + SUBMISSION_HOLD_MS
-      return
+      return true
     }
   }
+  return false
 }

@@ -8,7 +8,7 @@ import { createStreamSlide } from './stream-slide'
 /**
  * Watch the page for the moments the stream slide has to answer: while content
  * streams, slide what the host's pin pushed up instead of letting it jump in
- * one frame (D95), and end a running slide where the reader takes the
+ * one frame (D116), and end a running slide where the reader takes the
  * conversation over or a structural boundary changes the height under it.
  *
  * The host keeps its own follow through tool calls, thinking rows ending and
@@ -18,20 +18,13 @@ import { createStreamSlide } from './stream-slide'
  * @param options.foldBusy - whether a fold glide is animating a height right now.
  * @param options.submissionHeld - whether the reader's own message is still
  *     taking its place (see the composer's slide stand-down).
- * @param options.pendingChars - how many characters are laid out but not yet
- *     drawn (see the character fade's handle); the slide keeps its column back
- *     by what they take up.
- * @param options.takeLaidOutChars - how many characters were written since the
- *     slide last measured, and the tally forgotten.
  * @returns teardown: the subscriptions go away.
  */
 export function createChatFollowGuard(options: {
   foldBusy: () => boolean
   submissionHeld: () => boolean
-  pendingChars: () => number
-  takeLaidOutChars: () => number
 }) {
-  const { foldBusy, submissionHeld, pendingChars, takeLaidOutChars } = options
+  const { foldBusy, submissionHeld } = options
   const leaveOwner = joinScrollOwner()
 
   /** Whether the reader is reading up there right now (the owner's hold on the conversation). */
@@ -40,10 +33,11 @@ export function createChatFollowGuard(options: {
     return scroller !== null && readerHolds(scroller)
   }
 
-  /** The stream slide, its size subscription and the door's hold mark (stream-slide.ts, D95). */
-  const slide = createStreamSlide({ foldBusy, submissionHeld, readerAway, pendingChars, takeLaidOutChars })
+  /** The stream slide, its size subscription and the door's hold mark (stream-slide.ts, D116). */
+  const slide = createStreamSlide({ foldBusy, submissionHeld, readerAway })
 
   const onRecords = (records: MutationRecord[]) => {
+    let dirty = false
     for (const record of records) {
       if (record.type === 'attributes') {
         // The reader took the conversation over: a slide still carrying an
@@ -63,6 +57,7 @@ export function createChatFollowGuard(options: {
         }
         continue
       }
+      dirty = true
       for (const node of record.removedNodes) {
         if (!(node instanceof Element)) continue
         if (node.matches(CHAT_RUNNING_SELECTOR) || node.querySelector(CHAT_RUNNING_SELECTOR) !== null) {
@@ -73,7 +68,7 @@ export function createChatFollowGuard(options: {
         }
       }
     }
-    if (records.some(record => record.type !== 'attributes')) {
+    if (dirty) {
       slide.sync()
       slide.holdCheck()
     }

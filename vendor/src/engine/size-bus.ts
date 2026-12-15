@@ -19,6 +19,14 @@ const afterHost: SizeRegistry = { observer: null, subscriptions: [], routes: new
 /** Each subscription hears its own entries once per batch, in subscription order. */
 function makeSizeObserver(registry: SizeRegistry) {
   return new ResizeObserver(entries => {
+    if (registry.subscriptions.length === 1) {
+      const subscription = registry.subscriptions[0]!
+      // A target removed before this callback is no longer this subscription's.
+      if (entries.every(entry => subscription.targets.has(entry.target))) {
+        try { subscription.callback(entries) } catch (error) { reportError(error) }
+        return
+      }
+    }
     const matched = new Map<SizeSubscription, ResizeObserverEntry[]>()
     for (const entry of entries) {
       const subscriptions = registry.routes.get(entry.target)

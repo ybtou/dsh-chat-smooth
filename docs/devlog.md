@@ -1,10 +1,118 @@
 # devlog
 
-## 2026-12-15 · 仓库根改为插件包本体（`0.3.3-dev.1`，公开发布结构）
+## 2026-12-15 · 第四次合并 `ci` 进 `dev`：上游移植、跟随、揭示清理与仓库根重构（**合并提交**，`0.3.3-dev.1`）
 
-与 `ci` 的 `6536a0a` 同目的：GitHub 仓库根直接是插件包内容，不再是外层工作区。`git mv` 把 `dsh-chat-smooth/` 下的 `docs/DETAIL.md`、`locale/`、`scripts/`、`src/`、`vendor/`、`cordis.patch.yml`、`icon.svg`、`index.js`、`package.json`、`package-lock.json`、`README.md` 移到仓库根；删除根 `AGENTS.md`；`.gitignore` 改为忽略根的 `client.js` 与 `vendor/bundle.js`；README 的 devlog 链接从 `../docs/devlog.md` 改为 `docs/devlog.md`，徽章版本改为 `0.3.3-dev.1`。外层 `docs/devlog.md` 与 `LICENSE` 不在本分支（dev 尚未合入 ci 的 MIT 提交）。
+**合并**：`ci` 上 8 个提交（`3038ea0` → `6536a0a`，`0.3.3-ci.2`–`ci.6`）合入 `dev`，基数 `7977c95`，`--no-ff`。
+各提交自身的记录见下面 `ci` 的 8 条；本条只记合并本身。
 
-**验证。** 在仓库根跑 `npm run build` 与 `npm run check` 通过。
+**冲突与解决。**
+
+- **仓库根重构两边各做了一次**（`dev` `f11b2bb`、`ci` `6536a0a`，同一目的、独立提交）。合入后取 `ci` 的树：
+  仓库根即插件包本体（`src/`、`vendor/`、`scripts/`、`package.json`、`docs/DETAIL.md`、`locale/` 等都在根），
+  `docs/devlog.md`、`README.md`、`LICENSE` 也在根；`AGENTS.md` 两边都已删除。`dev` 侧那条重复的重构记录不再单列。
+- **`LICENSE` 的 rename/rename**：`ci` 在 `885da58` 新增了根 `LICENSE`（包自身的 MIT 许可），`dev` 把 `vendor/LICENSE`
+  从 `dsh-chat-smooth/vendor/` 移到根 `vendor/`。两份文件内容不同，git 的重命名检测误配成同一文件。
+  解决：**两份都保留**——根 `LICENSE` 是包的许可，`vendor/LICENSE` 是移植来源的许可。
+- **版本号**：`package.json` / `package-lock.json` 取本分支的 `0.3.3-dev.1`（`ci` 侧是 `0.3.3-ci.6`）；`ci` 带来的
+  `"license": "MIT"` 与 `verify` 三项链（`check-reveal` + `check-tail-restore` + `check-stream-arrival`）保留。
+  lockfile 用 `npm install --package-lock-only` 同步。
+- **`README.md`**：只有版本徽章冲突，取 `0.3.3-dev.1` 与 `package.json` 一致，其余自动合入。
+- **本文件**：`ci` 的 8 条记录在前（最新在上），`dev` 独有、`ci` 从未有过的「第三次合并 `ci` 进 `dev`」记录保留在它们之后。
+
+**验证。** 在仓库根跑 `check` / `build` / `verify` / `smoke` 全绿，产物 `API_VERSION` 为 `0.3.3-dev.1`。真机表现以用户实测为准。
+
+## 2026-12-15 · 仓库根改为插件包本体（`0.3.3-ci.6`，公开发布结构）
+
+用户指出 GitHub 仓库根应直接是插件包内容，而不是外层工作区（`dsh-chat-smooth/` 子目录 + 外层 AGENTS/devlog）。
+
+- `git mv` 把 `dsh-chat-smooth/` 下的 `docs/DETAIL.md`、`locale/`、`scripts/`、`src/`、`vendor/`、`cordis.patch.yml`、`icon.svg`、`index.js`、`package.json`、`package-lock.json` 全部移到仓库根；外层 `docs/devlog.md`、`README.md`、`LICENSE` 留在根。
+- 删除根 `AGENTS.md`（内部协作说明不进公开树）。
+- `.gitignore` 的构建产物路径改为根的 `client.js` 与 `vendor/bundle.js`；本地 `node_modules`、`client.js` 物理迁到根（未跟踪）。
+- README 的相对链接与命令改回相对仓库根：徽章指向 `package.json`，文档指向 `docs/DETAIL.md` / `vendor/NOTICE.md`，安装链接指向仓库根，构建与校验命令不再需要 `cd dsh-chat-smooth`。
+
+**验证。** 在仓库根跑 `npm run build`（`vendor/bundle.js` 243256 字节、`client.js` 477829 字节 / 17 片段）、`check`、`verify`（56 项）全过；README 相对链接逐个 `Test-Path` 通过。
+## 2026-12-15 · 确立 MIT 许可（`0.3.3-ci.6`）
+
+用户选定 MIT。新增根 `LICENSE`（MIT 全文，Copyright (c) 2026 ybtou，与 `dsh-chat-smooth/vendor/LICENSE` 一致）；`dsh-chat-smooth/package.json` 增加 `"license": "MIT"`，`package-lock.json` 随 `npm install --package-lock-only` 同步；README 许可段改为指向根 `LICENSE` 并补 license 徽章。从 `dsh-claude-style` 移植的代码仍沿用其 MIT 声明，见 `vendor/NOTICE.md`。
+
+**验证。** `npm run build` 与 `npm run check` 通过（`vendor/bundle.js` 243256 字节、`client.js` 477829 字节 / 17 片段），版本号未变。
+## 2026-12-15 · README 移到仓库根，作为 GitHub 落地页（`0.3.3-ci.6`，公开发布准备）
+
+`git mv dsh-chat-smooth/README.md README.md`。README 内容不变，只调相对路径与目录说明：徽章与文档表的链接改到 `dsh-chat-smooth/` 前缀，devlog 链接从 `../docs/devlog.md` 改为 `docs/devlog.md`；安装与校验命令前补 `cd dsh-chat-smooth`，「结构」一节注明路径相对包目录。
+
+**验证。** 根 README 的 4 类相对链接逐个 `Test-Path` 通过；纯文档改动，不涉及构建产物。
+## 2026-12-15 · 修正 README 跟随描述；移植上游 D116 密集流停用整列动画与 #596 提交时释放持有（`0.3.3-ci.6`，已提交，用户确认后提交）
+
+**先更正上一轮的记录。** 12-14 的 `0380808`（ci.5）把跟随描述成「临界阻尼弹簧驱动 transform」，README 与 NOTICE 也照抄了。读代码核实：`stream-slide.ts` 实际是上游 D95 的 WAAPI 滑动——`flow.animate([{transform: translateY(from)}, {transform: translateY(0)}], {duration, easing})`，同帧给运行行与吸顶思考标题做反向动画；`spring.ts` 的 ω=28 / 2400px·s⁻¹ / 24000px·s⁻² / 1ms 积分只被 `scroll-ease.ts` 用于滚动主人写 `scrollTop` 的缓动，与整列跟随无关。README 跟随条目、鸣谢里 Laplace 那条、`vendor/NOTICE.md` 的档数（实为 `CHAT_REVEAL_STEPS = 16`，不是 8）一并改正；徽章版本同步到 `0.3.3-ci.6`。
+
+**移植上游（基线 `2c5f43ce` → master `ebf6786c`，26 个提交里与移植子集相关的只有三条）。**
+
+- **`1e2ad39a` + `03d7e6f2`（D116，取代 D95）：密集流式增长直接跟随宿主。** 新增 `vendor/src/features/chat-follow/stream-arrival.ts`（上游原文）；`stream-slide.ts` 换成上游 master 版本，仅把 `@dsh-claude-style/*` 改成 `@dsh-smooth-chat/*`（4 处 import），其余逐行一致。规则：相邻正向增长间隔按 `min(gap, every*0.6 + gap*0.4)` 平滑，平滑值 ≤40ms 连续两次进入密集；密集期在 `onResize` 里 `stopSlide()` 并直接 return，不再创建整列与反向动画，高度基准与滚动位置记录照常更新，不补播；密集态下单次 gap ≥100ms 视为停顿立即退出，或连续两次慢增长才恢复滑动；换列/切会话重置节奏。
+- **`4c6e8eb7`（#596）：发送消息时结束阅读位置持有。** `scroll/submission.ts` 的 `noteBodyChanges` 改为返回本批是否武装了提交暂停；`scroll-owner.ts` 新增 `noteSubmission(records)`，提交行增删时调用 `holds.releaseReader(conversationScroller())`，订阅回调换成它。`stream-slide.ts` 的 `holdGrowth` 守卫变为 `if (foldBusy() || submissionHeld()) return`。上游把提交监听内联在 scroll-owner，本地是 `scroll/submission.ts` + 装配层的拆分，故按本地结构接线，语义一致。
+- 未移植：`fold.css` 的展开思考标题白底修复（本地折叠是 `src/84-fold.js` 自研，且该规则依赖主题 canvas token，需单独判断）；turn-nav、模型菜单等不在移植范围。
+
+**新增校验。** `scripts/check-stream-arrival.mjs`（12 项，照上游 `stream-arrival.spec.ts` 的用例）用包内 esbuild 转译纯逻辑模块后断言状态迁移，已并入 `npm run verify`（37 + 7 + 12 = 56 项）。
+
+**版本。** `0.3.3-ci.6`，`package-lock.json` 已用 `npm install --package-lock-only` 同步。
+
+**验证（本地，不是真机）。** `npm run build` 通过；`check` / `verify`（56 项）/ `smoke` / `bench` 全过；构建产物确认含 `nextStreamArrival`、`arrival.dense` 与 `submissionHeld()` 守卫。**未真机实测**：刷新后重点看 ① 高吞吐长思考时不再逐片重建整列动画、由宿主直接跟随，输出放慢或停顿后恢复滑动；② 慢速输出与突发仍平滑滑入；③ 回看历史后发送消息，跳转不再被写回旧位置、后续流式保持在末尾。ci.5 记录过的「代码块逐行输出轻微跳动是否重现」仍未验证。
+## 2026-12-14 · 平滑跟随还原为 `3038ea0` 的 transform 弹簧模型（`0.3.3-ci.5`，**已提交**，用户确认后提交）
+
+用户实测反馈输出速度/停顿异常，核对后确认揭示引擎与淡入相关文件（`70-reveal-scan.js`、`71-reveal.js`、`05-styles.js`、`vendor/shared/fade.ts`、`20-frame.js`、`engine/frame|bus|size-bus`、`chat-follow.ts`、`follow-guard.ts`、`chat-rise.ts`）与 `3038ea0` 逐字节相同，节奏常量也一致（`BURST_PER_FRAME=90`、`CATCHUP_CAP_MAX=40`、`BURST_BACKLOG=480`、`MAX_IN_FLIGHT_CHARS=22`、`MIN_FADE_MS=33`）。唯一可能影响观感的是跟随的滚动模型，因此按要求把滚动动画整段还原。
+
+**改动。**
+- `vendor/src/features/chat-follow/stream-slide.ts` 与 `vendor/entry.ts` 直接取回 `3038ea0` 版本（`git checkout 3038ea0 --`，两者与已知正常版逐字节相同）：恢复临界阻尼弹簧驱动列 `transform`，不再逐帧写 `scrollTop`；恢复 `SCROLL_EASE_LEAD_PX` 领先量、running 行与吸顶思考表头的反向补偿。上一版新加的两处符号在 `3038ea0` 中已由 `scroll-owner.ts` 与 `scrolls-ease.ts` 提供，逐一核对无缺失，故无需补任何 engine 代码。
+- 删除 `scripts/check-stream-slide.mjs`（它只验证“不写 transform、逐帧写 scrollTop”的新模型，已不适用），并从 `package.json` 的 `verify` 中移除；`verify` 回到 `check-reveal` + `check-tail-restore`。
+- README 跟随条目恢复 spring/transform 描述，verify 计数改为 37 + 7。
+
+**验证。** `build / verify / smoke / check / bench` 全过：揭示 37 项、尾部恢复 7 项，共 **44 项**。产物 `476187` 字符，`vendor/bundle.js` 241614 字节，与 `3038ea0` 构建规模一致。**未真机实测**：请刷新后重点看代码块逐行输出时的轻微跳动是否重现（该模型正是此前诊断为“变换计入 scrollHeight 引发 pin 回写”的来源），以及整体速度感是否回到已知正常状态。若速度仍异常，则与跟随无关，需查宿主/模型生成间隔；若跳动重现，说明需要在 transform 模型上单独处理 scrollHeight 反馈，而不是改回 scrollTop。确认后说“提交”，我再升 `0.3.3-ci.5`。
+
+## 2026-12-14 · 代码块流式输出轻微跳动：去掉列的变换，改为受尾阈值约束的 scrollTop 缓动（`0.3.3-ci.4`，**已提交**，用户确认后提交）
+
+**现象。** 输出含代码块时出现轻微跳动。检查发现旧 `stream-slide` 对整列 `flow.animate([{transform:translateY(from)},0])`。Chromium 实测：变换后的列底边计入滚动容器 `scrollHeight`（`h = layout + ty`）。宿主 `0.3.0-rc.1` 的 `ChatViewport` ResizeObserver 以 `scrollTop = scrollHeight - clientHeight` 跟随，于是把 `ty` 当作新增内容再写进滚动位置；动画衰减时浏览器又按缩小的滚动范围夹回。合成页面里出现文本停住多帧、随后上跳；代码块逐行换行时正好频繁触发这种高度增长。
+
+**实验。** 在 `.debug` 的本地 Chromium 探针里对照：
+- 旧变换模型：增长后参考行连续数帧 `top` 不动，然后一次跳约 15–23px；高密增长时 `ty` 可累计到上限甚至更高。
+- 父级 `overflow: clip` / `contain: paint` / `contain: layout paint` 及 flow 负 `margin-bottom`：均未消除 `scrollHeight` 污染或仍阶梯跳动，全部放弃，未进源码。
+- 新模型（最终 20px 上限）：流式增长时参考行每帧向上约 1–7px 平滑递减（稀疏增长采样 `124→121→117→114→111→109→108`），`ty` 恒为 0，结束后距底 0；模拟宿主 500ms 采样，稀疏与高密增长两次运行均为 `followingTail=true / drops=0`。
+
+**改动**（`vendor/src/features/chat-follow/stream-slide.ts`）：
+- 不再对列或吸顶元素做任何 transform 动画，删除 `runningRows/openThinkRows`、吸顶 header 测量与 counter-slide。
+- 在宿主的 ResizeObserver 之后按纯布局的 `scrollHeight - clientHeight` 计算实际尾部增长；立刻把 `scrollTop` 放到 `floor - lag`，随后用 rAF 按原 glide 曲线把 lag 缓动回 0；新增长在旧 lag 未走完时承接剩余距离。
+- lag 上限 **20px**，小于宿主内部 24px“仍在底部”阈值，长流中宿主延迟 500ms 的采样仍判定为跟随底部，不抢用户滚动；用户手势仍由原 guard 立即停止 glide。
+- release 时若 glide 未完成，先回到底部再卸载，无常驻 rAF；teardown 仍有原 guard 取消。
+- `vendor/entry.ts` 导出 `createStreamSlide` 供离线测试使用，不改变客户端公开 API。
+
+**验证。** 新增 `scripts/check-stream-slide.mjs`（7 项，并入 `npm run verify`）用假几何/帧驱动真实构建的 `createStreamSlide`：基线不启动、增长后立刻位于宿主 pin 之下、只排一帧、不调用 `flow.animate`、首帧缓动、最终落地、无残留帧。`check-reveal` 37 项与 `check-tail-restore` 7 项继续全过，共 51 项；`build / check / verify / smoke / bench` 全过，用户确认后提交。真机帧率不由本地模拟证明。
+
+## 2026-12-14 · 续审其余动效：尾部恢复去掉逐帧等待，发送与跟随接线修正（`0.3.3-ci.3`，**已提交**，用户确认后提交）
+
+**范围。** 上一轮已提交 `3038ea0`（`0.3.3-ci.2`）后，继续只读审查 `80`–`88`、`src/90-install.js`、vendor 的 caret / chat-wait / chat-rise / size-bus / bus。
+
+- **尾部恢复等待时不再逐帧轮询**（`src/87-tail-restore.js`）：容器稳定后若宿主还没写滚动，原实现仍每帧 `requestFrame` 直到 420ms 后备或 1600ms 放弃，每次回答结束都占着动画帧。现在只有高度变化/需要稳定确认的两三帧走 rAF；之后由新容器 `scroll`、正文 mutation 或定时器唤醒一次检查，稳定且宿主已写才写 `scrollTop`。视觉落点逻辑不变；高度不稳定时仍逐帧确认，超过放弃时限即停。顺带修复原模块停止时调用未定义的 `cancelFrame(frame)`（应调用 `requestFrame` 返回的取消函数）——旧代码一旦在待恢复期间 teardown，会在此处抛 ReferenceError。`createTailRestore` 去掉未使用的 `ui` 参数。
+- **发送与跟随的契约对齐**（`src/83-send-flight.js`、vendor `follow-guard` 已读 `ui.chatSend`）：旧代码写的是 `ui.isEntering`，跟随总有不到这个握手，只能退回全局 `submissionHolds()`。现发布 `ui.chatSend = { isEntering }`，飞行/落地或原地生长期间由真正的动画状态让路，teardown 删除。
+- **原地生长入口不再常驻订阅**（`src/83-send-flight.js`）：默认发送是 `fly`，旧实现仍常驻一个 body `childList/subtree` 订阅供 `grow` 检查，并每个批次都进回调。现在只在偏好为 `grow` 且未要求减弱动效时订阅；切换偏好立即退订、撤掉未完成的入场标记，teardown 一并释放。
+- **审过但不动的部分**：`84-fold` 只在点击/折叠时走 rAF 与几何读取，静止时不持帧；`85-md-theme` 为静态样式；caret 的测量合并在一帧并只在输入/选区/尺寸变化触发；wait-loader 的四个 lane 未激活时 `display:none`，计时器只在运行行存在时每秒同步。vendor 与 src 两套全局观察器确实重复，但调度/大批量延迟/错误隔离语义不同，合并风险高，不在本轮动。
+
+**验证。** 新增独立 `scripts/check-tail-restore.mjs`（7 项，`npm run verify` 一并执行）：模拟容器替换、三帧后确认无 pending rAF、宿主 scroll 只唤醒一帧并写回末尾、写后摘监听、再次替换后 teardown 能取消待执行 rAF。`check-reveal` 的 37 项继续通过；`build / check / verify / smoke / bench` 全过，产物 476187 字符（UTF-8 文件 476513 字节），API 版本 `0.3.3-ci.3`。**用户确认后提交**：真机表现以用户实测为准，本地验证覆盖构建、回归、调度与冒烟，不包含真机帧率。
+
+## 2026-12-14 · 性能审查：释放揭示标记与颜色表，清理失效块级淡入和跟随死参数（`0.3.3-ci.2`，**已提交**，用户确认后提交）
+
+**背景。** 读取 `session-b4f277e8-9834-4806-bf27-fbd1e071023a` 的全部结论，并按用户澄清在当前 `ci` 工作树继续。前几轮已保留：16 档、逐字淡入、视口裁剪与不抢滚动位置的 WAAPI 滑动模型。这次不换语言、不接管宿主 Markdown 渲染：已安装的 DSH 0.3.0-rc.1 宿主本身已有增量 `StreamingHighlightSession`，重写渲染器会丢原生高亮/工具栏且不减少 CSS Highlight 的重绘成本。
+
+**发现问题与改动。**
+
+- **长会话常驻标记**：淡入结束后 `data-dsh-motion-reveal-run` / `data-dsh-motion-reveal-c` 留在容器与每个着色元素上。现在 painter 逐帧只发布仍在淡入的可见元素，元素最后一个 run 结束时立即释放并清 `readUnder` 缓存；全部排空时同时撤掉容器标记；dispose 移除生成的颜色样式表、释放 IntersectionObserver、清掉两属性。颜色发布器支持复用同一元素的后续淡入。测试新增释放、再次标记与仅移除本发布器样式表的断言。
+- **无用的块级淡入残骸**：`blocks = null` 已禁用该路径，却保留 `blockOwnerOf`、`risenBlocks`、`raisePendingBlocks`、`riseBlock`、未使用常量与重复注释。全部删除；`readContainerEntries` 不再为已不存在的 fence 跳过做记录。只保留一种逐字路径与 16 档。
+- **Diagnostic 清理**：删除常驻 `__dshRevealClip` 与 `data-dsh-motion-reveal-noclip` 分支（每次可见 run 都读一次的调试属性）；保留实际视口裁剪实现。
+- **流式扫描热路径**：进度容器内的 `data-step-process-body` 更新在 `onRecords` 入口就丢弃，不再触发整段正文重新建索引；`appendRevealSnapshot` 缓存拼好的文本，重排时不再每次拼两份整串；节点数不变时 run 不再复制。
+- **逐帧分配**：去掉从未读取的 `stepRuns` 及对应子数组；颜色发布只遍历实际绘制元素的 Set；移除 `pendingChars` / `laidOutChars` / `takeLaidOutChars` / `charFade` 断开的跟随传参链（当前 WAAPI `stream-slide` 已不读它）。第 16 档直接输出元素本色，其他 15 档继续 `color-mix`，档位与曲线不变。
+- **vendor 低风险精简**：`size-bus` 单订阅时直通且核对目标仍归属；`chat-rise` 删除仅 0.2.3-alpha.3 需要的 `data-current-subcall` 死分支并复用淡入关键帧；`follow-guard` 去掉末尾再次遍历 records。保留 WAAPI 滑行的取消/替换逻辑。
+
+**验证（本地，不是真机）。** `npm run check / build / verify / smoke / bench` 全过，`verify` 37 项通过。真实 Chromium 探针使用预置 16000 个历史标记：改前新消息第一帧出现 175–190ms long task，干净页面无；改后源码的同类探针一次 8720 字符带 token span 的流式代码淡入结束后，残留 `reveal-run`/`reveal-c` 从改前 1075 个降为 0；淡入过程中最高约 55 个（之前随历史单调增长到 1080）。同一合成负载里插件回调累计时间下降，但不同次运行波动明显，不能当作真机帧时间。构建产物由 485726 字节降到约 474K（dev 路径同源对照）。
+
+**未验证。** 没有刷新真实 DSH 页面，也没有真机帧率/手感数据。下一步由用户刷新（profile junction 已指向 `ci/dsh-chat-smooth`）实测：流式正文、带语法高亮代码块、结束后贴底与切换会话。
+
 ## 2026-12-14 · 第三次合并 `ci` 进 `dev`：README（**合并提交**，版本仍 `0.3.3-dev.1`）
 
 **合并**：`ci` 上 `7977c95`（新增 `dsh-chat-smooth/README.md`，交代与两个上游项目的归属）合入 `dev`。

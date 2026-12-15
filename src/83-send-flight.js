@@ -427,10 +427,12 @@ function installMessageSend(ui) {
   // whichever the reader picked does the work.
   const grow = watchGrowEnter()
 
-  ui.isEntering = () => flight !== null || grow.entering()
+  // The vendored follow reads `ui.chatSend`; the old `isEntering` name never
+  // reached it, so it always fell back to the scroll owner's echo watch.
+  ui.chatSend = { isEntering: () => flight !== null || grow.entering() }
 
   return () => {
-    delete ui.isEntering
+    delete ui.chatSend
     document.removeEventListener('keydown', onKeyDown, true)
     document.removeEventListener('click', onClick, true)
     grow.stop()
@@ -459,6 +461,7 @@ function watchGrowEnter() {
   let rescue = 0
   let growRescue = 0
   let stopRowWatch = null
+  let stopEchoWatch = null
 
   const unmark = () => {
     window.clearTimeout(growRescue)
@@ -505,9 +508,31 @@ function watchGrowEnter() {
     rescue = window.setTimeout(unwind, motionMs('--dsh-claude-duration-enter') * 4)
   }
 
-  const stopEchoWatch = subscribeMutations(document.body, { childList: true, subtree: true }, onEchoRecords)
+  // The fly entrance is the default and needs no echo watcher at all. Only
+  // subscribe while grow is the selected, animated entrance; switching back
+  // releases the subscription and any pending grow marks at once.
+  const syncEchoWatch = () => {
+    const wanted = readPrefs().messageEnter === ENTER_MODES.GROW && !motionReduced()
+    if (wanted) {
+      if (stopEchoWatch === null) {
+        stopEchoWatch = subscribeMutations(document.body, { childList: true, subtree: true }, onEchoRecords)
+      }
+      return
+    }
+    if (stopEchoWatch !== null) {
+      stopEchoWatch()
+      stopEchoWatch = null
+    }
+    unwind()
+  }
+  syncEchoWatch()
+  const stopPrefs = subscribePrefs(syncEchoWatch)
   const stop = () => {
-    stopEchoWatch()
+    stopPrefs()
+    if (stopEchoWatch !== null) {
+      stopEchoWatch()
+      stopEchoWatch = null
+    }
     unwind()
   }
   /** Whether the reader's message is taking its place: the echo waiting, or the row growing where it landed. */
