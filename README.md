@@ -9,7 +9,7 @@
 源自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的会话区动效，
 并借鉴 [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) 的揭示与跟随引擎。详见 [鸣谢](#鸣谢)。
 
-[![version](https://img.shields.io/badge/version-0.3.3-D97757?style=flat&label=version)](package.json)
+[![version](https://img.shields.io/badge/version-0.3.3--dev.1-D97757?style=flat&label=version)](package.json)
 [![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1-08C?style=flat&label=dsh)](package.json)
 [![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
 
@@ -87,7 +87,7 @@ npm run bench     # 文本索引重建 vs 复用的耗时对比
 | 文档 | 说明 |
 | --- | --- |
 | [docs/DETAIL.md](docs/DETAIL.md) | 插件详情页文案 |
-| [../docs/devlog.md](../docs/devlog.md) | 逐轮改动记录（在仓库根）：改了什么、为什么、怎么验证的 |
+| [docs/devlog.md](docs/devlog.md) | 逐轮改动记录：改了什么、为什么、怎么验证的 |
 | [vendor/NOTICE.md](vendor/NOTICE.md) | 移植来源的逐文件对照，以及移植时的改动 |
 
 ## 许可

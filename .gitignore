@@ -2,8 +2,8 @@
 node_modules/
 
 # Build artifacts: rebuilt from src/ and vendor/ by `npm run build`
-dsh-chat-smooth/client.js
-dsh-chat-smooth/vendor/bundle.js
+client.js
+vendor/bundle.js
 
 # Reference clones and local tooling: not part of this plugin
 .upstream/

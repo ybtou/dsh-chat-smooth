@@ -1,5 +1,10 @@
 # devlog
 
+## 2026-12-15 · 仓库根改为插件包本体（`0.3.3-dev.1`，公开发布结构）
+
+与 `ci` 的 `6536a0a` 同目的：GitHub 仓库根直接是插件包内容，不再是外层工作区。`git mv` 把 `dsh-chat-smooth/` 下的 `docs/DETAIL.md`、`locale/`、`scripts/`、`src/`、`vendor/`、`cordis.patch.yml`、`icon.svg`、`index.js`、`package.json`、`package-lock.json`、`README.md` 移到仓库根；删除根 `AGENTS.md`；`.gitignore` 改为忽略根的 `client.js` 与 `vendor/bundle.js`；README 的 devlog 链接从 `../docs/devlog.md` 改为 `docs/devlog.md`，徽章版本改为 `0.3.3-dev.1`。外层 `docs/devlog.md` 与 `LICENSE` 不在本分支（dev 尚未合入 ci 的 MIT 提交）。
+
+**验证。** 在仓库根跑 `npm run build` 与 `npm run check` 通过。
 ## 2026-12-14 · 第三次合并 `ci` 进 `dev`：README（**合并提交**，版本仍 `0.3.3-dev.1`）
 
 **合并**：`ci` 上 `7977c95`（新增 `dsh-chat-smooth/README.md`，交代与两个上游项目的归属）合入 `dev`。
