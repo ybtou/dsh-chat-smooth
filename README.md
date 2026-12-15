@@ -9,7 +9,7 @@
 源自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的会话区动效，
 并借鉴 [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) 的揭示与跟随引擎。详见 [鸣谢](#鸣谢)。
 
-[![version](https://img.shields.io/badge/version-0.3.3--dev.1-D97757?style=flat&label=version)](package.json)
+[![version](https://img.shields.io/badge/version-0.3.3-D97757?style=flat&label=version)](package.json)
 [![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1-08C?style=flat&label=dsh)](package.json)
 [![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
 [![license](https://img.shields.io/badge/license-MIT-green?style=flat&label=license)](LICENSE)
@@ -87,8 +87,17 @@ npm run bench     # 文本索引重建 vs 复用的耗时对比
 
 `.debug/` 下是一次性的探针脚本：用无头浏览器复现宿主 DOM 结构，加载真实产物测行为。它们不入库。
 
-## 文档
+## 分支
 
+| 分支 | 定位 | 版本号 |
+| --- | --- | --- |
+| `main` | 正式版，最稳定 | `0.3.3` |
+| `dev` | 集成分支，合入已验证的 `ci` 改动 | `0.3.3-dev.N` |
+| `ci` | 日常开发，改动最频繁 | `0.3.3-ci.N` |
+
+稳定性：`main` > `dev` > `ci`。
+
+## 文档
 | 文档 | 说明 |
 | --- | --- |
 | [docs/DETAIL.md](docs/DETAIL.md) | 插件详情页文案 |

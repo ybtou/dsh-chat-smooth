@@ -1,5 +1,14 @@
 # devlog
 
+## 2026-12-15 · 建立 `main` 正式分支并发布 `0.3.3`（正式版）
+
+按用户要求新建 `main` 作为正式版分支并设为 GitHub 默认分支，稳定性 `main` > `dev` > `ci`。
+
+- 从 `dev` 的 `2566afc` 切出 `main`，`package.json` 版本去掉预发布后缀：`0.3.3-dev.1` → `0.3.3`（正式发布规则）；`package-lock.json` 用 `npm install --package-lock-only` 同步；README 版本徽章改为 `0.3.3`。
+- README 新增「分支」一节，写明三分支定位与稳定性顺序。
+- 推送 `origin main` 并将仓库默认分支改为 `main`。
+
+**验证。** 在 `main` 上 `npm run build` / `check` / `verify` / `smoke` 全过。
 ## 2026-12-15 · 第四次合并 `ci` 进 `dev`：上游移植、跟随、揭示清理与仓库根重构（**合并提交**，`0.3.3-dev.1`）
 
 **合并**：`ci` 上 8 个提交（`3038ea0` → `6536a0a`，`0.3.3-ci.2`–`ci.6`）合入 `dev`，基数 `7977c95`，`--no-ff`。
