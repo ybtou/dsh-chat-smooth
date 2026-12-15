@@ -81,7 +81,7 @@ index.js               宿主半边：只登记 bundle 行，不含逻辑
 
 ```bash
 npm run check     # 解析两个产物，不落盘
-npm run verify    # 揭示引擎 37 项 + 尾部恢复调度 7 项 + 密集流判定 12 项检查
+npm run verify    # 揭示引擎 37 项 + 尾部恢复调度 7 项 + 密集流判定 12 项 + 密集流行为 4 项检查
 npm run bench     # 文本索引重建 vs 复用的耗时对比
 ```
 

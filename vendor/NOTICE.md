@@ -40,3 +40,4 @@ repository, and the lobe-icons attribution that went with it is no longer owed.
 
 - `1e2ad39a` + `03d7e6f2`（D116）：新增 `features/chat-follow/stream-arrival.ts`；`stream-slide.ts` 改用密集流判定（平滑间隔 ≤40ms 连续两次进入密集，密集期取消并停建整列与抵消动画，单次停顿 ≥100ms 或连续两次慢增长后恢复）。除 `@dsh-claude-style/*` → `@dsh-smooth-chat/*` 的别名外与上游逐行一致。
 - `4c6e8eb7`（#596）：`scroll/submission.ts` 的 `noteBodyChanges` 改为返回本批是否武装了提交暂停；`scroll-owner.ts` 的 `noteSubmission` 在提交行增删时调用 `holds.releaseReader(conversationScroller())`；`stream-slide.ts` 的 `holdGrowth` 守卫加上 `submissionHeld()`。
+- `ebf6786c`（测试）：上游把 `dense-stream-slide.spec.mjs` 的密集流断言改为容忍帧间隔抖动（不再假设每帧落在计时阈值内，改为要求动画计数持续平台期 `longestStill >= 8` 并在停顿后恢复）。本仓库没有上游的浏览器行为测试框架，按同样的四条断言在 `scripts/check-dense-stream.mjs` 里用 Node 假 DOM 驱动真实的 `createStreamSlide` 复现；为此 `vendor/entry.ts` 多导出了 `createStreamSlide` 供离线校验（不属于客户端公开 API）。
