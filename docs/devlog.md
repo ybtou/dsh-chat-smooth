@@ -1,5 +1,23 @@
 # devlog
 
+## 2026-12-16 · 设置页改为草稿 + 保存按钮（`0.3.3-ci.9`）
+
+用户要求加一个「保存设置」按钮，改动先不生效，点保存后由用户自己重载界面。
+
+`src/91-settings.js` 把组件从即时写入改成草稿模式：`useState` 持有 draft，开关与下拉只改 draft；「保存设置」按钮一次性 `writePrefs(draft)` 写入并提示「已保存，请刷新界面使改动生效」，未保存时提示「有未保存的改动」；「恢复默认」只改 draft，仍需保存。中英文案与主题 token 样式同步更新。
+
+**验证。** `scripts/check-prefs.mjs` 增补草稿闭环：用有状态 `useState` stub 渲染设置组件，确认点击开关不写存储、不改实时 prefs，点「保存设置」才把草稿写入 localStorage 并更新 live prefs。`npm run build/check/verify/smoke` 全过。
+
+## 2026-12-16 · 验证开关重载后生效并修复 reducedMotion 持久化（`0.3.3-ci.9`）
+
+用户要求逐项确认设置页开关关闭/开启后重载真的生效。为此写了 `scripts/check-prefs.mjs`：每项开关都走「装 → api.set → 卸 → 重装 → 读存储与实际 motion/extra 列表」的闭环，覆盖五项动效、messageEnter 两值、两项性能助手、两个实验门控、reducedMotion 与系统偏好下限。
+
+**发现并修复一个真实 bug。** 原来的 `writePrefs` 在持久化时刻意 `delete stored.reducedMotion`，`loadPrefs` 又把 `prefs.reducedMotion` 写成 `media || stored.reducedMotion`，导致用户在页面里打开「减少动态效果」后重载就被忘掉：存储里没有该键，重载后回到 false，动效全部复活。这是唯一一个不能Reload生效的开关。
+
+修复：`reducedMotion` 现在和其他开关一样写入 localStorage；系统偏好改为缓存的 `systemReduced`，`motionReduced()` 返回 `systemReduced || prefs.reducedMotion`，因此系统偏好仍是下限（不会覆盖用户选择），body 的 reduced 标记也改用 `motionReduced()`；`reset()` 恢复默认值即可。
+
+**验证。** `scripts/check-prefs.mjs` 共 39 项全过：每个动效开关关→重载停、开→重载起；messageEnter 两值持久化；性能助手与其实验门控（含 body 属性）关/开重载行为；reducedMotion 开→重载全停、关→重载全起；系统偏好只作下限不写存储。已把该脚本接入 `npm run verify`。
+
 ## 2026-12-16 · 修复设置页开关圆点定位与过渡（`0.3.3-ci.9`）
 
 真机截图显示开关滑块脱离绿色轨道、点击只硬切。原因是 `.dsh-motion-settings-switch::after` 用了 `position: absolute` 但开关本身没有 `position: relative`，圆点以更外层祖先为包含块；样式也没有 `transition`。

@@ -13,7 +13,11 @@ const SETTINGS_TEXT = {
   zh: {
     nav: '对话动效',
     title: '对话动效',
-    intro: '这些开关直接作用于本插件；页面里的改动立即生效，并保存在此浏览器。',
+    intro: '这些开关直接作用于本插件。改动后点「保存设置」写入本浏览器，然后请自己刷新界面使其生效。',
+    save: '保存设置',
+    saved: '已保存，请刷新界面使改动生效。',
+    unsaved: '有未保存的改动，点「保存设置」写入。',
+    reset: '恢复默认',
     messageEnter: '消息飞入',
     grow: '原地生长',
     smoothFollow: '流式平滑跟随',
@@ -60,7 +64,11 @@ const SETTINGS_TEXT = {
   en: {
     nav: 'Chat motion',
     title: 'Chat motion',
-    intro: 'These switches apply to this plugin directly; changes take effect at once and are saved in this browser.',
+    intro: 'These switches apply to this plugin directly. After changing them, click Save settings to write them to this browser, then reload the interface yourself for them to take effect.',
+    save: 'Save settings',
+    saved: 'Saved. Please reload the interface for the changes to take effect.',
+    unsaved: 'You have unsaved changes. Click Save settings to write them.',
+    reset: 'Reset to defaults',
     messageEnter: 'Message flight',
     grow: 'Grow in place',
     smoothFollow: 'Smooth streaming follow',
@@ -164,6 +172,12 @@ const SETTINGS_STYLE = `
 .dsh-motion-settings-experiment {
   color: var(--dsw-alias-state-warn-label);
 }
+.dsh-motion-settings-saved {
+  color: var(--dsw-alias-state-success-primary);
+}
+.dsh-motion-settings-unsaved {
+  color: var(--dsw-alias-state-warn-label);
+}
 .dsh-motion-settings-switch {
   box-sizing: border-box;
   position: relative;
@@ -245,7 +259,7 @@ function mountSettingsStyles() {
 }
 
 /** One preference row, with a native checkbox carrying the switch role and state. */
-function settingsRow(key, label, checked, note, extraClass) {
+function settingsRow(key, label, checked, onChange, note, extraClass) {
   return h('label', { key, className: 'dsh-motion-settings-row' + (extraClass === undefined ? '' : ' ' + extraClass) },
     h('span', null,
       h('span', { className: 'dsh-motion-settings-label' }, label),
@@ -257,20 +271,39 @@ function settingsRow(key, label, checked, note, extraClass) {
       'aria-checked': checked,
       checked,
       className: 'dsh-motion-settings-switch',
-      onChange: (event) => writePrefs({ [key]: event.target.checked }),
+      onChange: (event) => onChange(key, event.target.checked),
     }),
   )
 }
 
 /** The plugin's own page in DSH Settings. */
 function SettingsSection() {
-  const [, setRevision] = React.useState(0)
-  React.useEffect(() => subscribePrefs(() => setRevision((current) => current + 1)), [])
+  // The saved values live in readPrefs(); edits stay in a draft until Save is
+  // pressed, so toggling a switch never changes the live page until the reader
+  // commits and reloads. Saving writes the whole draft through writePrefs().
+  const [draft, setDraft] = React.useState(() => ({ ...readPrefs() }))
+  const [status, setStatus] = React.useState('')
   React.useEffect(() => mountSettingsStyles(), [])
 
   const text = settingsText()
-  const current = readPrefs()
-  const boolRow = (key, label, note, extraClass) => settingsRow(key, label, current[key] === true, note, extraClass)
+  const saved = readPrefs()
+  const dirty = Object.keys(draft).some((key) => draft[key] !== saved[key])
+  const change = (key, value) => {
+    setDraft((current) => ({ ...current, [key]: value }))
+    setStatus('')
+  }
+  const boolRow = (key, label, note, extraClass) => settingsRow(key, label, draft[key] === true, change, note, extraClass)
+  const save = () => {
+    writePrefs(draft)
+    setStatus('saved')
+  }
+  const reset = () => {
+    setDraft({ ...DEFAULT_PREFS })
+    setStatus('')
+  }
+  const statusClass = status === 'saved'
+    ? 'dsh-motion-settings-note dsh-motion-settings-saved'
+    : dirty ? 'dsh-motion-settings-note dsh-motion-settings-unsaved' : 'dsh-motion-settings-note'
   return h('div', { className: 'dsh-motion-settings' },
     h('h2', null, text.title),
     h('p', { className: 'dsh-motion-settings-note' }, text.intro),
@@ -280,8 +313,8 @@ function SettingsSection() {
         h('span', { className: 'dsh-motion-settings-label' }, text.messageEnter),
         h('select', {
           className: 'dsh-motion-settings-select',
-          value: current.messageEnter,
-          onChange: (event) => writePrefs({ messageEnter: event.target.value }),
+          value: draft.messageEnter,
+          onChange: (event) => change('messageEnter', event.target.value),
         },
           h('option', { value: ENTER_MODES.FLY }, text.messageEnter),
           h('option', { value: ENTER_MODES.GROW }, text.grow),
@@ -295,8 +328,8 @@ function SettingsSection() {
     ),
     h('h3', null, text.perfGroup),
     h('div', { className: 'dsh-motion-settings-card' },
-      boolRow('longChatRender', text.longChatRender, current.testRenderPerf ? text.longChatEffective : text.longChatBlocked),
-      boolRow('sessionListGate', text.sessionListGate, current.testPerfBoost ? text.sessionGateEffective : text.sessionGateBlocked),
+      boolRow('longChatRender', text.longChatRender, draft.testRenderPerf ? text.longChatEffective : text.longChatBlocked),
+      boolRow('sessionListGate', text.sessionListGate, draft.testPerfBoost ? text.sessionGateEffective : text.sessionGateBlocked),
       boolRow('reducedMotion', text.reducedMotion),
     ),
     h('h3', null, text.testGroup),
@@ -309,14 +342,21 @@ function SettingsSection() {
       h('button', {
         type: 'button',
         className: 'dsh-motion-settings-button',
-        onClick: () => writePrefs({ ...DEFAULT_PREFS, reducedMotion: mediaReduced() }),
+        onClick: save,
+      }, text.save),
+      h('button', {
+        type: 'button',
+        className: 'dsh-motion-settings-button',
+        onClick: reset,
       }, text.reset),
       h('span', null, text.version + ': ' + API_VERSION),
       h('span', null, text.active + ': ' + ((globalThis.__DSH_CHAT_SMOOTH__?.extras() ?? []).join(', ') || '-')),
     ),
+    h('p', { className: statusClass, role: 'status' },
+      status === 'saved' ? text.saved : dirty ? text.unsaved : '',
+    ),
   )
 }
-
 /**
  * Register the section once the host declares the settings slot.
  * @param ctx - the Client module context.

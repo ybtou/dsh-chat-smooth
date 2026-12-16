@@ -69,7 +69,7 @@ function installMotion(ctx) {
   const body = document.body
   body.setAttribute(BODY_ATTR, '')
   const syncMotionMark = () => {
-    if (prefs.reducedMotion) body.setAttribute(MOTION_ATTR, 'reduced')
+    if (motionReduced()) body.setAttribute(MOTION_ATTR, 'reduced')
     else body.removeAttribute(MOTION_ATTR)
   }
   const syncRenderPerfMark = () => {
@@ -204,7 +204,7 @@ function installMotion(ctx) {
 
   const media = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null
   const onMedia = () => {
-    prefs.reducedMotion = mediaReduced() || readStoredPrefs().reducedMotion === true
+    refreshSystemReduced()
     syncMotionMark()
     syncRenderPerfMark()
     reconcile()
@@ -222,7 +222,7 @@ function installMotion(ctx) {
   const api = {
     prefs: () => ({ ...readPrefs() }),
     set: (patch) => writePrefs(patch),
-    reset: () => writePrefs({ ...DEFAULT_PREFS, reducedMotion: mediaReduced() }),
+    reset: () => writePrefs({ ...DEFAULT_PREFS }),
     motions: () => Array.from(running.keys()),
     extras: () => Array.from(extras.keys()),
     version: API_VERSION,

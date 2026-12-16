@@ -40,7 +40,7 @@
     "build": "node scripts/build-vendor.mjs && node scripts/build.mjs",
     "check": "node scripts/build-vendor.mjs --check && node scripts/build.mjs --check",
     "smoke": "node scripts/smoke.mjs",
-    "verify": "node scripts/check-reveal.mjs && node scripts/check-tail-restore.mjs && node scripts/check-stream-arrival.mjs && node scripts/check-dense-stream.mjs && node scripts/check-perf.mjs",
+    "verify": "node scripts/check-reveal.mjs && node scripts/check-tail-restore.mjs && node scripts/check-stream-arrival.mjs && node scripts/check-dense-stream.mjs && node scripts/check-perf.mjs && node scripts/check-prefs.mjs",
     "bench": "node scripts/bench-reveal.mjs"
   },
   "devDependencies": {

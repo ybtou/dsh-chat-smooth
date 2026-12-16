@@ -68,7 +68,7 @@ const DEFAULT_PREFS = {
   testPerfBoost: true,
   /** Test: the aa84736 render-cache/CV migration set, covering long-chat and :has() removal. */
   testRenderPerf: true,
-  /** The reader's system choice, resolved here so a caller asks one question. */
+  /** The reader's own reduced-motion choice; the system setting is a separate floor. */
   reducedMotion: false,
 }
 
@@ -81,8 +81,16 @@ const RENDER_PERF_ATTR = 'data-dsh-motion-render-perf'
 const prefs = { ...DEFAULT_PREFS }
 const prefListeners = []
 
+/** Cached system preference: hot paths ask this on every frame, so it is refreshed on load and on change. */
+let systemReduced = false
+
+function refreshSystemReduced() {
+  systemReduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  return systemReduced
+}
+
 function mediaReduced() {
-  return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  return systemReduced
 }
 
 function readStoredPrefs() {
@@ -99,13 +107,14 @@ function readStoredPrefs() {
 }
 
 function loadPrefs() {
+  refreshSystemReduced()
   const stored = readStoredPrefs()
   for (const key of Object.keys(DEFAULT_PREFS)) {
     if (typeof stored[key] === typeof DEFAULT_PREFS[key]) prefs[key] = stored[key]
   }
-  // The media query is the floor: a page that asks for no motion gets none of
-  // it, whatever the stored choice says.
-  prefs.reducedMotion = mediaReduced() || stored.reducedMotion === true
+  // The stored flag is the reader's own switch. The system choice is applied
+  // by motionReduced() as a floor, so it never overwrites what they chose.
+  prefs.reducedMotion = stored.reducedMotion === true
   return prefs
 }
 
@@ -115,18 +124,16 @@ function readPrefs() {
 
 /** Whether the reader asked for no animation: every motion reads this one answer. */
 function motionReduced() {
-  return prefs.reducedMotion
+  return systemReduced || prefs.reducedMotion === true
 }
 
 function writePrefs(patch) {
   Object.assign(prefs, patch)
   // The whole answer is stored, not the patch: a page that changed one motion
-  // and was reloaded must keep the motions it changed before it. The reduced
-  // choice is derived from the media query too, so it is not persisted.
-  const stored = { ...prefs }
-  delete stored.reducedMotion
+  // and was reloaded must keep the motions it changed before it, including the
+  // reader's own reduced-motion switch.
   try {
-    window.localStorage.setItem(PREFS_KEY, JSON.stringify(stored))
+    window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs))
   } catch {
     // A denied write leaves the change in force for this page; the next page
     // reads the stored answer, which is the one worth persisting.
