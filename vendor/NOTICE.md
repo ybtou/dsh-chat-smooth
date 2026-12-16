@@ -40,3 +40,29 @@ repository, and the lobe-icons attribution that went with it is no longer owed.
 
 - `1e2ad39a` + `03d7e6f2`（D116）：新增 `features/chat-follow/stream-arrival.ts`；`stream-slide.ts` 改用密集流判定（平滑间隔 ≤40ms 连续两次进入密集，密集期取消并停建整列与抵消动画，单次停顿 ≥100ms 或连续两次慢增长后恢复）。除 `@dsh-claude-style/*` → `@dsh-smooth-chat/*` 的别名外与上游逐行一致。
 - `4c6e8eb7`（#596）：`scroll/submission.ts` 的 `noteBodyChanges` 改为返回本批是否武装了提交暂停；`scroll-owner.ts` 的 `noteSubmission` 在提交行增删时调用 `holds.releaseReader(conversationScroller())`；`stream-slide.ts` 的 `holdGrowth` 守卫加上 `submissionHeld()`。
+- `ebf6786c`（测试）：上游把 `dense-stream-slide.spec.mjs` 的密集流断言改为容忍帧间隔抖动（不再假设每帧落在计时阈值内，改为要求动画计数持续平台期 `longestStill >= 8` 并在停顿后恢复）。本仓库没有上游的浏览器行为测试框架，按同样的四条断言在 `scripts/check-dense-stream.mjs` 里用 Node 假 DOM 驱动真实的 `createStreamSlide` 复现；为此 `vendor/entry.ts` 多导出了 `createStreamSlide` 供离线校验（不属于客户端公开 API）。
+
+### 增量对齐（2026-12-15，上游 master `2e1d5202` 的性能优化）
+
+- `951b5776` + `0808f5e3`（engine）：`batch-select.ts`、`bus.ts`、`match-plan.ts` 取上游最新版（仅别名替换）；`chat-dom.ts`、`host-seats.ts` 按上游最终形态手工适配到本地精简版（`SeatReset` / `registerSeatReset` 用 `WeakRef` 登记，`closeHostSeats` 调 `resetSeats`，`cacheFirstMatch` 改状态对象，另把本地 `createProcessTurnReader` 的 flows Map 一并登记）。未移植同提交的 `scheduler.ts`（本地无整页 scheduler）。
+- `0410804e`（shared）：`shared/motion.ts`、`shared/swapping-text.ts` 取上游最新版（别名替换）；`shared/swapping-text.css` 取上游最新版并保留本地页面印章 `data-dsh-smooth-chat`。同提交的水波纹/effort/mascot/reasoning-stream 未移植。
+- `5a3da47a`（caret、chat-wait）：`features/caret/{caret.ts,caret-measure.ts,caret.css}`、`features/chat-wait/{chat-wait.ts,wait-loader.ts}` 取上游最新版（别名/印章替换）。新增 `core/page-visibility.ts` 本地精简实现（仅 `pageHidden`/`subscribePageHidden`，懒挂 `visibilitychange`，不带上游 `ASLEEP_ATTR` 与 `engine/notify` 依赖）。同提交的 chat-reveal/composer/chat-send/message-fold 部分未移植。
+- `6cf55555`（wait-loader）：随上游最新版带入 `resyncWaitLoader` 的 `state.handOvers += 1`。
+- `e28a1506`（chat-reveal/sodium）未移植：本地揭示引擎为自研 `src/70/71`，已有三阶段批量读色与按帧发布；慢帧处理与本地设计相反。
+
+### 增量对齐（2026-12-16，长对话性能助手，适配 DSH 0.3.0-rc.2）
+
+- 来源：[AlLHHH/dsh-perf-boost](https://github.com/AlLHHH/dsh-perf-boost)（MIT，Copyright (c) 2026 AlL；本仓库参考的版本 `360ea42` / 0.2.5）。
+- `src/86-long-chat.js`：长对话省渲染。参考其「容器挂 class、子项交给 CSS」的 `content-visibility: auto` + `contain-intrinsic-size` 做法，重写为按 0.3.0-rc.2 的聊天列 `[data-chat-flow]` 与顶层行 `[data-chat-flow-key]`（含 `[data-slot="conversation.chat.flow"]` 槽位锚点）选取；仅 ≥24 行时生效，末尾 4 行与 `aria-busy` 行保持渲染，`pre` 单独 300px 估算；平均高度取前 30 行实测。
+- `src/89-session-gate.js`：会话列表节流。参考其 `sessions.list` 的 `set` 门控思路，按 0.3.0-rc.2 的 `SessionListState`（`ids`、`byId`、`phase`、`projectionsBySession`）与 `SessionSummary` 字段重写：比较可见字段（忽略 `projectionValues`，`retainedBy` 按值浅比较），纯投影变化最多 1 秒 flush 一次，可见变化立即发布；`getSnapshot` 在有待发状态时返回待发值，卸载时恢复原方法。未照搬其 `__dpbGate` 兼容判断以外的旧字段。
+- `src/35-idle.js`：空闲调度。参考其 `idleRun` 的 `requestIdleCallback` + 超时兜底、滚动与 `longtask` 后 250ms 让路、流式时最多推迟 6 次（约 9 秒）再执行；本插件版本额外登记定时器与 idle 句柄，卸载时可全部取消，并改用本插件的 `reportError`。
+- 未移植 dsh-perf-boost 的全局 `requestAnimationFrame`/`setInterval` 接管、媒体懒加载、后台回收内存与大会话预热（超出本插件范围，且全局接管会与动效帧管线冲突）。
+
+
+## 长对话与代码块渲染（2026-12-16，适配 DSH 0.3.0-rc.2）
+
+本轮性能实现参考了以下三个 MIT 项目（仅参考思路并针对本插件重写，未整包拷贝其运行时代码）：
+
+- [TWFU-wcy/dsh-scroll-boost](https://github.com/TWFU-wcy/dsh-scroll-boost) 0.8.8（MIT）：逐行真实内容盒高度与宽度桶缓存、ResizeObserver 校正、批量读写与空闲分片、长思考正文按块跳过、PTC 过程组按 step 跳过、流式正文仅 contain: layout、未虚拟化轨迹表的静态规则。对应 `src/86-long-chat.js`。未搬其第三方插件白名单、设置面板、will-change 合成提示与通用容器盲猜。
+- [jipika/dsh-plugin-polish](https://github.com/jipika/dsh-plugin-polish) 0.7.0（MIT）：parentState 的 :has() 消除思路与 composer 的 contain: style。对应 `src/85-md-theme.js` 的 `table[data-dsh-motion-has-thead]` 标记与 `src/05-styles.js` 的 composer 规则。未搬其主题、拖拽与 motionScale。
+- [awa-123-cw/dsh-webui-perf](https://github.com/awa-123-cw/dsh-webui-perf) 0.1.0（package.json 声明 MIT）：仅作代码块渲染优化的对照，未直接复制运行时代码。其补丁中的未闭合围栏增量解析、流式增量高亮与视口门控在 DSH 0.3.0-rc.2 已由宿主实现；其「大代码块 content-visibility / 延迟高亮」思路体现在 `src/86-long-chat.js` 对代码块 `pre` 的分块跳过。highlight / KaTeX / settled-Markdown 的私有结果缓存与源码补丁无法从客户端插件安全触达，未迁移。

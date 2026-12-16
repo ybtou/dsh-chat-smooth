@@ -13,6 +13,8 @@
  */
 
 const MD_THEME_STYLE_ID = 'dsh-motion-md-theme'
+/** Set on a chat table that has a thead. Replaces the table:has(thead) selector. */
+const MD_TABLE_HEAD_ATTR = 'data-dsh-motion-has-thead'
 
 /**
  * The tokens the two parts below read.
@@ -77,7 +79,7 @@ body[${BODY_ATTR}] code:not(pre code) {
 /* The table frame: the host's half-pixel row separator, rounded like the code block.
    border-box keeps the border inside the 100% width — a content-box frame stands a
    border wider than the row, and the right edge gets cropped. */
-body[${BODY_ATTR}] ${DOM.CHAT_FLOW} table {
+body[${BODY_ATTR}]:not([${RENDER_PERF_ATTR}]) ${DOM.CHAT_FLOW} table {
   border-spacing: 0 !important;
   border-collapse: collapse !important;
   width: max-content !important;
@@ -92,7 +94,15 @@ body[${BODY_ATTR}] ${DOM.CHAT_FLOW} table {
    rectangle and shows its square corner outside a rounded border otherwise. Clip
    rather than hidden, for the same reason as the fence — a wide table still scrolls
    in the host's own wrapper, and hidden would make this the scroll container. */
-body[${BODY_ATTR}] ${DOM.CHAT_FLOW} table:has(thead) {
+body[${BODY_ATTR}][${RENDER_PERF_ATTR}] ${DOM.CHAT_FLOW} table[${MD_TABLE_HEAD_ATTR}] {
+  border: 0.5px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.2));
+  border-radius: 16px;
+  overflow: clip;
+  background-clip: padding-box;
+  width: 100% !important;
+  max-width: var(--dsh-chat-content-width, 100%) !important;
+}
+body[${BODY_ATTR}]:not([${RENDER_PERF_ATTR}]) ${DOM.CHAT_FLOW} table:has(thead) {
   border: 0.5px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.2));
   border-radius: 16px;
   overflow: clip;
@@ -113,6 +123,40 @@ body[${BODY_ATTR}] ${DOM.CHAT_FLOW} thead td {
 }
 `
 
+/**
+ * Mark a table with thead instead of asking CSS to evaluate :has(thead).
+ *
+ * :has() is paid for in invalidation scope: every child inserted under its
+ * subject re-runs the match. Here the subject is only a table, but moving the
+ * fact to a class-like attribute removes that work entirely, the same idea as
+ * dsh-plugin-polish's parentState engine (which rewrites :has rules on the
+ * scroll container, where the invalidation scope is thousands of nodes).
+ */
+function markMarkdownTables() {
+  let tables = []
+  try { tables = Array.from(document.querySelectorAll(DOM.CHAT_FLOW + ' table')) } catch { return }
+  for (const table of tables) {
+    let hasHead = false
+    try { hasHead = table.tHead !== undefined ? table.tHead !== null : table.querySelector('thead') !== null } catch { hasHead = false }
+    if (hasHead) table.setAttribute(MD_TABLE_HEAD_ATTR, '')
+    else table.removeAttribute(MD_TABLE_HEAD_ATTR)
+  }
+}
+
+function markdownMutationRelevant(records) {
+  for (const record of records) {
+    for (const node of record.addedNodes) {
+      if (node === null || node === undefined || node.nodeType !== 1) continue
+      try {
+        if (node.tagName === 'TABLE' || node.tagName === 'THEAD' || node.tagName === 'TBODY') return true
+        if (typeof node.querySelector === 'function' && node.querySelector('table, thead, tbody') !== null) return true
+        if (typeof node.closest === 'function' && node.closest('table') !== null) return true
+      } catch { /* ignore */ }
+    }
+  }
+  return false
+}
+
 /** Mount the markdown theme; the plugin's teardown takes it off again. */
 function mountMarkdownTheme() {
   const existing = document.getElementById(MD_THEME_STYLE_ID)
@@ -121,7 +165,16 @@ function mountMarkdownTheme() {
   style.id = MD_THEME_STYLE_ID
   style.textContent = MD_THEME
   document.head.appendChild(style)
+  markMarkdownTables()
+  let stopWatch = null
+  if (typeof subscribeMutations === 'function') {
+    stopWatch = subscribeMutations(document.body, { childList: true, subtree: true }, (records) => {
+      if (markdownMutationRelevant(records)) markMarkdownTables()
+    })
+  }
   return () => {
+    if (stopWatch !== null) stopWatch()
+    for (const table of document.querySelectorAll('[' + MD_TABLE_HEAD_ATTR + ']')) table.removeAttribute(MD_TABLE_HEAD_ATTR)
     style.remove()
   }
 }

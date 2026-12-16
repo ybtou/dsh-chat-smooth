@@ -1,5 +1,104 @@
 # devlog
 
+## 2026-12-16 · 合并 `ci` 进 `dev`：长对话渲染优化、设置页与性能助手；版本线抬到 `0.3.4`（**合并提交**，`0.3.4-dev.1`）
+
+**合并**：`ci` 上 6 个提交（`20df350` → `3aac0fc`，`0.3.3-ci.2`–`ci.9` 之间的后续改动）合入 `dev`，
+基数 `2566afc`，`--no-ff`。各提交自身的记录见下面 `ci` 的 6 条；本条只记合并本身。
+
+**版本**：基数 `0.3.3` → `0.3.4`，按 `dev` 分支规则写成 `0.3.4-dev.1`。冲突处原为
+`0.3.3-dev.1` 与 `0.3.3-ci.9`，合并时按用户指定的新基数定，lockfile 用 `npm install --package-lock-only` 同步。
+README 徽章同步为基版本 `0.3.4`（不带预发布后缀，以 `package.json` 为准）。
+
+**冲突**：`README.md`、`package.json`、`package-lock.json`、本文件四处；源码 33 个文件全部自动合入。
+本文件里 `ci` 的 6 条记录在前（更新在上），`dev` 独有、`ci` 没有的上次合并记录保留在它们之后。
+
+**验证。** 在仓库根跑 `check` / `build` / `verify` / `smoke` 全绿；真机表现以用户实测为准。
+
+## 2026-12-16 · 修复设置页开关圆点定位与过渡（`0.3.3-ci.9`）
+
+真机截图显示开关滑块脱离绿色轨道、点击只硬切。原因是 `.dsh-motion-settings-switch::after` 用了 `position: absolute` 但开关本身没有 `position: relative`，圆点以更外层祖先为包含块；样式也没有 `transition`。
+
+`src/91-settings.js` 给开关自身加 `position: relative`、去掉会吃掉伪元素位置的 `padding`，把伪元素固定在 `top: 2px; left: 2px`，并为轨道背景和滑块 `transform` 加 180ms 过渡；焦点态保留 `focus-visible` outline。颜色仍走 DSH 主题 token。
+
+`npm run build/check/verify/smoke` 全过。热重载后真机截图确认滑块都在轨道内，滚动时跟随行一起移动，点击“行淡入淡出”能即时切换状态。
+
+## 2026-12-16 · 添加 DSH 设置页与测试性优化开关（`0.3.3-ci.9`）
+
+用户要求在 DSH 设置侧栏加入本插件入口，暴露各项功能开关，并把今天两次性能优化提交做成测试性优化开关。只改 `ci` 工作树。
+
+**接入事实。** 已安装 DSH 0.3.0-rc.2 的 `@deepseek-ai/dsh-client-ui-settings` 说明和 `src/client/contract/slots.ts` 确认：功能设置页注册 `settings.section` list 条目（`id`/`order`/`label`），页面由 shell 的 `settings.section.view` Factory 渲染；侧栏设置外壳由 `ui-settings-general` 提供，插件没有单独的侧栏入口 slot。图标可用 `settings.section.icon`，本插件未注册，使用默认图标。
+
+**改动。** 新增 `src/91-settings.js`：注册 `settings.section` 条目 `dsh-chat-smooth`，用本插件自己的轻量 React 控件（checkbox 带 `role="switch"` / `aria-checked`，消息入口用 select）展示六项动效、`longChatRender`、`sessionListGate`、`reducedMotion` 和两个实验开关，另有恢复默认、版本、当前助手。`package.json` 的 `dsh.client.inject` 增加 `@deepseek-ai/dsh-client-ui-settings-general`，保证设置 slot 声明先于本插件。`90-install.js` 装配时挂载设置样式与页面注册，卸载时一并清理。
+
+**测试性门控。** 新增 `testPerfBoost`（对应 `9416233`，门控 `sessionListGate`）和 `testRenderPerf`（对应 `aa84736`，门控 `createLongChatRender()` 与 body 上的 `data-dsh-motion-render-perf`）。CSS 的逐行/分块内容可见性、流式 `contain: layout`、composer `contain: style` 都只在 body 带该属性时生效；表格主题在该属性缺失时才用回 `table:has(thead)`，属性存在时继续用 JS 维护的 `table[data-dsh-motion-has-thead]`。两个实验开关默认开启，因此当前行为不变。
+
+**验证。** `npm run build`（21 片段）→ `npm run check` → `npm run verify` 共 100 项（37+7+12+4+40）→ `npm run smoke`（含设置页注册和渲染）全过。尚未在真机 DSH 设置侧栏人工点开确认可见性与主题一致性；构建产物已由热重载链路加载，但页面截图/交互未做。
+
+## 2026-12-16 · 参考 dsh-plugin-polish / dsh-scroll-boost / dsh-webui-perf 重写长对话与代码块渲染（`0.3.3-ci.9`）
+
+用户选定三个参考仓库，要求把主线程与代码块渲染优化迁移进本插件、按 DSH 0.3.0-rc.2 适配。只改 `ci` 分支。
+
+**0.3.0-rc.2 事实（读 `resources/app/node_modules/@deepseek-ai` 源码核对）：**
+- `CodeBlock.tsx` 已有 `useViewportHighlighting`（首次进入视口才激活高亮）与 `StreamingHighlightSession`（流式按行增量高亮）；`incremental.ts` 已有未闭合围栏增量解析。`highlight.ts` / `katex.tsx` / `MarkdownText.tsx` 没有结果缓存；已落定的 CodeBlock 进入视口后仍在 render 里同步 `codeToHtml`。
+- `ChatView` 的 flowItem 没有 `content-visibility`。`ReasoningRow` 根有 `data-variant="think"` + `data-state="running"|"ok"`，展开正文是 `[data-markdown-variant="compact"]`；`ChatGroupSeat` 有 `[data-step-process-content][data-chat-flow]`，直接子 step 带 `data-chat-flow-key`；代码块 body 是 `[data-code-block-content] > pre`。
+- 轨迹表有 `data-record-index` / `data-turn-start` / `data-terminal-request-boundary` / `data-request-only` / `data-collapsed-summary`，虚拟化时出现 `[data-virtual-spacer]`。
+- rc.2 的 `react/jsx-runtime` 对外是 `__toESM` 生成的只读 getter 副本（`runtime.jsx = ...` 在严格模式下抛错），不能靠替换 `jsx`/`jsxs` 包装导出的 `CodeBlock`；这条路已试后撤销。
+
+**改动。**
+- `src/86-long-chat.js` 重写为 scroll-boost 核心的 rc.2 适配版：行级 `data-dsh-motion-row` 用逐行实测内容盒高度（减去 padding/border，字面量写 `contain-intrinsic-block-size`），按 `data-chat-flow-key`（或 anchor/node/group key）+ 16px 宽度桶缓存在 localStorage；ResizeObserver 只读 `contentRect`，把写入推迟到下一帧（避免 RO loop），列宽变化解钉并在 180ms 后重扫；`requestAnimationFrame` 近视口快扫 + 8ms 空闲分片（每片 ≤60 行），滚动/长任务让路；canvas/iframe/video/audio/编辑器/终端/`aria-live`/可编辑/sticky/fixed/table 行跳过。行门槛从 24 条降到 1 条：rc.2 会分页历史，极长会话也可能只剩 9 个顶层行，真实高度逐行钉高不再需要“足够长”才划算。
+- 同一文件的块级部分：长思考正文（`[data-variant="think"] [data-markdown-variant="compact"]`）按直接块、PTC 过程组按 step 分块（均实测内容盒高度、字面量钉高、ResizeObserver 校正、增量补新 step、根重建解钉）；已落定代码块的 `pre` 单独成块（≥120px，减 padding，对应 webui-perf 的代码块 content-visibility 思路）。流式思考正文不钉块，CSS 给 `contain: layout`；`data-state`/`data-streaming` 翻转触发重扫。未虚拟化轨迹表由 `body[data-dsh-motion-traj-static]` 门控的静态规则只跳 `td:last-child`。
+- `src/35-idle.js`：`createIdleScheduler(options)` 新增 `waitForStreaming: false`，长对话扫描不再因为运行中就等待（行/块钉高可安全在流式中建立，RO 校正高度）。
+- `src/05-styles.js`：移除旧的列级平均高度规则，改为 `[data-dsh-motion-row]` / `[data-dsh-motion-chunk]` 的 `content-visibility:auto` 回退占位、流式思考正文 `contain:layout`、未虚拟化轨迹表静态规则、composer `contain:style`（只用 style）。
+- `src/85-md-theme.js`：`table:has(thead)` 改为 `table[data-dsh-motion-has-thead]`，由 JS 在挂载时与新增表格 mutation 后维护（参考 dsh-plugin-polish 的 parentState）。
+- `src/00-scope.js` / `src/90-install.js`：`longChatRender` 保持由 `createLongChatRender()` 接管；未新增开关。
+- 版本 `0.3.3-ci.9`；package-lock、README 徽章、README 鸣谢与结构、`docs/DETAIL.md`、`vendor/NOTICE.md` 同步。
+
+**验证。** `npm run build`（20 片段）→ `npm run check` → `npm run verify` 共 97 项（37+7+12+4+37；`scripts/check-perf.mjs` 37 项，Node 假 DOM + 真定时器，覆盖逐行钉高/宽度桶/卸载、500 行跨分片重排、画布护栏、推理块与 PTC step 分块、流式不钉块、代码块 pre 分块、:has 替换、会话列表节流）→ `npm run smoke` 全过。**在真机 0.3.0-rc.2（DSH NEXT 进程，window 0.3.0-rc.2）上，宿主热重载实际加载了本轮的中间版本**：localStorage 的 `dsh-chat-smooth:render-cache.v1` 写入了逐行高度（例如 `assistant-step50:12` = 3002px、`turn-tail50` = 33px、`input-message…` = 146px、`process…` = 315px）和 PTC step 分块；第一次运行时日志出现 `ResizeObserver loop completed with undelivered notifications`，改为下一帧写回后不再出现（日志中最后一次为 04:18Z）。最终去掉 codeBlockLazy 的版本也在 04:54:10Z 构建后由宿主热重载加载（localStorage 在 04:54:21Z 重写 render-cache，且不再写 codeBlockLazy 的 probe 键）。**未做概率化长会话帧耗时 A/B**；代码块 pre 分块只在假 DOM 测试中验证，当前可见会话没有可测的大代码块。
+
+
+## 2026-12-16 · 搬入 dsh-perf-boost 的三项长对话性能助手，适配 DSH 0.3.0-rc.2（`0.3.3-ci.8`）
+
+用户选定上一条评估里优先级最高的三项：`content-visibility` 长对话省渲染、会话列表节流、空闲调度让路。参考 [AlLHHH/dsh-perf-boost](https://github.com/AlLHHH/dsh-perf-boost)（MIT，Copyright (c) 2026 AlL，参考版本 `360ea42` / 0.2.5），只搬思路与必要实现，未搬其全局 rAF/定时器接管、媒体、回收与预热。
+
+**0.3.0-rc.2 事实（读 `resources/app/node_modules/@deepseek-ai` 源码核对，版本 0.3.0-rc.2）：**
+- 聊天列为 `[data-chat-flow]`；顶层行带 `data-chat-flow-key`，直接位于列下或位于 `[data-slot="conversation.chat.flow"]` 槽位锚点内（`ChatView.tsx` 260 行、`ChatNodeSeat.tsx` 167 行、`scoped-slots.tsx` 1442 行）。
+- 流式标记仍是 `[data-streaming]`（`AssistantMarkdown.tsx` 150 行），运行行 `[data-chat-running]`（`RunningStatus.tsx` 37 行）；`aria-busy` 只出现在 CompactionItem / TurnNavigator / InputBar，不在普通行上。
+- `sessions.list` 是 `SnapshotStore<SessionListState>`，形状 `{ ids, byId, phase, projectionsBySession }`（`service.ts` 62–70、282 行）；每行 `SessionSummary` 含 `id/title/displayTitle/cwd/parentId/origin/formatStatus/running/retainedBy/blank/updatedAt/projectionValues`（`service.ts` 32–60 行）。`projectList()` 每次投影更新都 `this.list.set(...)`（728 行）；`projectionsBySession` 只被少数子代理/工作流面板读取，侧栏行读 `ids/byId/phase` 与各 summary 字段。
+
+**改动。**
+- 新增 `src/35-idle.js`：`createIdleScheduler()`，`requestIdleCallback`（timeout = delay+1200）或 `setTimeout` 兜底；`scroll` 与 `PerformanceObserver(longtask)` 记忙，250ms 内不执行；流式（`[data-streaming]` 或 `[data-chat-running]`）时最多推迟 6 次 × 1.5s；所有定时器与 idle 句柄登记，dispose 全清。
+- 新增 `src/86-long-chat.js`：`createLongChatRender()`。`conversationColumn()` 的顶层行 `[data-chat-flow-key]` ≥24 时给列设 `data-dsh-motion-cv` 与 `--dsh-motion-cv-size`（前 30 行实测平均高度，下限 48px，默认 220px）；已标记且列未换则跳过。每 2.5s 一次空闲巡检；卸载移除属性/变量、清 interval 与调度器。
+- 新增 `src/89-session-gate.js`：`createSessionListGate(ctx)` 通过 `ctx.get('sessions').list` 拿 store；包装 `set`/`getSnapshot`。`sameSessionListVisible` 比较 `phase`、`ids`、`byId` 各行的可见字段（忽略 `projectionValues`，`retainedBy` 按值浅比较）；可见变化立即 `rawSet`，纯投影变化暂存并在最多 1s 后 flush 最新值；待发期间 `getSnapshot()` 返回待发值，保证 controller 的读改写（`publishRetention`、`projectList`）不基于旧快照。store 不存在时每秒重试最多 10 次；dispose 先 flush 再恢复原方法。若已有 `__dpbGate`（dsh-perf-boost 已接管）则不再包装。
+- `src/05-styles.js` 增加 `body[data-dsh-motion-smooth] [data-dsh-motion-cv] > [data-chat-flow-key]`（含槽位锚点一层）的 `content-visibility:auto; contain-intrinsic-size:auto var(--dsh-motion-cv-size,220px)`；末尾 4 行与 `aria-busy="true"` 行 `content-visibility:visible`；`pre` 单独 `content-visibility:auto; contain-intrinsic-size:auto 300px; overflow-anchor:none`。
+- `src/00-scope.js` 新增默认开的两项开关 `longChatRender`、`sessionListGate`；`src/90-install.js` 加 `extras` 映射与 `reconcileExtras()`（不随 `prefers-reduced-motion` 关闭），API 增加 `extras()`，卸载时停止。
+- 版本 `0.3.3-ci.8`；`package.json` 的 `verify` 追加 `scripts/check-perf.mjs`；README / DETAIL / NOTICE 更新（鸣谢加入 dsh-perf-boost）。
+
+**验证。** 新增 `scripts/check-perf.mjs`（14 项，Node 假 DOM + 真定时器）：短列不标记、长列标记且占位为实测均值 101px、卸载清标记与高度、流式期间不扫描；`sameSessionListVisible` 对投影变化返回 true、标题/顺序变化返回 false；纯投影 set 被暂存且 `getSnapshot` 返回待发值、1 秒后 flush 一次、可见变化立即发布、卸载 flush 并恢复方法。`npm run build`（`client.js` 20 片段）后 `check` / `verify`（37+7+12+4+14=74 项）/ `smoke` / `bench` 全过。**未在真机 0.3.0-rc.2 页面实测**：`content-visibility` 与跟随/尾部恢复的交互、侧栏 1 秒延迟的观感需刷新后验证。
+
+
+## 2026-12-15 · 移植上游 `2e1d5202` 的性能优化（engine / shared / caret / chat-wait），`0.3.3-ci.7`
+
+上游 `ebf6786c` 之后新增的提交里，和本插件 vendor 实际在跑的文件有关的全部搬入（`951b5776`、`0808f5e3`、`0410804e`、`5a3da47a`、`6cf55555`）；只做在 `ci`。
+
+- **engine（`951b5776` + `0808f5e3`）**：`batch-select.ts` 的 quiet/containment/bodySelections 改为按需分配，新增 `normalizeAttributeFilter` 在订阅时预小写并缓存；`bus.ts` 的 `additionsOf` 改为订阅者读取时才计算（`batchOriginBySelected` 把过滤切片关联回原始批次），动态过滤与 marker watcher 同步更新 `normalizedFilter`；`match-plan.ts` 的 `pruneRemoved` 对已断连节点直接移除；`host-seats.ts` 新增 `SeatReset` / `registerSeatReset`（`WeakRef` 登记），`closeHostSeats` 调 `resetSeats()` 释放 `cacheFirstMatch` 与新增的 process-turn reader 缓存；`chat-dom.ts` 的列缓存改为可 `reset()` 的对象并登记。这三个与上游基线逐字一致的文件直接取上游最新版（仅别名替换）；本地精简版 `host-seats.ts` / `chat-dom.ts` 按上游最终形态手工适配。`scheduler.ts` 部分未搬（本地没有整页 scheduler）。
+- **shared（`0410804e`）**：`shared/motion.ts` 的 `easeValueAt` 改为 128 项反查表 + 2 步牛顿迭代，窄区间二分兜底（文件其余部分随上游最新版带回 `withoutTransition`）；`swapping-text.ts` 保存/清理 `gapTimer`，`setSwappingText` 打 `data-swapping`、结束与 `halt` 时移除；`swapping-text.css` 的 `will-change` 收窄到 `.dsh-claude-swap-label[data-swapping] .dsh-claude-swap-copy`（保留本地印章 `data-dsh-smooth-chat`）。
+- **caret（`5a3da47a`）**：`caret-measure.ts` 用 WeakSet 记已测字体族并加 `resetMeasuredFamilies`；`caret.ts` 缓存 `blinkAnim` 与上次 transform/height，几何与裁剪移入 read 阶段、仅在坐标变化时重置闪烁，`will-change` 与闪烁动画只在可见态生效，prefs 变化时重置字体测量；`caret.css` 同步。
+- **chat-wait（`5a3da47a` + `6cf55555`）**：`wait-loader.ts` 用 `state.activeAnims` 直接取消动画、不再遍历 `getAnimations()`；`open()` 返回动画数组并在全部 finished 后释放 `fill: both`；`morph` 记录 `activeAnims`；`releaseWaitLoader` 也 drop；`resyncWaitLoader` 加 `state.handOvers += 1`。`chat-wait.ts` 的 1 秒时钟在 `pageHidden()` 时暂停，恢复可见时 `sync()`。新增 `vendor/src/core/page-visibility.ts` 本地精简实现（仅 `pageHidden` / `subscribePageHidden`，首个订阅者懒挂 `visibilitychange` 监听；不带上游 `ASLEEP_ATTR` 与 `engine/notify`）。
+- **评估后未动**：`e28a1506` 改的是上游自研 `chat-reveal` 与 `sodium` 主题。本地揭示引擎是自研 `src/70/71`，已实现三阶段批量读色（840 spans 实测 5.27ms → 1.38ms）与按帧发布；它的“连续慢帧暂停逐字淡入”与本地 `src/71-reveal.js` 的显式设计相反（本地选择慢帧照常推进、由后续帧偿还），不改。其余提交（模型菜单、turn-nav、host、主题字体）与本插件无关。
+- 版本 `0.3.3-ci.7`，`package-lock.json` 与 README 徽章同步。
+
+**验证（本地，不是真机）。** `npm run build` / `check` / `verify`（60 项）/ `smoke` 全过；额外用 esbuild 转译 `shared/motion.ts` 对 6 条曲线各 201 点与 60 步二分参考比对，`easeValueAt` 最大误差 7.7e-8。未真机实测。
+
+
+## 2026-12-15 · 移植上游 `ebf6786c`：密集流行为用例容忍帧间隔抖动（三分支同步）
+
+上游 `ebf6786c` 只改测试 `dense-stream-slide.spec.mjs`：密集流断言从「创建动画数 ≤2 且末帧等于 created」改为「动画计数出现持续平台期 `longestStill >= 8`，且停顿后恢复」。本仓库没有上游 `packages/testing` 浏览器行为框架，故在本地以 Node 假 DOM 复现等价校验。
+
+- 新增 `scripts/check-dense-stream.mjs`：从构建产物 `vendor/bundle.js` 取出真实的 `createStreamSlide`，用手动时钟与 `ResizeObserver` 驱动 24 帧密集增长（每帧 +12px、宿主 pin 到底部、间隔 16.67ms），统计 `flow.animate` 调用次数；随后暂停 400ms 再增长一次。四条断言与上游一致：早段有滑动、密集期计数平台 ≥8 帧、密集期列为 0 位移、停顿后恢复滑动（2 → 3 次动画、12px）。
+- `vendor/entry.ts` 增加 `export { createStreamSlide }` 供离线校验（不属于客户端公开 API）；`package.json` 的 `verify` 追加该脚本，README 同步。
+
+**验证。** `npm run build` / `check` / `verify`（37 + 7 + 12 + 4 = 60 项）全过。
+
 ## 2026-12-15 · 第四次合并 `ci` 进 `dev`：上游移植、跟随、揭示清理与仓库根重构（**合并提交**，`0.3.3-dev.1`）
 
 **合并**：`ci` 上 8 个提交（`3038ea0` → `6536a0a`，`0.3.3-ci.2`–`ci.6`）合入 `dev`，基数 `7977c95`，`--no-ff`。

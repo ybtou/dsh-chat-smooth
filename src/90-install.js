@@ -72,9 +72,15 @@ function installMotion(ctx) {
     if (prefs.reducedMotion) body.setAttribute(MOTION_ATTR, 'reduced')
     else body.removeAttribute(MOTION_ATTR)
   }
+  const syncRenderPerfMark = () => {
+    if (prefs.testRenderPerf) body.setAttribute(RENDER_PERF_ATTR, "")
+    else body.removeAttribute(RENDER_PERF_ATTR)
+  }
   syncMotionMark()
+  syncRenderPerfMark()
 
   const stopStyles = mountStylesheet()
+  const stopSettingsStyles = mountSettingsStyles()
   // The three copied features carry their own sheets, tokens and swapping-text
   // parts; they mount once for the bundle's life and come off with it.
   const stopVendorStyles = __DSH_CHAT_SMOOTH_VENDOR__.mountSheet()
@@ -82,6 +88,8 @@ function installMotion(ctx) {
 
   /** The motions in force right now, each with its own teardown. */
   const running = new Map()
+  /** The non-motion helpers (long-chat render saving, session-list throttle), also switchable. */
+  const extras = new Map()
   /** The object the flight publishes its entrance answer on, and the copied features publish their handles on. */
   const ui = {}
 
@@ -147,6 +155,30 @@ function installMotion(ctx) {
     },
   }
 
+  // Non-motion helpers, each switched by its own preference and never gated by
+  // the reader's animation choice: skipping off-screen layout and coalescing a
+  // sidebar store publish are not animations.
+  const extraStart = {
+    longChatRender: () => createLongChatRender(),
+    sessionListGate: () => createSessionListGate(ctx),
+  }
+  const extraWants = {
+    longChatRender: () => readPrefs().testRenderPerf && readPrefs().longChatRender,
+    sessionListGate: () => readPrefs().testPerfBoost && readPrefs().sessionListGate,
+  }
+  const reconcileExtras = () => {
+    for (const [name, stop] of Array.from(extras)) {
+      if (extraWants[name] === undefined || extraWants[name]()) continue
+      stop()
+      extras.delete(name)
+    }
+    for (const name of Object.keys(extraStart)) {
+      if (extras.has(name)) continue
+      if (!extraWants[name]()) continue
+      extras.set(name, extraStart[name]())
+    }
+  }
+
   const reconcile = () => {
     for (const [name, stop] of Array.from(running)) {
       if (wants[name] === undefined || wants[name]()) continue
@@ -161,17 +193,22 @@ function installMotion(ctx) {
   }
 
   reconcile()
+  reconcileExtras()
 
   const stopPrefs = subscribePrefs(() => {
     syncMotionMark()
+    syncRenderPerfMark()
     reconcile()
+    reconcileExtras()
   })
 
   const media = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null
   const onMedia = () => {
     prefs.reducedMotion = mediaReduced() || readStoredPrefs().reducedMotion === true
     syncMotionMark()
+    syncRenderPerfMark()
     reconcile()
+    reconcileExtras()
   }
   if (media !== null) media.addEventListener('change', onMedia)
 
@@ -179,11 +216,15 @@ function installMotion(ctx) {
    * A small handle for a reader or a verification script: read or change the
    * motions without a reload, which is also how a still page is checked.
    */
+  const stopSettings = installSettings(ctx)
+
+  /** The small handle ... */
   const api = {
     prefs: () => ({ ...readPrefs() }),
     set: (patch) => writePrefs(patch),
     reset: () => writePrefs({ ...DEFAULT_PREFS, reducedMotion: mediaReduced() }),
     motions: () => Array.from(running.keys()),
+    extras: () => Array.from(extras.keys()),
     version: API_VERSION,
   }
   globalThis.__DSH_CHAT_SMOOTH__ = api
@@ -195,9 +236,16 @@ function installMotion(ctx) {
       stop()
       running.delete(name)
     }
+    for (const [name, stop] of Array.from(extras)) {
+      stop()
+      extras.delete(name)
+    }
     delete globalThis.__DSH_CHAT_SMOOTH__
     body.removeAttribute(BODY_ATTR)
     body.removeAttribute(MOTION_ATTR)
+    body.removeAttribute(RENDER_PERF_ATTR)
+    stopSettings()
+    stopSettingsStyles()
     stopStyles()
     stopFold()
     stopTailRestore()

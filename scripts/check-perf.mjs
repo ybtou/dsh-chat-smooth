@@ -1,0 +1,538 @@
+/**
+ * Long-conversation render saving, code-block deferral and session-list gate
+ * checks, shaped after DSH 0.3.0-rc.2. The built client artifact is loaded
+ * against a small DOM; real timers drive the idle scheduler and gate flush.
+ */
+import { readFile } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const artifact = await readFile(resolve(here, '..', 'client.js'), 'utf8')
+
+// ---------------------------------------------------------------------------
+// A small DOM: enough of Element / querySelector / computed style for the
+// selectors this bundle actually reads. Not a browser, but the engine runs for
+// real against it, including its batch measurements and ResizeObserver path.
+// ---------------------------------------------------------------------------
+
+function parseSelector(selector) {
+  const groups = []
+  let buf = ''
+  let depth = 0
+  let quote = null
+  for (const ch of selector) {
+    if (quote !== null) {
+      buf += ch
+      if (ch === quote) quote = null
+      continue
+    }
+    if (ch === '"' || ch === "'") { quote = ch; buf += ch; continue }
+    if (ch === '[') depth += 1
+    if (ch === ']') depth -= 1
+    if (ch === ',' && depth === 0) { groups.push(buf); buf = ''; continue }
+    buf += ch
+  }
+  if (buf.trim() !== '') groups.push(buf)
+  return groups.map(parseComplex)
+}
+
+function parseComplex(text) {
+  const steps = []
+  let buf = ''
+  let depth = 0
+  let quote = null
+  let comb = ' '
+  const push = () => {
+    if (buf.trim() === '') return
+    steps.push({ part: buf.trim(), comb })
+    buf = ''
+    comb = ' '
+  }
+  for (const ch of text.trim()) {
+    if (quote !== null) {
+      buf += ch
+      if (ch === quote) quote = null
+      continue
+    }
+    if (ch === '"' || ch === "'") { quote = ch; buf += ch; continue }
+    if (ch === '[') depth += 1
+    if (ch === ']') depth -= 1
+    if (depth === 0 && ch === '>') { push(); comb = '>'; continue }
+    if (depth === 0 && (ch === ' ' || ch === '\t' || ch === '\n')) { push(); continue }
+    buf += ch
+  }
+  push()
+  return steps
+}
+
+function matchSimple(el, part) {
+  if (el === null || el.nodeType !== 1) return false
+  let rest = part.trim()
+  if (rest === '*') return true
+  const tag = /^[a-zA-Z][\w-]*/.exec(rest)
+  if (tag !== null) {
+    if (el.tagName !== tag[0].toUpperCase()) return false
+    rest = rest.slice(tag[0].length)
+  }
+  while (rest.length > 0) {
+    if (rest[0] === '.') {
+      const m = /^\.([\w-]+)/.exec(rest)
+      if (m === null) return false
+      const classes = (el.className || '').split(/\s+/)
+      if (!classes.includes(m[1])) return false
+      rest = rest.slice(m[0].length)
+      continue
+    }
+    if (rest[0] === '[') {
+      const end = rest.indexOf(']')
+      if (end < 0) return false
+      const inner = rest.slice(1, end)
+      const eq = inner.indexOf('=')
+      if (eq < 0) {
+        if (!el.hasAttribute(inner.trim())) return false
+      } else {
+        const name = inner.slice(0, eq).trim()
+        let value = inner.slice(eq + 1).trim()
+        if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1)
+        if (el.getAttribute(name) !== value) return false
+      }
+      rest = rest.slice(end + 1)
+      continue
+    }
+    return false
+  }
+  return true
+}
+
+function matchesSteps(el, steps) {
+  let i = steps.length - 1
+  let node = el
+  if (i < 0 || !matchSimple(node, steps[i].part)) return false
+  while (i > 0) {
+    const comb = steps[i].comb
+    node = node.parentElement
+    if (node === null) return false
+    if (comb === '>') {
+      i -= 1
+      if (!matchSimple(node, steps[i].part)) return false
+    } else {
+      while (node !== null && !matchSimple(node, steps[i - 1].part)) node = node.parentElement
+      if (node === null) return false
+      i -= 1
+    }
+  }
+  return true
+}
+
+function allDescendants(root) {
+  const out = []
+  const walk = (node) => {
+    for (const child of node.children) {
+      out.push(child)
+      walk(child)
+    }
+  }
+  walk(root)
+  return out
+}
+
+function queryAll(root, selector, includeSelf) {
+  const groups = parseSelector(selector)
+  const nodes = allDescendants(root)
+  if (includeSelf && root.nodeType === 1) nodes.unshift(root)
+  const out = []
+  for (const node of nodes) {
+    for (const steps of groups) {
+      if (matchesSteps(node, steps)) { out.push(node); break }
+    }
+  }
+  return out
+}
+
+function makeStyle() {
+  const values = new Map()
+  return {
+    setProperty(k, v) { values.set(k, String(v)); this[k] = String(v) },
+    getPropertyValue(k) { return values.has(k) ? values.get(k) : '' },
+    removeProperty(k) { values.delete(k); delete this[k] },
+  }
+}
+
+function computedFor(el) {
+  return {
+    display: el.tagName === 'SPAN' ? 'inline' : 'block',
+    visibility: 'visible', position: 'static',
+    paddingTop: '0px', paddingBottom: '0px', paddingLeft: '0px', paddingRight: '0px',
+    borderTopWidth: '0px', borderBottomWidth: '0px', borderLeftWidth: '0px', borderRightWidth: '0px',
+    overflowY: 'visible', overflow: 'visible',
+  }
+}
+
+class FakeElement {
+  constructor(tag) {
+    this.nodeType = 1
+    this.tagName = tag.toUpperCase()
+    this.children = []
+    this.childNodes = this.children
+    this.parentElement = null
+    this.attributes = new Map()
+    this.style = makeStyle()
+    this.isConnected = true
+    this.isContentEditable = false
+    this.className = ''
+    this.computed = null
+    this.rect = { left: 0, top: 0, width: 640, height: 0, right: 640, bottom: 0 }
+  }
+  get offsetHeight() { return this.rect.height }
+  get clientWidth() { return this.rect.width }
+  setRect(height, top, width) {
+    this.rect = { left: 0, top: top || 0, width: width || 640, height, right: width || 640, bottom: (top || 0) + height }
+    return this
+  }
+  appendChild(child) {
+    if (child.parentElement !== null) child.parentElement.removeChild(child)
+    child.parentElement = this
+    this.children.push(child)
+    const setConnected = (node, value) => { node.isConnected = value; for (const sub of node.children) setConnected(sub, value) }
+    setConnected(child, true)
+    return child
+  }
+  removeChild(child) {
+    const i = this.children.indexOf(child)
+    if (i >= 0) this.children.splice(i, 1)
+    child.parentElement = null
+    const setConnected = (node, value) => { node.isConnected = value; for (const sub of node.children) setConnected(sub, value) }
+    setConnected(child, false)
+    return child
+  }
+  setAttribute(k, v) { this.attributes.set(k, String(v)); if (k === 'class') this.className = String(v) }
+  getAttribute(k) { return this.attributes.has(k) ? this.attributes.get(k) : null }
+  removeAttribute(k) { this.attributes.delete(k); if (k === 'class') this.className = '' }
+  hasAttribute(k) { return this.attributes.has(k) }
+  getBoundingClientRect() { return this.rect }
+  querySelector(sel) { return queryAll(this, sel, false)[0] || null }
+  querySelectorAll(sel) { return queryAll(this, sel, false) }
+  matches(sel) { return parseSelector(sel).some((steps) => matchesSteps(this, steps)) }
+  closest(sel) {
+    let node = this
+    while (node !== null) {
+      if (node.matches(sel)) return node
+      node = node.parentElement
+    }
+    return null
+  }
+  contains(node) {
+    let p = node
+    while (p !== null) { if (p === this) return true; p = p.parentElement }
+    return false
+  }
+  addEventListener() {}
+  removeEventListener() {}
+  remove() { if (this.parentElement !== null) this.parentElement.removeChild(this) }
+}
+
+const html = new FakeElement('html')
+const head = new FakeElement('head')
+const body = new FakeElement('body')
+html.appendChild(head)
+html.appendChild(body)
+const document = {
+  documentElement: html, head, body, hidden: false,
+  querySelector(sel) { return queryAll(html, sel, true)[0] || null },
+  querySelectorAll(sel) { return queryAll(html, sel, false) },
+  getElementById(id) { return queryAll(html, '#' + id, true)[0] || null },
+  createElement(tag) { return new FakeElement(tag) },
+  addEventListener() {}, removeEventListener() {},
+}
+
+const storage = new Map()
+const localStorage = {
+  getItem(k) { return storage.has(k) ? storage.get(k) : null },
+  setItem(k, v) { storage.set(k, String(v)) },
+  removeItem(k) { storage.delete(k) },
+}
+
+globalThis.window = globalThis
+globalThis.document = document
+globalThis.localStorage = localStorage
+globalThis.innerHeight = 800
+globalThis.getComputedStyle = (el) => el.computed || (el.computed = computedFor(el))
+globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
+globalThis.requestAnimationFrame = (fn) => setTimeout(() => fn(performance.now()), 0)
+globalThis.cancelAnimationFrame = (id) => clearTimeout(id)
+globalThis.requestIdleCallback = (fn) => setTimeout(() => fn({ timeRemaining: () => 5 }), 0)
+globalThis.cancelIdleCallback = (id) => clearTimeout(id)
+globalThis.Element = FakeElement
+globalThis.HTMLElement = FakeElement
+globalThis.Text = class {}
+globalThis.Node = class {}
+globalThis.CSSAnimation = class {}
+globalThis.addEventListener = () => {}
+globalThis.removeEventListener = () => {}
+globalThis.MutationObserver = class { observe() {} disconnect() {} takeRecords() { return [] } }
+globalThis.__ros = []
+globalThis.ResizeObserver = class {
+  constructor(cb) { this.cb = cb; this.targets = new Set(); globalThis.__ros.push(this) }
+  observe(t) { this.targets.add(t) }
+  unobserve(t) { this.targets.delete(t) }
+  disconnect() { this.targets.clear() }
+}
+
+let factory = null
+globalThis.window.__ModuleLoader__ = { load(spec) { factory = spec.factory } }
+
+const fakeReact = {
+  createElement: (type, props) => ({ type, props }),
+  useState: (initial) => [initial, () => {}],
+  useEffect() {},
+  useLayoutEffect() {},
+  useRef: (v) => ({ current: v }),
+  memo: (fn) => fn,
+}
+const requireStub = (name) => {
+  if (name === 'react') return fakeReact
+  throw new Error('check-perf: unexpected require ' + name)
+}
+const marker = "    return {\n      inject: ['slots'],"
+const expose = artifact.replace(marker, "    globalThis.__PERF__ = { createLongChatRender, createSessionListGate, sameSessionListVisible, createIdleScheduler, longChatFlowItems, longChatContentBoxHeight, longChatGuard, mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME };\n" + marker)
+if (!expose.includes('__PERF__')) throw new Error('check-perf: the artifact shape changed')
+new Function('window', 'document', 'localStorage', 'matchMedia', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'ResizeObserver', 'MutationObserver', 'Element', 'HTMLElement', 'Text', 'Node', 'CSSAnimation', 'getComputedStyle', expose)(
+  globalThis.window, document, localStorage, globalThis.matchMedia, globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame, globalThis.requestIdleCallback, globalThis.cancelIdleCallback, globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.Element, globalThis.HTMLElement, globalThis.Text, globalThis.Node, globalThis.CSSAnimation, globalThis.getComputedStyle,
+)
+factory(requireStub)
+const perf = globalThis.__PERF__
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+let failures = 0
+const check = (label, ok, detail = '') => {
+  console.log((ok ? 'ok   ' : 'FAIL ') + label + (detail === '' ? '' : ' :: ' + detail))
+  if (!ok) failures += 1
+}
+
+function clearBody() {
+  while (body.children.length > 0) body.removeChild(body.children[0])
+}
+
+function makeRow(i, height) {
+  const row = new FakeElement('div')
+  row.setAttribute('data-chat-flow-key', 'k' + i)
+  row.setRect(height === undefined ? 100 : height, 0, 640)
+  row.computed = Object.assign(computedFor(row), { paddingTop: '10px', paddingBottom: '10px', borderTopWidth: '1px', borderBottomWidth: '1px' })
+  return row
+}
+
+function makeColumn(count, height) {
+  const col = new FakeElement('div')
+  col.setAttribute('data-chat-flow', '')
+  col.setRect(600, 0, 640)
+  for (let i = 0; i < count; i += 1) col.appendChild(makeRow(i, height))
+  return col
+}
+
+// 1) pure geometry helpers and the rc.2 flow selectors
+check('content-box height subtracts padding and border', perf.longChatContentBoxHeight(100, { paddingTop: '10px', paddingBottom: '10px', borderTopWidth: '1px', borderBottomWidth: '1px' }) === 78)
+{
+  const col = new FakeElement('div')
+  const direct = new FakeElement('div'); direct.setAttribute('data-chat-flow-key', 'a')
+  const slot = new FakeElement('div'); slot.setAttribute('data-slot', 'conversation.chat.flow')
+  const inside = new FakeElement('div'); inside.setAttribute('data-chat-flow-key', 'b')
+  col.appendChild(direct); slot.appendChild(inside); col.appendChild(slot)
+  const items = perf.longChatFlowItems(col)
+  check('flow rows are direct children or inside the flow slot anchor', items.length === 2 && items[0] === direct && items[1] === inside)
+}
+
+// 2) row-level content-visibility: real heights, guards, width reset, teardown
+{
+  clearBody()
+  const col = makeColumn(30)
+  body.appendChild(col)
+  const stop = perf.createLongChatRender()
+  await sleep(150)
+  const rows = Array.from(col.children)
+  check('a long list gets per-row content-visibility marks', rows.every((r) => r.hasAttribute('data-dsh-motion-row')))
+  check('each row pins its measured content-box height', rows.every((r) => r.style.getPropertyValue('contain-intrinsic-block-size') === 'auto 78px'), rows[0].style.getPropertyValue('contain-intrinsic-block-size'))
+  check('the literal height variable is kept for diagnostics', rows[0].style.getPropertyValue('--dsh-motion-row-h') === '78px')
+  // Width change: marks come off immediately, then the delayed pass re-pins.
+  const ro = globalThis.__ros[globalThis.__ros.length - 1]
+  ro.cb([{ target: col, contentRect: { width: 900, height: 600 } }])
+  check('the ResizeObserver callback itself writes nothing (no RO loop)', rows.every((r) => r.hasAttribute('data-dsh-motion-row')))
+  await sleep(30)
+  check('a width change clears the old pins on the next frame', rows.every((r) => !r.hasAttribute('data-dsh-motion-row')))
+  await sleep(320)
+  check('the delayed pass re-pins rows at the new width', rows.every((r) => r.hasAttribute('data-dsh-motion-row')))
+  stop()
+  check('teardown removes every row mark and inline pin', rows.every((r) => !r.hasAttribute('data-dsh-motion-row') && r.style.getPropertyValue('contain-intrinsic-block-size') === ''))
+  const saved = JSON.parse(storage.get('dsh-chat-smooth:render-cache.v1') || '{}')
+  check('row heights persist by stable key and width bucket', saved.rows && saved.rows['data-chat-flow-key:k0@w640'] === 78, JSON.stringify(saved.rows && saved.rows['data-chat-flow-key:k0@w640']))
+}
+
+{
+  // More rows than one fast pass and one slice can take: the idle work must
+  // reschedule itself until every row is pinned.
+  clearBody()
+  const big = makeColumn(500)
+  body.appendChild(big)
+  const stop = perf.createLongChatRender()
+  await sleep(600)
+  check('a 500-row list is fully pinned across rescheduled idle slices', Array.from(big.children).every((r) => r.hasAttribute('data-dsh-motion-row')))
+  stop()
+}
+
+{
+  // rc.2 paginates history, so a real transcript can hold a handful of rows;
+  // with exact per-row heights there is no minimum count any more.
+  clearBody()
+  const short = makeColumn(5)
+  body.appendChild(short)
+  const stop = perf.createLongChatRender()
+  await sleep(120)
+  check('a short list is still pinned with its real heights', Array.from(short.children).every((r) => r.hasAttribute('data-dsh-motion-row')))
+  stop()
+}
+
+{
+  clearBody()
+  const col = makeColumn(30)
+  const widget = new FakeElement('canvas')
+  col.children[0].appendChild(widget)
+  body.appendChild(col)
+  const stop = perf.createLongChatRender()
+  await sleep(150)
+  check('a row containing a canvas is left fully rendered', !col.children[0].hasAttribute('data-dsh-motion-row'))
+  check('its neighbours are still marked', col.children[1].hasAttribute('data-dsh-motion-row') && col.children[29].hasAttribute('data-dsh-motion-row'), Array.from(col.children).map((x, i) => x.hasAttribute('data-dsh-motion-row') ? i : null).filter((x) => x !== null).join(','))
+  stop()
+}
+
+// 3) reasoning blocks and PTC steps: chunk-level pins, streaming stays unpinned
+function makeBlock(text, height) {
+  const block = new FakeElement('div')
+  block.setAttribute('data-block', text)
+  block.setRect(height, 0, 640)
+  return block
+}
+{
+  clearBody()
+  const col = makeColumn(30)
+  const row = col.children[10]
+  const think = new FakeElement('div'); think.setAttribute('data-variant', 'think'); think.setAttribute('data-state', 'ok')
+  const bodyRoot = new FakeElement('div'); bodyRoot.setAttribute('data-markdown-variant', 'compact')
+  bodyRoot.setRect(1400, 0, 640)
+  for (let i = 0; i < 3; i += 1) bodyRoot.appendChild(makeBlock('b' + i, 200))
+  think.appendChild(bodyRoot); row.appendChild(think)
+  body.appendChild(col)
+  const stop = perf.createLongChatRender()
+  await sleep(180)
+  check('a tall settled reasoning body pins its direct blocks', Array.from(bodyRoot.children).every((b) => b.hasAttribute('data-dsh-motion-chunk')))
+  check('each reasoning block keeps its measured content-box height', bodyRoot.children[0].style.getPropertyValue('contain-intrinsic-block-size') === 'auto 200px')
+  stop()
+}
+
+{
+  clearBody()
+  const col = makeColumn(30)
+  const row = col.children[10]
+  const think = new FakeElement('div'); think.setAttribute('data-variant', 'think'); think.setAttribute('data-state', 'running')
+  const bodyRoot = new FakeElement('div'); bodyRoot.setAttribute('data-markdown-variant', 'compact')
+  bodyRoot.setRect(1400, 0, 640)
+  for (let i = 0; i < 3; i += 1) bodyRoot.appendChild(makeBlock('r' + i, 200))
+  think.appendChild(bodyRoot); row.appendChild(think)
+  body.appendChild(col)
+  const stop = perf.createLongChatRender()
+  await sleep(180)
+  check('a streaming reasoning body is not pinned block by block', Array.from(bodyRoot.children).every((b) => !b.hasAttribute('data-dsh-motion-chunk')))
+  check('the stylesheet gives streaming reasoning bodies layout containment', perf.STYLES.includes('[data-variant="think"][data-state="running"] [data-markdown-variant="compact"]') && perf.STYLES.includes('contain: layout'))
+  stop()
+}
+
+{
+  clearBody()
+  const col = makeColumn(30)
+  const row = col.children[12]
+  const group = new FakeElement('div'); group.setAttribute('data-step-process-content', ''); group.setAttribute('data-chat-flow', '')
+  group.setRect(1400, 0, 640)
+  const steps = []
+  for (let i = 0; i < 3; i += 1) {
+    const step = new FakeElement('div'); step.setAttribute('data-chat-flow-key', 'step' + i); step.setRect(200, 0, 640)
+    steps.push(step); group.appendChild(step)
+  }
+  const running = new FakeElement('span'); running.setAttribute('data-state', 'running'); steps[1].appendChild(running)
+  row.appendChild(group); body.appendChild(col)
+  const stop = perf.createLongChatRender()
+  await sleep(180)
+  check('PTC process groups are chunked by step, not by paragraph', steps[0].hasAttribute('data-dsh-motion-chunk') && steps[2].hasAttribute('data-dsh-motion-chunk'))
+  check('a step that still contains a running subtree is not pinned', !steps[1].hasAttribute('data-dsh-motion-chunk'))
+  stop()
+}
+
+{
+  clearBody()
+  const col = makeColumn(30)
+  const row = col.children[5]
+  const content = new FakeElement('div'); content.setAttribute('data-code-block-content', '')
+  const pre = new FakeElement('pre'); pre.setRect(300, 0, 640)
+  pre.computed = Object.assign(computedFor(pre), { paddingTop: '16px', paddingBottom: '16px' })
+  content.appendChild(pre); row.appendChild(content)
+  body.appendChild(col)
+  const stop = perf.createLongChatRender()
+  await sleep(180)
+  check('a tall settled code block pre is pinned as a chunk', pre.hasAttribute('data-dsh-motion-chunk'))
+  check('its code-block padding is subtracted from the placeholder', pre.style.getPropertyValue('contain-intrinsic-block-size') === 'auto 268px', pre.style.getPropertyValue('contain-intrinsic-block-size'))
+  stop()
+}
+
+// 4) :has(thead) replacement and the composer containment rule
+check('the table theme uses :has() only on the legacy path', perf.MD_THEME.split('\n').filter((line) => line.includes('table:has(')).every((line) => line.includes('data-dsh-motion-render-perf')))
+check('the table theme uses the JS-maintained thead marker', perf.MD_THEME.includes('table[data-dsh-motion-has-thead]'))
+{
+  clearBody()
+  const col = new FakeElement('div'); col.setAttribute('data-chat-flow', '')
+  const table = new FakeElement('table'); const thead = new FakeElement('thead'); table.appendChild(thead)
+  const bare = new FakeElement('table')
+  col.appendChild(table); col.appendChild(bare); body.appendChild(col)
+  perf.markMarkdownTables()
+  check('a table with thead gets the marker', table.hasAttribute('data-dsh-motion-has-thead'))
+  check('a table without thead does not', !bare.hasAttribute('data-dsh-motion-has-thead'))
+}
+check('the composer uses contain: style only', perf.STYLES.includes('[data-composer-card]') && perf.STYLES.includes('contain: style'))
+check('the stylesheet has no :has() left', !perf.STYLES.includes(':has('))
+check('the render experiment gates the CV rules on a body mark', perf.STYLES.includes('body[data-dsh-motion-smooth][' + 'data-dsh-motion-render-perf' + '] [data-dsh-motion-row]') && perf.STYLES.includes('body[data-dsh-motion-smooth][' + 'data-dsh-motion-render-perf' + '] [data-dsh-motion-chunk]'))
+check('the two performance experiments gate their respective helpers', artifact.includes('readPrefs().testRenderPerf && readPrefs().longChatRender') && artifact.includes('readPrefs().testPerfBoost && readPrefs().sessionListGate'))
+check('a DSH settings section is registered for this plugin', artifact.includes("id: 'dsh-chat-smooth'") && artifact.includes("label: () => label"))
+
+// 6) rc.2 session-list gate: projection-only updates coalesce, visible ones go at once
+function row(id, title, tokens) {
+  return { id, displayTitle: title, title, running: true, blank: false, updatedAt: 1, retainedBy: { direct: 0 }, projectionValues: { tokens } }
+}
+function state(tokens, title = 'A') {
+  return { ids: ['a', 'b'], phase: 'ready', byId: { a: row('a', title, tokens), b: row('b', 'B', 1) }, projectionsBySession: { a: { state: 'ready', values: { tokens } } } }
+}
+const first = state(1)
+check('projection-only change is not visible', perf.sameSessionListVisible(first, state(2)) === true)
+check('a title change is visible', perf.sameSessionListVisible(first, state(1, 'A2')) === false)
+const reordered = state(1); reordered.ids = ['b', 'a']
+check('an order change is visible', perf.sameSessionListVisible(first, reordered) === false)
+
+let current = first
+let notifications = 0
+const rawSet = function (next) { current = next; notifications += 1 }
+const rawGet = function () { return current }
+const store = { set: rawSet, getSnapshot: rawGet, subscribe(fn) { return () => {} } }
+const ctx = { get(name) { return name === 'sessions' ? { list: store } : undefined } }
+const stopGate = perf.createSessionListGate(ctx)
+const projected = state(2)
+store.set(projected)
+check('projection-only set is held (no subscriber yet)', notifications === 0)
+check('getSnapshot sees the pending state', store.getSnapshot() === projected)
+await sleep(1100)
+check('the held state flushes after one second', notifications === 1 && current === projected)
+const visible = state(2, 'A2')
+store.set(visible)
+check('a visible change publishes immediately', notifications === 2 && current === visible)
+const pending2 = state(3)
+store.set(pending2)
+stopGate()
+check('teardown flushes the pending state', notifications === 3 && current === pending2)
+check('teardown restores the store methods', store.set === rawSet && store.getSnapshot === rawGet)
+
+console.log(failures === 0 ? 'performance helper checks passed' : failures + ' check(s) failed')
+process.exit(failures === 0 ? 0 : 1)

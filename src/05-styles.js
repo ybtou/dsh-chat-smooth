@@ -149,6 +149,45 @@ body[data-dsh-motion-smooth][data-dsh-motion="reduced"] [data-dsh-motion-message
     animation: none;
   }
 }
+
+/* ---------- long-conversation render saving (content-visibility) ---------- */
+/* Each row and each chunk carries the content-box height this bundle measured
+   for it, written inline as a literal (a var() is re-resolved for every
+   skipped box on every style pass). The rules below only supply the fallback
+   for the one frame before that measurement lands. Off-screen rows skip
+   layout and paint; ResizeObserver corrects a pin while the row is rendered.
+   Rows and chunks use two separate marks; a reasoning block and a code-block
+   pre share the chunk mark, but neither can inherit a row's placeholder. */
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-dsh-motion-row] {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 200px;
+}
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-dsh-motion-chunk] {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 120px;
+}
+/* A streaming reasoning body is never pinned block by block: every token
+   would invalidate every placeholder. It only gets layout containment, so
+   the reflow stays inside the body until the turn settles and the first
+   post-settle scan pins its blocks. */
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-variant="think"][data-state="running"] [data-markdown-variant="compact"],
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-streaming] [data-markdown-variant="compact"] {
+  contain: layout;
+}
+/* The trajectory table rebuilds its rows every frame; a static rule is the
+   only mark that survives. It is enabled on <body> only while a non-virtualized
+   trajectory port is present (rc.2 uses [data-virtual-spacer] when it
+   virtualizes), and it skips only the content cell so the event cell's
+   intentionally overflowing rails are never clipped. */
+body[data-dsh-motion-smooth][data-dsh-motion-traj-static] [data-trajectory-scroll] tbody tr[data-record-index]:not([data-turn-start]):not([data-terminal-request-boundary]):not([data-request-only]):not([data-collapsed-summary]) > td:last-child {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 30px;
+}
+/* Composer reflows stay local. contain:style only — layout/paint containment
+   would turn the card into the containing block for its fixed popovers. */
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-composer-card] {
+  contain: style;
+}
 `
 
 /** Mount the stylesheet; the answer unmounts it. */

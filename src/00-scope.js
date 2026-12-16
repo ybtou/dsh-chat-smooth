@@ -60,6 +60,14 @@ const DEFAULT_PREFS = {
   caretFollow: true,
   /** A transcript row fades in as it arrives, and fades out before it leaves. */
   rowFade: true,
+  /** Long conversations: off-screen rows, reasoning blocks and code blocks skip layout and paint. */
+  longChatRender: true,
+  /** Session list: projection-only store updates are coalesced to at most one a second. */
+  sessionListGate: true,
+  /** Test: the 9416233 perf-boost migration set, currently just the session-list gate. */
+  testPerfBoost: true,
+  /** Test: the aa84736 render-cache/CV migration set, covering long-chat and :has() removal. */
+  testRenderPerf: true,
   /** The reader's system choice, resolved here so a caller asks one question. */
   reducedMotion: false,
 }
@@ -68,6 +76,7 @@ const ENTER_MODES = { FLY: 'fly', GROW: 'grow' }
 
 /** Where a reader's own preference is kept; a page without storage keeps the defaults. */
 const PREFS_KEY = 'dsh-chat-smooth:prefs'
+const RENDER_PERF_ATTR = 'data-dsh-motion-render-perf'
 
 const prefs = { ...DEFAULT_PREFS }
 const prefListeners = []
