@@ -1,5 +1,25 @@
 # devlog
 
+## 2026-12-16 · 搬入 dsh-perf-boost 的三项长对话性能助手，适配 DSH 0.3.0-rc.2（`0.3.3-ci.8`）
+
+用户选定上一条评估里优先级最高的三项：`content-visibility` 长对话省渲染、会话列表节流、空闲调度让路。参考 [AlLHHH/dsh-perf-boost](https://github.com/AlLHHH/dsh-perf-boost)（MIT，Copyright (c) 2026 AlL，参考版本 `360ea42` / 0.2.5），只搬思路与必要实现，未搬其全局 rAF/定时器接管、媒体、回收与预热。
+
+**0.3.0-rc.2 事实（读 `resources/app/node_modules/@deepseek-ai` 源码核对，版本 0.3.0-rc.2）：**
+- 聊天列为 `[data-chat-flow]`；顶层行带 `data-chat-flow-key`，直接位于列下或位于 `[data-slot="conversation.chat.flow"]` 槽位锚点内（`ChatView.tsx` 260 行、`ChatNodeSeat.tsx` 167 行、`scoped-slots.tsx` 1442 行）。
+- 流式标记仍是 `[data-streaming]`（`AssistantMarkdown.tsx` 150 行），运行行 `[data-chat-running]`（`RunningStatus.tsx` 37 行）；`aria-busy` 只出现在 CompactionItem / TurnNavigator / InputBar，不在普通行上。
+- `sessions.list` 是 `SnapshotStore<SessionListState>`，形状 `{ ids, byId, phase, projectionsBySession }`（`service.ts` 62–70、282 行）；每行 `SessionSummary` 含 `id/title/displayTitle/cwd/parentId/origin/formatStatus/running/retainedBy/blank/updatedAt/projectionValues`（`service.ts` 32–60 行）。`projectList()` 每次投影更新都 `this.list.set(...)`（728 行）；`projectionsBySession` 只被少数子代理/工作流面板读取，侧栏行读 `ids/byId/phase` 与各 summary 字段。
+
+**改动。**
+- 新增 `src/35-idle.js`：`createIdleScheduler()`，`requestIdleCallback`（timeout = delay+1200）或 `setTimeout` 兜底；`scroll` 与 `PerformanceObserver(longtask)` 记忙，250ms 内不执行；流式（`[data-streaming]` 或 `[data-chat-running]`）时最多推迟 6 次 × 1.5s；所有定时器与 idle 句柄登记，dispose 全清。
+- 新增 `src/86-long-chat.js`：`createLongChatRender()`。`conversationColumn()` 的顶层行 `[data-chat-flow-key]` ≥24 时给列设 `data-dsh-motion-cv` 与 `--dsh-motion-cv-size`（前 30 行实测平均高度，下限 48px，默认 220px）；已标记且列未换则跳过。每 2.5s 一次空闲巡检；卸载移除属性/变量、清 interval 与调度器。
+- 新增 `src/89-session-gate.js`：`createSessionListGate(ctx)` 通过 `ctx.get('sessions').list` 拿 store；包装 `set`/`getSnapshot`。`sameSessionListVisible` 比较 `phase`、`ids`、`byId` 各行的可见字段（忽略 `projectionValues`，`retainedBy` 按值浅比较）；可见变化立即 `rawSet`，纯投影变化暂存并在最多 1s 后 flush 最新值；待发期间 `getSnapshot()` 返回待发值，保证 controller 的读改写（`publishRetention`、`projectList`）不基于旧快照。store 不存在时每秒重试最多 10 次；dispose 先 flush 再恢复原方法。若已有 `__dpbGate`（dsh-perf-boost 已接管）则不再包装。
+- `src/05-styles.js` 增加 `body[data-dsh-motion-smooth] [data-dsh-motion-cv] > [data-chat-flow-key]`（含槽位锚点一层）的 `content-visibility:auto; contain-intrinsic-size:auto var(--dsh-motion-cv-size,220px)`；末尾 4 行与 `aria-busy="true"` 行 `content-visibility:visible`；`pre` 单独 `content-visibility:auto; contain-intrinsic-size:auto 300px; overflow-anchor:none`。
+- `src/00-scope.js` 新增默认开的两项开关 `longChatRender`、`sessionListGate`；`src/90-install.js` 加 `extras` 映射与 `reconcileExtras()`（不随 `prefers-reduced-motion` 关闭），API 增加 `extras()`，卸载时停止。
+- 版本 `0.3.3-ci.8`；`package.json` 的 `verify` 追加 `scripts/check-perf.mjs`；README / DETAIL / NOTICE 更新（鸣谢加入 dsh-perf-boost）。
+
+**验证。** 新增 `scripts/check-perf.mjs`（14 项，Node 假 DOM + 真定时器）：短列不标记、长列标记且占位为实测均值 101px、卸载清标记与高度、流式期间不扫描；`sameSessionListVisible` 对投影变化返回 true、标题/顺序变化返回 false；纯投影 set 被暂存且 `getSnapshot` 返回待发值、1 秒后 flush 一次、可见变化立即发布、卸载 flush 并恢复方法。`npm run build`（`client.js` 20 片段）后 `check` / `verify`（37+7+12+4+14=74 项）/ `smoke` / `bench` 全过。**未在真机 0.3.0-rc.2 页面实测**：`content-visibility` 与跟随/尾部恢复的交互、侧栏 1 秒延迟的观感需刷新后验证。
+
+
 ## 2026-12-15 · 移植上游 `2e1d5202` 的性能优化（engine / shared / caret / chat-wait），`0.3.3-ci.7`
 
 上游 `ebf6786c` 之后新增的提交里，和本插件 vendor 实际在跑的文件有关的全部搬入（`951b5776`、`0808f5e3`、`0410804e`、`5a3da47a`、`6cf55555`）；只做在 `ci`。

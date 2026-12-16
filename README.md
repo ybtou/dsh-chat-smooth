@@ -9,7 +9,7 @@
 源自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的会话区动效，
 并借鉴 [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) 的揭示与跟随引擎。详见 [鸣谢](#鸣谢)。
 
-[![version](https://img.shields.io/badge/version-0.3.3--ci.7-D97757?style=flat&label=version)](package.json)
+[![version](https://img.shields.io/badge/version-0.3.3--ci.8-D97757?style=flat&label=version)](package.json)
 [![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1-08C?style=flat&label=dsh)](package.json)
 [![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
 [![license](https://img.shields.io/badge/license-MIT-green?style=flat&label=license)](LICENSE)
@@ -18,7 +18,7 @@
 
 ## 动效
 
-下面八项是动效，第九项是主题。它们都作用在宿主的对话 DOM 上：不改宿主的 React 树、不接管渲染、不改写消息文本。
+下面八项是动效，第九项是主题，最后两项是长对话性能助手。它们都作用在宿主的对话 DOM 上：不改宿主的 React 树、不接管渲染、不改写消息文本。
 
 | 动效 | 做什么 | 实现要点 |
 | --- | --- | --- |
@@ -35,6 +35,10 @@
 另有一处不属于动效的兜底：**尾部恢复**。宿主在回答结束时替换滚动容器，新容器从零开始，本插件等待宿主自己的滚动或后备定时器，并在高度稳定两帧后把读者放回原来的位置——只在「读者原本就在末尾」时动手。等待期间不逐帧轮询。
 
 跟随系统 `prefers-reduced-motion`：开启后所有动效停止，主题保留。
+
+两项性能助手各自独立开关（`longChatRender`、`sessionListGate`，默认开），不受 `prefers-reduced-motion` 影响，可用 `__DSH_CHAT_SMOOTH__.set({ longChatRender: false })` 关闭；`__DSH_CHAT_SMOOTH__.extras()` 返回当前生效的助手。
+
+适配 DeepSeekRuntime **0.3.0-rc.2**：聊天列为 `[data-chat-flow]`，其顶层行带 `[data-chat-flow-key]`（或位于 `[data-slot="conversation.chat.flow"]` 槽位锚点内）；会话列表 store 为 `sessions.list` 的 `{ ids, byId, phase, projectionsBySession }` 快照，行字段为 `SessionSummary`。
 
 ## 安装
 
@@ -110,6 +114,10 @@ npm run bench     # 文本索引重建 vs 复用的耗时对比
 DeepSeekRuntime 的 Claude Code 风格主题插件（MIT；其中钠渲染引擎为 PolyForm Shield 1.0.0，本插件未使用该引擎）。本仓库的会话区特性是从它抽离出来的：**揭示、折叠、跟随、发送飞入、光标、等待行、行淡入**，以及它们依赖的 `engine/` 基础设施（帧管线、总线、滚动所有权、皮肤挂载），都来自该项目，按本插件的作用域改写（`@dsh-claude-style/*` → `@dsh-smooth-chat/*`、页面印章改为 `data-dsh-smooth-chat`，与主题包同页时两套规则互不干扰）。逐文件对照与移植时的改动见 [vendor/NOTICE.md](vendor/NOTICE.md)。
 
 上游自身也注明了它的来源：对话区的增强动效改自 [alm-allen/dsh-chat-ux](https://github.com/alm-allen/dsh-chat-ux)（MIT）。
+
+### [AlLHHH/dsh-perf-boost](https://github.com/AlLHHH/dsh-perf-boost) —— 长对话性能助手的思路来源
+
+一个 DSH 桌面端性能优化插件（MIT，Copyright (c) 2026 AlL）。本插件的 `src/86-long-chat.js`（`content-visibility` 长对话省渲染）、`src/89-session-gate.js`（会话列表节流）与 `src/35-idle.js`（空闲调度、流式/滚动/长任务让路）参考了它的做法并按 0.3.0-rc.2 的 DOM 与 `sessions.list` 形状重写：容器选择改用本插件的合同选择器，没有照搬它的旧宿主类名与全局 rAF/定时器接管。
 
 ### [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) —— 揭示与跟随的引擎思路
 

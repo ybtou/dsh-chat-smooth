@@ -82,6 +82,8 @@ function installMotion(ctx) {
 
   /** The motions in force right now, each with its own teardown. */
   const running = new Map()
+  /** The non-motion helpers (long-chat render saving, session-list throttle), also switchable. */
+  const extras = new Map()
   /** The object the flight publishes its entrance answer on, and the copied features publish their handles on. */
   const ui = {}
 
@@ -147,6 +149,30 @@ function installMotion(ctx) {
     },
   }
 
+  // Non-motion helpers, each switched by its own preference and never gated by
+  // the reader's animation choice: skipping off-screen layout and coalescing a
+  // sidebar store publish are not animations.
+  const extraStart = {
+    longChatRender: () => createLongChatRender(),
+    sessionListGate: () => createSessionListGate(ctx),
+  }
+  const extraWants = {
+    longChatRender: () => readPrefs().longChatRender,
+    sessionListGate: () => readPrefs().sessionListGate,
+  }
+  const reconcileExtras = () => {
+    for (const [name, stop] of Array.from(extras)) {
+      if (extraWants[name] === undefined || extraWants[name]()) continue
+      stop()
+      extras.delete(name)
+    }
+    for (const name of Object.keys(extraStart)) {
+      if (extras.has(name)) continue
+      if (!extraWants[name]()) continue
+      extras.set(name, extraStart[name]())
+    }
+  }
+
   const reconcile = () => {
     for (const [name, stop] of Array.from(running)) {
       if (wants[name] === undefined || wants[name]()) continue
@@ -161,10 +187,12 @@ function installMotion(ctx) {
   }
 
   reconcile()
+  reconcileExtras()
 
   const stopPrefs = subscribePrefs(() => {
     syncMotionMark()
     reconcile()
+    reconcileExtras()
   })
 
   const media = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null
@@ -172,6 +200,7 @@ function installMotion(ctx) {
     prefs.reducedMotion = mediaReduced() || readStoredPrefs().reducedMotion === true
     syncMotionMark()
     reconcile()
+    reconcileExtras()
   }
   if (media !== null) media.addEventListener('change', onMedia)
 
@@ -184,6 +213,7 @@ function installMotion(ctx) {
     set: (patch) => writePrefs(patch),
     reset: () => writePrefs({ ...DEFAULT_PREFS, reducedMotion: mediaReduced() }),
     motions: () => Array.from(running.keys()),
+    extras: () => Array.from(extras.keys()),
     version: API_VERSION,
   }
   globalThis.__DSH_CHAT_SMOOTH__ = api
@@ -194,6 +224,10 @@ function installMotion(ctx) {
     for (const [name, stop] of Array.from(running)) {
       stop()
       running.delete(name)
+    }
+    for (const [name, stop] of Array.from(extras)) {
+      stop()
+      extras.delete(name)
     }
     delete globalThis.__DSH_CHAT_SMOOTH__
     body.removeAttribute(BODY_ATTR)

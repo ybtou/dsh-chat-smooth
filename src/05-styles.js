@@ -149,6 +149,28 @@ body[data-dsh-motion-smooth][data-dsh-motion="reduced"] [data-dsh-motion-message
     animation: none;
   }
 }
+
+/* ---------- long-conversation render saving (content-visibility) ---------- */
+/* The column carries data-dsh-motion-cv only while the reader has enough rows
+   for skipping to pay. Off-screen rows skip layout and paint; the last four
+   rows and any aria-busy row stay rendered, and a large code block gets its
+   own 300px estimate. The placeholder is the list's measured average height. */
+body[data-dsh-motion-smooth] [data-dsh-motion-cv] > [data-chat-flow-key],
+body[data-dsh-motion-smooth] [data-dsh-motion-cv] > [data-slot="conversation.chat.flow"] > [data-chat-flow-key] {
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--dsh-motion-cv-size, 220px);
+}
+body[data-dsh-motion-smooth] [data-dsh-motion-cv] > [data-chat-flow-key]:nth-last-child(-n+4),
+body[data-dsh-motion-smooth] [data-dsh-motion-cv] > [data-slot="conversation.chat.flow"] > [data-chat-flow-key]:nth-last-child(-n+4),
+body[data-dsh-motion-smooth] [data-dsh-motion-cv] > [data-chat-flow-key][aria-busy="true"],
+body[data-dsh-motion-smooth] [data-dsh-motion-cv] > [data-slot="conversation.chat.flow"] > [data-chat-flow-key][aria-busy="true"] {
+  content-visibility: visible;
+}
+body[data-dsh-motion-smooth] [data-dsh-motion-cv] pre {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 300px;
+  overflow-anchor: none;
+}
 `
 
 /** Mount the stylesheet; the answer unmounts it. */

@@ -41,4 +41,15 @@ __DSH_CHAT_SMOOTH__.reset()
 
 ## 依赖
 
-DeepSeekRuntime `^0.2.3-alpha.4`，Chromium 内核（`::highlight()`、`@starting-style`、`content-visibility`、`checkVisibility`）。安装后需要重新组合该行（禁用再启用，或刷新页面）。
+DeepSeekRuntime `>=0.3.0-alpha.1 <0.4.0-0`，已在 **0.3.0-rc.2** 的宿主 DOM 与 `sessions.list` 上核对并适配；Chromium 内核（`::highlight()`、`@starting-style`、`content-visibility`、`checkVisibility`）。安装后需要重新组合该行（禁用再启用，或刷新页面）。
+
+## 长对话性能助手（适配 DSH 0.3.0-rc.2）
+
+两项独立于动效、默认开启的助手，各有自己的开关：
+
+- **长对话省渲染** `longChatRender`：聊天列顶层行 ≥24 条时给列打 `data-dsh-motion-cv`，CSS 用 `content-visibility: auto` + `contain-intrinsic-size: auto var(--dsh-motion-cv-size)` 让滚出视口的行跳过布局与绘制；占位高度取前 30 行实测平均（下限 48px）。末尾 4 行与 `aria-busy` 行保持渲染，代码块 `pre` 单独按 300px 估算。空闲时每 2.5 秒巡检一次，流式/滚动/长任务时让路。
+- **会话列表节流** `sessionListGate`：包一层 `sessions.list` 的 `set` / `getSnapshot`。`ids`、`phase`、`byId` 的可见字段（忽略 `projectionValues`）变化立即发布；只有投影值变化时最多攒 1 秒再 flush 一次。卸载时恢复原方法。
+
+开关可用 `__DSH_CHAT_SMOOTH__.set({ longChatRender: false })`、`__DSH_CHAT_SMOOTH__.set({ sessionListGate: false })` 关闭；`__DSH_CHAT_SMOOTH__.extras()` 返回当前生效的助手。
+
+风险：快速滚动时长列表中被跳过的行可能空白一瞬再补上；侧栏 token 数字最多晚 1 秒更新。

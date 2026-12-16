@@ -60,6 +60,10 @@ const DEFAULT_PREFS = {
   caretFollow: true,
   /** A transcript row fades in as it arrives, and fades out before it leaves. */
   rowFade: true,
+  /** Long conversations: off-screen rows skip layout and paint (content-visibility). */
+  longChatRender: true,
+  /** Session list: projection-only store updates are coalesced to at most one a second. */
+  sessionListGate: true,
   /** The reader's system choice, resolved here so a caller asks one question. */
   reducedMotion: false,
 }
