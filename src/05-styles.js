@@ -158,11 +158,11 @@ body[data-dsh-motion-smooth][data-dsh-motion="reduced"] [data-dsh-motion-message
    layout and paint; ResizeObserver corrects a pin while the row is rendered.
    Rows and chunks use two separate marks; a reasoning block and a code-block
    pre share the chunk mark, but neither can inherit a row's placeholder. */
-body[data-dsh-motion-smooth] [data-dsh-motion-row] {
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-dsh-motion-row] {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 200px;
 }
-body[data-dsh-motion-smooth] [data-dsh-motion-chunk] {
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-dsh-motion-chunk] {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 120px;
 }
@@ -170,8 +170,8 @@ body[data-dsh-motion-smooth] [data-dsh-motion-chunk] {
    would invalidate every placeholder. It only gets layout containment, so
    the reflow stays inside the body until the turn settles and the first
    post-settle scan pins its blocks. */
-body[data-dsh-motion-smooth] [data-variant="think"][data-state="running"] [data-markdown-variant="compact"],
-body[data-dsh-motion-smooth] [data-streaming] [data-markdown-variant="compact"] {
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-variant="think"][data-state="running"] [data-markdown-variant="compact"],
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-streaming] [data-markdown-variant="compact"] {
   contain: layout;
 }
 /* The trajectory table rebuilds its rows every frame; a static rule is the
@@ -185,7 +185,7 @@ body[data-dsh-motion-smooth][data-dsh-motion-traj-static] [data-trajectory-scrol
 }
 /* Composer reflows stay local. contain:style only — layout/paint containment
    would turn the card into the containing block for its fixed popovers. */
-body[data-dsh-motion-smooth] [data-composer-card] {
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-composer-card] {
   contain: style;
 }
 `

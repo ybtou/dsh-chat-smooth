@@ -1,5 +1,25 @@
 # devlog
 
+## 2026-12-16 · 修复设置页开关圆点定位与过渡（`0.3.3-ci.9`）
+
+真机截图显示开关滑块脱离绿色轨道、点击只硬切。原因是 `.dsh-motion-settings-switch::after` 用了 `position: absolute` 但开关本身没有 `position: relative`，圆点以更外层祖先为包含块；样式也没有 `transition`。
+
+`src/91-settings.js` 给开关自身加 `position: relative`、去掉会吃掉伪元素位置的 `padding`，把伪元素固定在 `top: 2px; left: 2px`，并为轨道背景和滑块 `transform` 加 180ms 过渡；焦点态保留 `focus-visible` outline。颜色仍走 DSH 主题 token。
+
+`npm run build/check/verify/smoke` 全过。热重载后真机截图确认滑块都在轨道内，滚动时跟随行一起移动，点击“行淡入淡出”能即时切换状态。
+
+## 2026-12-16 · 添加 DSH 设置页与测试性优化开关（`0.3.3-ci.9`）
+
+用户要求在 DSH 设置侧栏加入本插件入口，暴露各项功能开关，并把今天两次性能优化提交做成测试性优化开关。只改 `ci` 工作树。
+
+**接入事实。** 已安装 DSH 0.3.0-rc.2 的 `@deepseek-ai/dsh-client-ui-settings` 说明和 `src/client/contract/slots.ts` 确认：功能设置页注册 `settings.section` list 条目（`id`/`order`/`label`），页面由 shell 的 `settings.section.view` Factory 渲染；侧栏设置外壳由 `ui-settings-general` 提供，插件没有单独的侧栏入口 slot。图标可用 `settings.section.icon`，本插件未注册，使用默认图标。
+
+**改动。** 新增 `src/91-settings.js`：注册 `settings.section` 条目 `dsh-chat-smooth`，用本插件自己的轻量 React 控件（checkbox 带 `role="switch"` / `aria-checked`，消息入口用 select）展示六项动效、`longChatRender`、`sessionListGate`、`reducedMotion` 和两个实验开关，另有恢复默认、版本、当前助手。`package.json` 的 `dsh.client.inject` 增加 `@deepseek-ai/dsh-client-ui-settings-general`，保证设置 slot 声明先于本插件。`90-install.js` 装配时挂载设置样式与页面注册，卸载时一并清理。
+
+**测试性门控。** 新增 `testPerfBoost`（对应 `9416233`，门控 `sessionListGate`）和 `testRenderPerf`（对应 `aa84736`，门控 `createLongChatRender()` 与 body 上的 `data-dsh-motion-render-perf`）。CSS 的逐行/分块内容可见性、流式 `contain: layout`、composer `contain: style` 都只在 body 带该属性时生效；表格主题在该属性缺失时才用回 `table:has(thead)`，属性存在时继续用 JS 维护的 `table[data-dsh-motion-has-thead]`。两个实验开关默认开启，因此当前行为不变。
+
+**验证。** `npm run build`（21 片段）→ `npm run check` → `npm run verify` 共 100 项（37+7+12+4+40）→ `npm run smoke`（含设置页注册和渲染）全过。尚未在真机 DSH 设置侧栏人工点开确认可见性与主题一致性；构建产物已由热重载链路加载，但页面截图/交互未做。
+
 ## 2026-12-16 · 参考 dsh-plugin-polish / dsh-scroll-boost / dsh-webui-perf 重写长对话与代码块渲染（`0.3.3-ci.9`）
 
 用户选定三个参考仓库，要求把主线程与代码块渲染优化迁移进本插件、按 DSH 0.3.0-rc.2 适配。只改 `ci` 分支。

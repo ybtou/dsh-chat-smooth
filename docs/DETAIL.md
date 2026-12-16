@@ -27,7 +27,7 @@ __DSH_CHAT_SMOOTH__.set({ rowFade: false })
 __DSH_CHAT_SMOOTH__.reset()
 ```
 
-开关名：`messageEnter`、`smoothFollow`、`charFade`、`statusSweep`（等待行）、`caretFollow`、`rowFade`。选择存在 `localStorage` 的 `dsh-chat-smooth:prefs` 里。系统的「减少动态效果」是下限：它开着时，任何动效都不运行，正文照常出现。
+开关名：`messageEnter`、`smoothFollow`、`charFade`、`statusSweep`（等待行）、`caretFollow`、`rowFade`。选择存在 `localStorage` 的 `dsh-chat-smooth:prefs` 里。系统的「减少动态效果」是下限：它开着时，任何动效都不运行，正文照常出现。DSH 设置侧栏的「对话动效」页提供这些开关，并提供「恢复默认」。
 
 移植的三项通过一个桥接读同一份选择（`src/90-install.js` 的 `readVendorPrefs`），页面里不存在第二套开关。
 
@@ -53,5 +53,7 @@ DeepSeekRuntime `>=0.3.0-alpha.1 <0.4.0-0`，已在 **0.3.0-rc.2** 的宿主 DOM
 `:has()` 消除：表格主题的 `table:has(thead)` 改为 `table[data-dsh-motion-has-thead]`，由 `85-md-theme.js` 的 MutationObserver 在表格出现时维护（参考 dsh-plugin-polish 的 parentState 思路）；composer 卡片采用它的 `contain: style`（不用 layout/paint，避免 fixed 浮层的包含块变化）。
 
 开关可用 `__DSH_CHAT_SMOOTH__.set({ longChatRender: false })`、`set({ sessionListGate: false })` 关闭；`__DSH_CHAT_SMOOTH__.extras()` 返回当前生效的助手。
+
+今天两次提交的优化被另外两个测试开关门控：`testPerfBoost` 对应 `9416233`（会话列表节流迁移），`testRenderPerf` 对应 `aa84736`（逐行高度缓存、内容可见性分块、`:has()` 替换与 composer `contain: style`）。二者默认开启，关闭时对应优化完全停住，方便单独 A/B 和回退；设置页会说明另一个开关因此不生效。
 
 风险与边界：首次标记长列表时要在空闲分片里读一次布局，极长列表会分批完成；快速滚动时离屏行可能空白一瞬再补上；代码块 `pre` 的高度要等宿主的高亮完成后再由 ResizeObserver 校正；侧栏 token 数字最多晚 1 秒更新。

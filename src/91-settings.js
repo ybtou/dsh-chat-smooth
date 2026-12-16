@@ -1,0 +1,335 @@
+/**
+ * The plugin's own page in DSH Settings.
+ *
+ * Every switch writes through the same preference store the motions already
+ * read, so the page is a view over one answer, never a second source.
+ */
+
+/** Namespace used only for the optional host locale binding. */
+const SETTINGS_NS = 'dsh-chat-smooth'
+
+/** Baseline copy; the locale service, when present, supplies the label. */
+const SETTINGS_TEXT = {
+  zh: {
+    nav: '对话动效',
+    title: '对话动效',
+    intro: '这些开关直接作用于本插件；页面里的改动立即生效，并保存在此浏览器。',
+    messageEnter: '消息飞入',
+    grow: '原地生长',
+    smoothFollow: '流式平滑跟随',
+    charFade: '逐字符淡入',
+    statusSweep: '等待行与扫光',
+    caretFollow: '跟随光标',
+    rowFade: '行淡入淡出',
+    longChatRender: '长对话省渲染',
+    longChatEffective: '按实测行高让离屏内容跳过布局与绘制。',
+    longChatBlocked: '测试性优化「长对话渲染性能」已关闭，本开关当前不生效。',
+    sessionListGate: '会话列表节流',
+    sessionGateEffective: '投影值变化最多攒一秒发布；可见字段变化立即发布。',
+    sessionGateBlocked: '测试性优化「性能助手迁移」已关闭，本开关当前不生效。',
+    reducedMotion: '减少动态效果',
+    testPerfBoost: '性能助手迁移（9416233）',
+    testRenderPerf: '长对话渲染性能（aa84736）',
+    reset: '恢复默认',
+    version: '版本',
+    active: '当前助手',
+    chatGroup: '动效',
+    perfGroup: '性能与无障碍',
+    testGroup: '测试性优化',
+    testIntro: '下面两项对应最近两次性能提交，便于单独 A/B 和回退。实验组关闭时，对应的性能优化不会启动。',
+    longChatRender: '长对话省渲染',
+    longChatEffective: '按实测行高让离屏内容跳过布局与绘制。',
+    longChatBlocked: '测试性优化「长对话渲染性能」已关闭，本开关当前不生效。',
+    sessionListGate: '会话列表节流',
+    sessionGateEffective: '投影值变化最多攒一秒发布；可见字段变化立即发布。',
+    sessionGateBlocked: '测试性优化「性能助手迁移」已关闭，本开关当前不生效。',
+    reducedMotion: '减少动态效果',
+    messageEnter: '消息飞入',
+    smoothFollow: '流式平滑跟随',
+    charFade: '逐字符淡入',
+    statusSweep: '等待行与扫光',
+    caretFollow: '跟随光标',
+    rowFade: '行淡入淡出',
+    grow: '原地生长',
+    testPerfBoost: '性能助手迁移（9416233）',
+    testRenderPerf: '长对话渲染性能（aa84736）',
+    reset: '恢复默认',
+    version: '版本',
+    active: '当前助手',
+  },
+  en: {
+    nav: 'Chat motion',
+    title: 'Chat motion',
+    intro: 'These switches apply to this plugin directly; changes take effect at once and are saved in this browser.',
+    messageEnter: 'Message flight',
+    grow: 'Grow in place',
+    smoothFollow: 'Smooth streaming follow',
+    charFade: 'Character fade-in',
+    statusSweep: 'Waiting row and sweep',
+    caretFollow: 'Following caret',
+    rowFade: 'Row fades',
+    longChatRender: 'Long-chat render saving',
+    longChatEffective: 'Off-screen content skips layout and paint using measured row heights.',
+    longChatBlocked: 'The experimental long-chat render optimization is off, so this switch has no effect.',
+    sessionListGate: 'Session-list throttling',
+    sessionGateEffective: 'Projection-only changes flush at most once a second; visible fields publish at once.',
+    sessionGateBlocked: 'The experimental performance-helper migration is off, so this switch has no effect.',
+    reducedMotion: 'Reduce motion',
+    testPerfBoost: 'Performance helpers (9416233)',
+    testRenderPerf: 'Long-chat rendering (aa84736)',
+    reset: 'Reset to defaults',
+    version: 'Version',
+    active: 'Active helpers',
+    chatGroup: 'Motion',
+    perfGroup: 'Performance and accessibility',
+    testGroup: 'Experimental optimizations',
+    testIntro: 'The two switches below map to the latest two performance commits, so each can be A/B tested or rolled back. Turning an experiment off stops its optimization even when the related feature switch stays on.',
+    longChatRender: 'Long-chat render saving',
+    longChatEffective: 'Off-screen content skips layout and paint using measured row heights.',
+    longChatBlocked: 'The experimental long-chat render optimization is off, so this switch has no effect.',
+    sessionListGate: 'Session-list throttling',
+    sessionGateEffective: 'Projection-only changes flush at most once a second; visible fields publish at once.',
+    sessionGateBlocked: 'The experimental performance-helper migration is off, so this switch has no effect.',
+    reducedMotion: 'Reduce motion',
+    messageEnter: 'Message flight',
+    smoothFollow: 'Smooth streaming follow',
+    charFade: 'Character fade-in',
+    statusSweep: 'Waiting row and sweep',
+    caretFollow: 'Following caret',
+    rowFade: 'Row fades',
+    grow: 'Grow in place',
+    testPerfBoost: 'Performance helpers (9416233)',
+    testRenderPerf: 'Long-chat rendering (aa84736)',
+    reset: 'Reset to defaults',
+    version: 'Version',
+    active: 'Active helpers',
+  },
+}
+
+/** Theme-token-only styling; the renderer mounts these rules in the main document. */
+const SETTINGS_STYLE_ID = 'dsh-chat-smooth-settings-style'
+const SETTINGS_STYLE = `
+.dsh-motion-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 720px;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-motion-settings h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-motion-settings h3 {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-motion-settings-card {
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  background: var(--dsw-alias-settings-card-fill);
+  border-radius: var(--dsw-radius-xl);
+  padding: 4px 14px;
+}
+.dsh-motion-settings-experiment-card {
+  background: var(--dsw-alias-bg-module-platform);
+}
+.dsh-motion-settings-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+}
+.dsh-motion-settings-row + .dsh-motion-settings-row {
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
+}
+.dsh-motion-settings-label {
+  display: block;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-motion-settings-note {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dsh-motion-settings-experiment {
+  color: var(--dsw-alias-state-warn-label);
+}
+.dsh-motion-settings-switch {
+  box-sizing: border-box;
+  position: relative;
+  flex: none;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 40px;
+  height: 24px;
+  margin: 3px 0;
+  padding: 0;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-module-platform);
+  cursor: pointer;
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+.dsh-motion-settings-switch[aria-checked="true"] {
+  background: var(--dsw-alias-state-success-primary);
+}
+.dsh-motion-settings-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--dsw-alias-label-primary);
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 180ms ease;
+}
+.dsh-motion-settings-switch[aria-checked="true"]::after {
+  transform: translateX(16px);
+}
+.dsh-motion-settings-switch:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-focus);
+  outline-offset: 2px;
+}
+.dsh-motion-settings-select,
+.dsh-motion-settings-button {
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  cursor: pointer;
+}
+.dsh-motion-settings-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+`
+
+/** Pick a dictionary for the active host language without importing a Harness Client package. */
+function settingsText() {
+  try {
+    const active = (typeof document !== 'undefined' ? document.documentElement?.lang : '') ?? (typeof navigator !== 'undefined' ? navigator.language : '') ?? ''
+    if (String(active).toLowerCase().startsWith('en')) return SETTINGS_TEXT.en
+  } catch { /* no document language: the Chinese copy is the key-set source. */ }
+  return SETTINGS_TEXT.zh
+}
+
+/** Mount the section's own theme-token rules once. */
+function mountSettingsStyles() {
+  if (document.getElementById(SETTINGS_STYLE_ID) !== null) return () => {}
+  const style = document.createElement('style')
+  style.id = SETTINGS_STYLE_ID
+  style.textContent = SETTINGS_STYLE
+  document.head.appendChild(style)
+  return () => style.remove()
+}
+
+/** One preference row, with a native checkbox carrying the switch role and state. */
+function settingsRow(key, label, checked, note, extraClass) {
+  return h('label', { key, className: 'dsh-motion-settings-row' + (extraClass === undefined ? '' : ' ' + extraClass) },
+    h('span', null,
+      h('span', { className: 'dsh-motion-settings-label' }, label),
+      note === undefined ? null : h('span', { className: 'dsh-motion-settings-note' }, note),
+    ),
+    h('input', {
+      type: 'checkbox',
+      role: 'switch',
+      'aria-checked': checked,
+      checked,
+      className: 'dsh-motion-settings-switch',
+      onChange: (event) => writePrefs({ [key]: event.target.checked }),
+    }),
+  )
+}
+
+/** The plugin's own page in DSH Settings. */
+function SettingsSection() {
+  const [, setRevision] = React.useState(0)
+  React.useEffect(() => subscribePrefs(() => setRevision((current) => current + 1)), [])
+  React.useEffect(() => mountSettingsStyles(), [])
+
+  const text = settingsText()
+  const current = readPrefs()
+  const boolRow = (key, label, note, extraClass) => settingsRow(key, label, current[key] === true, note, extraClass)
+  return h('div', { className: 'dsh-motion-settings' },
+    h('h2', null, text.title),
+    h('p', { className: 'dsh-motion-settings-note' }, text.intro),
+    h('h3', null, text.chatGroup),
+    h('div', { className: 'dsh-motion-settings-card' },
+      h('label', { key: 'messageEnter', className: 'dsh-motion-settings-row' },
+        h('span', { className: 'dsh-motion-settings-label' }, text.messageEnter),
+        h('select', {
+          className: 'dsh-motion-settings-select',
+          value: current.messageEnter,
+          onChange: (event) => writePrefs({ messageEnter: event.target.value }),
+        },
+          h('option', { value: ENTER_MODES.FLY }, text.messageEnter),
+          h('option', { value: ENTER_MODES.GROW }, text.grow),
+        ),
+      ),
+      boolRow('smoothFollow', text.smoothFollow),
+      boolRow('charFade', text.charFade),
+      boolRow('statusSweep', text.statusSweep),
+      boolRow('caretFollow', text.caretFollow),
+      boolRow('rowFade', text.rowFade),
+    ),
+    h('h3', null, text.perfGroup),
+    h('div', { className: 'dsh-motion-settings-card' },
+      boolRow('longChatRender', text.longChatRender, current.testRenderPerf ? text.longChatEffective : text.longChatBlocked),
+      boolRow('sessionListGate', text.sessionListGate, current.testPerfBoost ? text.sessionGateEffective : text.sessionGateBlocked),
+      boolRow('reducedMotion', text.reducedMotion),
+    ),
+    h('h3', null, text.testGroup),
+    h('p', { className: 'dsh-motion-settings-note dsh-motion-settings-experiment' }, text.testIntro),
+    h('div', { className: 'dsh-motion-settings-card dsh-motion-settings-experiment-card' },
+      boolRow('testPerfBoost', text.testPerfBoost, undefined, 'dsh-motion-settings-experiment'),
+      boolRow('testRenderPerf', text.testRenderPerf, undefined, 'dsh-motion-settings-experiment'),
+    ),
+    h('div', { className: 'dsh-motion-settings-meta' },
+      h('button', {
+        type: 'button',
+        className: 'dsh-motion-settings-button',
+        onClick: () => writePrefs({ ...DEFAULT_PREFS, reducedMotion: mediaReduced() }),
+      }, text.reset),
+      h('span', null, text.version + ': ' + API_VERSION),
+      h('span', null, text.active + ': ' + ((globalThis.__DSH_CHAT_SMOOTH__?.extras() ?? []).join(', ') || '-')),
+    ),
+  )
+}
+
+/**
+ * Register the section once the host declares the settings slot.
+ * @param ctx - the Client module context.
+ * @returns a disposer for any registration made here.
+ */
+function installSettings(ctx) {
+  if (ctx === null || ctx === undefined || ctx.slots === null || ctx.slots === undefined) return () => {}
+  const label = settingsText().nav
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section',
+    id: 'dsh-chat-smooth',
+    order: 60,
+    label: () => label,
+  }, SettingsSection))
+  return () => {}
+}

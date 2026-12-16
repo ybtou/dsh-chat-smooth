@@ -481,7 +481,7 @@ function makeBlock(text, height) {
 }
 
 // 4) :has(thead) replacement and the composer containment rule
-check('the table theme no longer uses :has()', !perf.MD_THEME.includes(':has('))
+check('the table theme uses :has() only on the legacy path', perf.MD_THEME.split('\n').filter((line) => line.includes('table:has(')).every((line) => line.includes('data-dsh-motion-render-perf')))
 check('the table theme uses the JS-maintained thead marker', perf.MD_THEME.includes('table[data-dsh-motion-has-thead]'))
 {
   clearBody()
@@ -495,6 +495,9 @@ check('the table theme uses the JS-maintained thead marker', perf.MD_THEME.inclu
 }
 check('the composer uses contain: style only', perf.STYLES.includes('[data-composer-card]') && perf.STYLES.includes('contain: style'))
 check('the stylesheet has no :has() left', !perf.STYLES.includes(':has('))
+check('the render experiment gates the CV rules on a body mark', perf.STYLES.includes('body[data-dsh-motion-smooth][' + 'data-dsh-motion-render-perf' + '] [data-dsh-motion-row]') && perf.STYLES.includes('body[data-dsh-motion-smooth][' + 'data-dsh-motion-render-perf' + '] [data-dsh-motion-chunk]'))
+check('the two performance experiments gate their respective helpers', artifact.includes('readPrefs().testRenderPerf && readPrefs().longChatRender') && artifact.includes('readPrefs().testPerfBoost && readPrefs().sessionListGate'))
+check('a DSH settings section is registered for this plugin', artifact.includes("id: 'dsh-chat-smooth'") && artifact.includes("label: () => label"))
 
 // 6) rc.2 session-list gate: projection-only updates coalesce, visible ones go at once
 function row(id, title, tokens) {

@@ -40,6 +40,16 @@
 
 适配 DeepSeekRuntime **0.3.0-rc.2**：聊天列为 `[data-chat-flow]`，其顶层行带 `[data-chat-flow-key]`（或位于 `[data-slot="conversation.chat.flow"]` 槽位锚点内）；会话列表 store 为 `sessions.list` 的 `{ ids, byId, phase, projectionsBySession }` 快照，行字段为 `SessionSummary`。
 
+## 设置
+
+DSH 设置侧栏里的「对话动效」页列出全部开关：六项对话动效、逐字符淡入与等待行等分组，性能助手 `longChatRender` / `sessionListGate`，以及两个测试性优化组 `testPerfBoost`（`9416233`）和 `testRenderPerf`（`aa84736`）。测试组关闭时，对应的优化不会启动，即使下面的功能开关仍打开。页面也提供「恢复默认」和当前助手状态。
+
+也可以在页面句柄里临时切换：
+
+```js
+__DSH_CHAT_SMOOTH__.set({ rowFade: false, testRenderPerf: false })
+```
+
 ## 安装
 
 需要 DeepSeekRuntime `>= 0.3.0-alpha.1 < 0.4.0-0`。本仓库以 `link:` 方式装进 profile：
@@ -69,7 +79,9 @@ src/                   浏览器半边：本插件自己的动效
   85-md-theme.js       代码块与表格主题
   87-tail-restore.js   滚动容器被替换后的尾部恢复
   88-member-enter.js   成员行入场
+  89-session-gate.js   会话列表节流
   90-install.js        装配与开关
+  91-settings.js       DSH 设置侧栏页面与测试性优化门控
 vendor/src/            从上游移植的特性（见「鸣谢」）
   features/            caret、chat-follow、chat-rise、chat-wait
   engine/              帧管线、总线、弹簧、滚动所有权
@@ -85,7 +97,7 @@ index.js               宿主半边：只登记 bundle 行，不含逻辑
 
 ```bash
 npm run check     # 解析两个产物，不落盘
-npm run verify    # 揭示引擎 37 项 + 尾部恢复调度 7 项 + 流式到达 12 项 + 密集流行为 4 项 + 性能助手 37 项检查（共 97 项）
+npm run verify    # 揭示引擎 37 项 + 尾部恢复调度 7 项 + 流式到达 12 项 + 密集流行为 4 项 + 性能助手与设置页 40 项检查（共 100 项）
 npm run bench     # 文本索引重建 vs 复用的耗时对比
 ```
 

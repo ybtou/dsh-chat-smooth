@@ -79,7 +79,7 @@ body[${BODY_ATTR}] code:not(pre code) {
 /* The table frame: the host's half-pixel row separator, rounded like the code block.
    border-box keeps the border inside the 100% width — a content-box frame stands a
    border wider than the row, and the right edge gets cropped. */
-body[${BODY_ATTR}] ${DOM.CHAT_FLOW} table {
+body[${BODY_ATTR}]:not([${RENDER_PERF_ATTR}]) ${DOM.CHAT_FLOW} table {
   border-spacing: 0 !important;
   border-collapse: collapse !important;
   width: max-content !important;
@@ -94,7 +94,15 @@ body[${BODY_ATTR}] ${DOM.CHAT_FLOW} table {
    rectangle and shows its square corner outside a rounded border otherwise. Clip
    rather than hidden, for the same reason as the fence — a wide table still scrolls
    in the host's own wrapper, and hidden would make this the scroll container. */
-body[${BODY_ATTR}] ${DOM.CHAT_FLOW} table[${MD_TABLE_HEAD_ATTR}] {
+body[${BODY_ATTR}][${RENDER_PERF_ATTR}] ${DOM.CHAT_FLOW} table[${MD_TABLE_HEAD_ATTR}] {
+  border: 0.5px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.2));
+  border-radius: 16px;
+  overflow: clip;
+  background-clip: padding-box;
+  width: 100% !important;
+  max-width: var(--dsh-chat-content-width, 100%) !important;
+}
+body[${BODY_ATTR}]:not([${RENDER_PERF_ATTR}]) ${DOM.CHAT_FLOW} table:has(thead) {
   border: 0.5px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.2));
   border-radius: 16px;
   overflow: clip;

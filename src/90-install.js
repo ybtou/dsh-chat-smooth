@@ -72,9 +72,15 @@ function installMotion(ctx) {
     if (prefs.reducedMotion) body.setAttribute(MOTION_ATTR, 'reduced')
     else body.removeAttribute(MOTION_ATTR)
   }
+  const syncRenderPerfMark = () => {
+    if (prefs.testRenderPerf) body.setAttribute(RENDER_PERF_ATTR, "")
+    else body.removeAttribute(RENDER_PERF_ATTR)
+  }
   syncMotionMark()
+  syncRenderPerfMark()
 
   const stopStyles = mountStylesheet()
+  const stopSettingsStyles = mountSettingsStyles()
   // The three copied features carry their own sheets, tokens and swapping-text
   // parts; they mount once for the bundle's life and come off with it.
   const stopVendorStyles = __DSH_CHAT_SMOOTH_VENDOR__.mountSheet()
@@ -157,8 +163,8 @@ function installMotion(ctx) {
     sessionListGate: () => createSessionListGate(ctx),
   }
   const extraWants = {
-    longChatRender: () => readPrefs().longChatRender,
-    sessionListGate: () => readPrefs().sessionListGate,
+    longChatRender: () => readPrefs().testRenderPerf && readPrefs().longChatRender,
+    sessionListGate: () => readPrefs().testPerfBoost && readPrefs().sessionListGate,
   }
   const reconcileExtras = () => {
     for (const [name, stop] of Array.from(extras)) {
@@ -191,6 +197,7 @@ function installMotion(ctx) {
 
   const stopPrefs = subscribePrefs(() => {
     syncMotionMark()
+    syncRenderPerfMark()
     reconcile()
     reconcileExtras()
   })
@@ -199,6 +206,7 @@ function installMotion(ctx) {
   const onMedia = () => {
     prefs.reducedMotion = mediaReduced() || readStoredPrefs().reducedMotion === true
     syncMotionMark()
+    syncRenderPerfMark()
     reconcile()
     reconcileExtras()
   }
@@ -208,6 +216,9 @@ function installMotion(ctx) {
    * A small handle for a reader or a verification script: read or change the
    * motions without a reload, which is also how a still page is checked.
    */
+  const stopSettings = installSettings(ctx)
+
+  /** The small handle ... */
   const api = {
     prefs: () => ({ ...readPrefs() }),
     set: (patch) => writePrefs(patch),
@@ -232,6 +243,9 @@ function installMotion(ctx) {
     delete globalThis.__DSH_CHAT_SMOOTH__
     body.removeAttribute(BODY_ATTR)
     body.removeAttribute(MOTION_ATTR)
+    body.removeAttribute(RENDER_PERF_ATTR)
+    stopSettings()
+    stopSettingsStyles()
     stopStyles()
     stopFold()
     stopTailRestore()
