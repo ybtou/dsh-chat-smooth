@@ -57,3 +57,12 @@ repository, and the lobe-icons attribution that went with it is no longer owed.
 - `src/89-session-gate.js`：会话列表节流。参考其 `sessions.list` 的 `set` 门控思路，按 0.3.0-rc.2 的 `SessionListState`（`ids`、`byId`、`phase`、`projectionsBySession`）与 `SessionSummary` 字段重写：比较可见字段（忽略 `projectionValues`，`retainedBy` 按值浅比较），纯投影变化最多 1 秒 flush 一次，可见变化立即发布；`getSnapshot` 在有待发状态时返回待发值，卸载时恢复原方法。未照搬其 `__dpbGate` 兼容判断以外的旧字段。
 - `src/35-idle.js`：空闲调度。参考其 `idleRun` 的 `requestIdleCallback` + 超时兜底、滚动与 `longtask` 后 250ms 让路、流式时最多推迟 6 次（约 9 秒）再执行；本插件版本额外登记定时器与 idle 句柄，卸载时可全部取消，并改用本插件的 `reportError`。
 - 未移植 dsh-perf-boost 的全局 `requestAnimationFrame`/`setInterval` 接管、媒体懒加载、后台回收内存与大会话预热（超出本插件范围，且全局接管会与动效帧管线冲突）。
+
+
+## 长对话与代码块渲染（2026-12-16，适配 DSH 0.3.0-rc.2）
+
+本轮性能实现参考了以下三个 MIT 项目（仅参考思路并针对本插件重写，未整包拷贝其运行时代码）：
+
+- [TWFU-wcy/dsh-scroll-boost](https://github.com/TWFU-wcy/dsh-scroll-boost) 0.8.8（MIT）：逐行真实内容盒高度与宽度桶缓存、ResizeObserver 校正、批量读写与空闲分片、长思考正文按块跳过、PTC 过程组按 step 跳过、流式正文仅 contain: layout、未虚拟化轨迹表的静态规则。对应 `src/86-long-chat.js`。未搬其第三方插件白名单、设置面板、will-change 合成提示与通用容器盲猜。
+- [jipika/dsh-plugin-polish](https://github.com/jipika/dsh-plugin-polish) 0.7.0（MIT）：parentState 的 :has() 消除思路与 composer 的 contain: style。对应 `src/85-md-theme.js` 的 `table[data-dsh-motion-has-thead]` 标记与 `src/05-styles.js` 的 composer 规则。未搬其主题、拖拽与 motionScale。
+- [awa-123-cw/dsh-webui-perf](https://github.com/awa-123-cw/dsh-webui-perf) 0.1.0（package.json 声明 MIT）：仅作代码块渲染优化的对照，未直接复制运行时代码。其补丁中的未闭合围栏增量解析、流式增量高亮与视口门控在 DSH 0.3.0-rc.2 已由宿主实现；其「大代码块 content-visibility / 延迟高亮」思路体现在 `src/86-long-chat.js` 对代码块 `pre` 的分块跳过。highlight / KaTeX / settled-Markdown 的私有结果缓存与源码补丁无法从客户端插件安全触达，未迁移。

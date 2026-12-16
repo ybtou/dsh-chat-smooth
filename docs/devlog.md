@@ -1,5 +1,27 @@
 # devlog
 
+## 2026-12-16 · 参考 dsh-plugin-polish / dsh-scroll-boost / dsh-webui-perf 重写长对话与代码块渲染（`0.3.3-ci.9`）
+
+用户选定三个参考仓库，要求把主线程与代码块渲染优化迁移进本插件、按 DSH 0.3.0-rc.2 适配。只改 `ci` 分支。
+
+**0.3.0-rc.2 事实（读 `resources/app/node_modules/@deepseek-ai` 源码核对）：**
+- `CodeBlock.tsx` 已有 `useViewportHighlighting`（首次进入视口才激活高亮）与 `StreamingHighlightSession`（流式按行增量高亮）；`incremental.ts` 已有未闭合围栏增量解析。`highlight.ts` / `katex.tsx` / `MarkdownText.tsx` 没有结果缓存；已落定的 CodeBlock 进入视口后仍在 render 里同步 `codeToHtml`。
+- `ChatView` 的 flowItem 没有 `content-visibility`。`ReasoningRow` 根有 `data-variant="think"` + `data-state="running"|"ok"`，展开正文是 `[data-markdown-variant="compact"]`；`ChatGroupSeat` 有 `[data-step-process-content][data-chat-flow]`，直接子 step 带 `data-chat-flow-key`；代码块 body 是 `[data-code-block-content] > pre`。
+- 轨迹表有 `data-record-index` / `data-turn-start` / `data-terminal-request-boundary` / `data-request-only` / `data-collapsed-summary`，虚拟化时出现 `[data-virtual-spacer]`。
+- rc.2 的 `react/jsx-runtime` 对外是 `__toESM` 生成的只读 getter 副本（`runtime.jsx = ...` 在严格模式下抛错），不能靠替换 `jsx`/`jsxs` 包装导出的 `CodeBlock`；这条路已试后撤销。
+
+**改动。**
+- `src/86-long-chat.js` 重写为 scroll-boost 核心的 rc.2 适配版：行级 `data-dsh-motion-row` 用逐行实测内容盒高度（减去 padding/border，字面量写 `contain-intrinsic-block-size`），按 `data-chat-flow-key`（或 anchor/node/group key）+ 16px 宽度桶缓存在 localStorage；ResizeObserver 只读 `contentRect`，把写入推迟到下一帧（避免 RO loop），列宽变化解钉并在 180ms 后重扫；`requestAnimationFrame` 近视口快扫 + 8ms 空闲分片（每片 ≤60 行），滚动/长任务让路；canvas/iframe/video/audio/编辑器/终端/`aria-live`/可编辑/sticky/fixed/table 行跳过。行门槛从 24 条降到 1 条：rc.2 会分页历史，极长会话也可能只剩 9 个顶层行，真实高度逐行钉高不再需要“足够长”才划算。
+- 同一文件的块级部分：长思考正文（`[data-variant="think"] [data-markdown-variant="compact"]`）按直接块、PTC 过程组按 step 分块（均实测内容盒高度、字面量钉高、ResizeObserver 校正、增量补新 step、根重建解钉）；已落定代码块的 `pre` 单独成块（≥120px，减 padding，对应 webui-perf 的代码块 content-visibility 思路）。流式思考正文不钉块，CSS 给 `contain: layout`；`data-state`/`data-streaming` 翻转触发重扫。未虚拟化轨迹表由 `body[data-dsh-motion-traj-static]` 门控的静态规则只跳 `td:last-child`。
+- `src/35-idle.js`：`createIdleScheduler(options)` 新增 `waitForStreaming: false`，长对话扫描不再因为运行中就等待（行/块钉高可安全在流式中建立，RO 校正高度）。
+- `src/05-styles.js`：移除旧的列级平均高度规则，改为 `[data-dsh-motion-row]` / `[data-dsh-motion-chunk]` 的 `content-visibility:auto` 回退占位、流式思考正文 `contain:layout`、未虚拟化轨迹表静态规则、composer `contain:style`（只用 style）。
+- `src/85-md-theme.js`：`table:has(thead)` 改为 `table[data-dsh-motion-has-thead]`，由 JS 在挂载时与新增表格 mutation 后维护（参考 dsh-plugin-polish 的 parentState）。
+- `src/00-scope.js` / `src/90-install.js`：`longChatRender` 保持由 `createLongChatRender()` 接管；未新增开关。
+- 版本 `0.3.3-ci.9`；package-lock、README 徽章、README 鸣谢与结构、`docs/DETAIL.md`、`vendor/NOTICE.md` 同步。
+
+**验证。** `npm run build`（20 片段）→ `npm run check` → `npm run verify` 共 97 项（37+7+12+4+37；`scripts/check-perf.mjs` 37 项，Node 假 DOM + 真定时器，覆盖逐行钉高/宽度桶/卸载、500 行跨分片重排、画布护栏、推理块与 PTC step 分块、流式不钉块、代码块 pre 分块、:has 替换、会话列表节流）→ `npm run smoke` 全过。**在真机 0.3.0-rc.2（DSH NEXT 进程，window 0.3.0-rc.2）上，宿主热重载实际加载了本轮的中间版本**：localStorage 的 `dsh-chat-smooth:render-cache.v1` 写入了逐行高度（例如 `assistant-step50:12` = 3002px、`turn-tail50` = 33px、`input-message…` = 146px、`process…` = 315px）和 PTC step 分块；第一次运行时日志出现 `ResizeObserver loop completed with undelivered notifications`，改为下一帧写回后不再出现（日志中最后一次为 04:18Z）。最终去掉 codeBlockLazy 的版本也在 04:54:10Z 构建后由宿主热重载加载（localStorage 在 04:54:21Z 重写 render-cache，且不再写 codeBlockLazy 的 probe 键）。**未做概率化长会话帧耗时 A/B**；代码块 pre 分块只在假 DOM 测试中验证，当前可见会话没有可测的大代码块。
+
+
 ## 2026-12-16 · 搬入 dsh-perf-boost 的三项长对话性能助手，适配 DSH 0.3.0-rc.2（`0.3.3-ci.8`）
 
 用户选定上一条评估里优先级最高的三项：`content-visibility` 长对话省渲染、会话列表节流、空闲调度让路。参考 [AlLHHH/dsh-perf-boost](https://github.com/AlLHHH/dsh-perf-boost)（MIT，Copyright (c) 2026 AlL，参考版本 `360ea42` / 0.2.5），只搬思路与必要实现，未搬其全局 rAF/定时器接管、媒体、回收与预热。

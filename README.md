@@ -9,7 +9,7 @@
 源自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的会话区动效，
 并借鉴 [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) 的揭示与跟随引擎。详见 [鸣谢](#鸣谢)。
 
-[![version](https://img.shields.io/badge/version-0.3.3--ci.8-D97757?style=flat&label=version)](package.json)
+[![version](https://img.shields.io/badge/version-0.3.3--ci.9-D97757?style=flat&label=version)](package.json)
 [![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1-08C?style=flat&label=dsh)](package.json)
 [![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
 [![license](https://img.shields.io/badge/license-MIT-green?style=flat&label=license)](LICENSE)
@@ -18,7 +18,7 @@
 
 ## 动效
 
-下面八项是动效，第九项是主题，最后两项是长对话性能助手。它们都作用在宿主的对话 DOM 上：不改宿主的 React 树、不接管渲染、不改写消息文本。
+下面八项是动效，第九项是主题，最后两项是性能助手。它们都作用在宿主的对话 DOM 上：不改宿主的 React 树、不接管渲染、不改写消息文本。
 
 | 动效 | 做什么 | 实现要点 |
 | --- | --- | --- |
@@ -85,7 +85,7 @@ index.js               宿主半边：只登记 bundle 行，不含逻辑
 
 ```bash
 npm run check     # 解析两个产物，不落盘
-npm run verify    # 揭示引擎 37 项 + 尾部恢复调度 7 项 + 密集流判定 12 项 + 密集流行为 4 项检查
+npm run verify    # 揭示引擎 37 项 + 尾部恢复调度 7 项 + 流式到达 12 项 + 密集流行为 4 项 + 性能助手 37 项检查（共 97 项）
 npm run bench     # 文本索引重建 vs 复用的耗时对比
 ```
 
@@ -118,6 +118,18 @@ DeepSeekRuntime 的 Claude Code 风格主题插件（MIT；其中钠渲染引擎
 ### [AlLHHH/dsh-perf-boost](https://github.com/AlLHHH/dsh-perf-boost) —— 长对话性能助手的思路来源
 
 一个 DSH 桌面端性能优化插件（MIT，Copyright (c) 2026 AlL）。本插件的 `src/86-long-chat.js`（`content-visibility` 长对话省渲染）、`src/89-session-gate.js`（会话列表节流）与 `src/35-idle.js`（空闲调度、流式/滚动/长任务让路）参考了它的做法并按 0.3.0-rc.2 的 DOM 与 `sessions.list` 形状重写：容器选择改用本插件的合同选择器，没有照搬它的旧宿主类名与全局 rAF/定时器接管。
+
+### [TWFU-wcy/dsh-scroll-boost](https://github.com/TWFU-wcy/dsh-scroll-boost) —— 逐行 content-visibility 与分块跳过的做法
+
+MIT，参考版本 0.8.8。`src/86-long-chat.js` 按 0.3.0-rc.2 的聊天 DOM 重写了它最核心的几层：逐行真实内容盒高度（按 `data-chat-flow-key` + 宽度桶缓存）、批量读写与空闲分片、ResizeObserver 高度校正、宽度变化解除钉高重测、长思考正文按块跳过、PTC 过程组按 step 跳过、流式正文只给 `contain: layout`、代码块 pre 分块、未虚拟化轨迹表的静态规则。没有搬它的第三方插件白名单、设置面板、`will-change` 合成提示（会改文字抗锯齿）和通用容器盲猜。
+
+### [jipika/dsh-plugin-polish](https://github.com/jipika/dsh-plugin-polish) —— `:has()` 消除与样式隔离
+
+MIT，参考版本 0.7.0。采用它的 `parentState` 思路：把 CSS 侧 `:has()` 的判定交给 JS 一次，写成宿主元素上的属性/类名。本插件把 `table:has(thead)` 改成 `table[data-dsh-motion-has-thead]`（`src/85-md-theme.js` 的 MutationObserver 维护），并采用它实测更省的 composer `contain: style`（只用 style，不用 layout/paint，避免 fixed 浮层的包含块变化）。没有搬它的主题、拖拽、motionScale 等非性能特性。
+
+### [awa-123-cw/dsh-webui-perf](https://github.com/awa-123-cw/dsh-webui-perf) —— 代码块渲染的对照
+
+参考版本 0.1.0（MIT，包内声明）。它的源码补丁里的未闭合围栏增量解析、流式增量高亮、视口门控，在 0.3.0-rc.2 已由宿主实现（`incremental.ts`、`StreamingHighlightSession`、`useViewportHighlighting`），不能重复搬。它给大代码块 **content-visibility** 与延迟高亮的思路，体现在本插件 `86-long-chat.js` 对已落定代码块 `pre` 的分块跳过（真实高度、离屏才跳过）。它的 highlight / KaTeX / settled-Markdown 结果缓存与源码补丁位于宿主模块私有闭包或安装文件里，且 0.3.0-rc.2 的 `react/jsx-runtime` 对外是只读 getter 副本，客户端插件无法在不修改宿主的前提下替换 `CodeBlock`；这部分未迁移，也未强行改成全局补丁。
 
 ### [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) —— 揭示与跟随的引擎思路
 

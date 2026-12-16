@@ -47,9 +47,11 @@ DeepSeekRuntime `>=0.3.0-alpha.1 <0.4.0-0`，已在 **0.3.0-rc.2** 的宿主 DOM
 
 两项独立于动效、默认开启的助手，各有自己的开关：
 
-- **长对话省渲染** `longChatRender`：聊天列顶层行 ≥24 条时给列打 `data-dsh-motion-cv`，CSS 用 `content-visibility: auto` + `contain-intrinsic-size: auto var(--dsh-motion-cv-size)` 让滚出视口的行跳过布局与绘制；占位高度取前 30 行实测平均（下限 48px）。末尾 4 行与 `aria-busy` 行保持渲染，代码块 `pre` 单独按 300px 估算。空闲时每 2.5 秒巡检一次，流式/滚动/长任务时让路。
+- **长对话省渲染** `longChatRender`：按 dsh-scroll-boost 的做法重写。聊天列顶层行 ≥24 条时，给每一行写入实测的内容盒高度（`contain-intrinsic-block-size: auto <N>px` 字面量，另有 `--dsh-motion-row-h` 供诊断），CSS 用 `content-visibility: auto` 让离屏行跳过布局与绘制；高度按 `data-chat-flow-key` + 宽度桶缓存在 localStorage（上限 4000 行），列宽变化时解除钉高、延迟重测，ResizeObserver 只读 `contentRect` 校正。长思考正文按直接块跳过，PTC 过程组按 step 跳过，已落定代码块的 `pre` 单独分块（均用实测高度）；流式中的思考正文不钉高，只由样式给 `contain: layout`。canvas/iframe/视频、编辑器、终端、`aria-live`、可编辑区、sticky/fixed 行不跳过。轨迹表仅在检测到未虚拟化时启用静态 `td:last-child` 规则。不启用 `will-change: scroll-position`（会改文字抗锯齿），不猜第三方容器。
 - **会话列表节流** `sessionListGate`：包一层 `sessions.list` 的 `set` / `getSnapshot`。`ids`、`phase`、`byId` 的可见字段（忽略 `projectionValues`）变化立即发布；只有投影值变化时最多攒 1 秒再 flush 一次。卸载时恢复原方法。
 
-开关可用 `__DSH_CHAT_SMOOTH__.set({ longChatRender: false })`、`__DSH_CHAT_SMOOTH__.set({ sessionListGate: false })` 关闭；`__DSH_CHAT_SMOOTH__.extras()` 返回当前生效的助手。
+`:has()` 消除：表格主题的 `table:has(thead)` 改为 `table[data-dsh-motion-has-thead]`，由 `85-md-theme.js` 的 MutationObserver 在表格出现时维护（参考 dsh-plugin-polish 的 parentState 思路）；composer 卡片采用它的 `contain: style`（不用 layout/paint，避免 fixed 浮层的包含块变化）。
 
-风险：快速滚动时长列表中被跳过的行可能空白一瞬再补上；侧栏 token 数字最多晚 1 秒更新。
+开关可用 `__DSH_CHAT_SMOOTH__.set({ longChatRender: false })`、`set({ sessionListGate: false })` 关闭；`__DSH_CHAT_SMOOTH__.extras()` 返回当前生效的助手。
+
+风险与边界：首次标记长列表时要在空闲分片里读一次布局，极长列表会分批完成；快速滚动时离屏行可能空白一瞬再补上；代码块 `pre` 的高度要等宿主的高亮完成后再由 ResizeObserver 校正；侧栏 token 数字最多晚 1 秒更新。

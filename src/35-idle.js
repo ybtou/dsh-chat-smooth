@@ -20,8 +20,13 @@ function idleStreaming() {
 /**
  * Build one idle scheduler. The returned run(fn, delay) may be called any number
  * of times; dispose cancels every pending idle callback and timer.
+ *
+ * `waitForStreaming: false` lets the long-chat renderer keep marking rows while
+ * a turn runs: a row's content-visibility state is safe to set mid-stream and
+ * its ResizeObserver entry corrects the pinned height as the row grows.
  */
-function createIdleScheduler() {
+function createIdleScheduler(options) {
+  const waitForStreaming = !(options && options.waitForStreaming === false)
   let disposed = false
   let lastBusyAt = 0
   const timers = new Set()
@@ -60,7 +65,7 @@ function createIdleScheduler() {
         if (tries < IDLE_BUSY_RETRIES) later(() => run(fn, delay, tries + 1), IDLE_RETRY_MS)
         return
       }
-      if (idleStreaming() && tries < IDLE_STREAM_RETRIES) {
+      if (waitForStreaming && idleStreaming() && tries < IDLE_STREAM_RETRIES) {
         later(() => run(fn, delay, tries + 1), IDLE_STREAM_RETRY_MS)
         return
       }
