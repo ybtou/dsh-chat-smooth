@@ -1,6 +1,6 @@
 /**
  * Long-conversation render saving, adapted from dsh-scroll-boost 0.8.8 for
- * DSH 0.3.0-rc.2.
+ * DSH 0.3.0-rc.3 (rc.2 shape unchanged).
  *
  * The host keeps every transcript row in the DOM. Off-screen rows therefore
  * still take part in style, layout and paint even though nobody can see them.
@@ -122,7 +122,7 @@ function longChatRect(el) {
 }
 
 /**
- * The top-level flow rows of the 0.3.0-rc.2 chat column: direct children with a
+ * The top-level flow rows of the 0.3.0-rc.3 chat column: direct children with a
  * flow key, or rows inside the display:contents conversation.chat.flow anchor.
  */
 function longChatFlowItems(column) {
@@ -209,14 +209,35 @@ function longChatHasProtectedWidget(el) {
   }
 }
 
+/**
+ * rc.3 gives the host its own fold-motion while deferred collapsing runs: the
+ * column carries an empty `data-chat-motion` for the whole running turn as a
+ * scope for its margin transitions, and only a row the host is actually
+ * collapsing or revealing carries a non-empty value. The scope alone must not
+ * switch the long-chat helper off for a whole turn — only a row (or a box
+ * inside one) that is the host's own animation subject stands down.
+ */
+function longChatInHostMotion(el) {
+  if (!longChatElement(el)) return false
+  if (el.hasAttribute('data-chat-motion')) return true
+  try {
+    if (el.closest('[data-chat-motion="collapse"], [data-chat-motion="reveal"]') !== null) return true
+    return el.querySelector('[data-chat-motion]') !== null
+  } catch {
+    return false
+  }
+}
+
 /** Why a row must stay fully rendered, or null when it may be skipped. */
 function longChatGuard(row) {
   if (!longChatElement(row)) return 'invalid'
   if (longChatIsHidden(row)) return 'hidden'
-  const motion = row.getAttribute('data-chat-motion')
-  if (motion === 'collapse' || motion === 'reveal') return 'motion'
+  // rc.3 puts data-chat-motion on the column while the host animates its own
+  // folds, and on each row it is collapsing or revealing. A pinned row there
+  // would compete with the host's inline height/opacity transition.
+  if (longChatInHostMotion(row)) return 'motion'
   try {
-    if (row.querySelector('[data-chat-motion="collapse"],[data-chat-motion="reveal"]') !== null) return 'motion'
+    if (row.querySelector('[data-chat-motion]') !== null) return 'motion'
   } catch { /* ignore */ }
   if (row.isContentEditable === true) return 'editable'
   if (row.hasAttribute('aria-live')) return 'live'
@@ -607,7 +628,7 @@ function createLongChatRender() {
   const pruneChunkRoots = () => {
     if (state === null) return
     for (const [root, entry] of Array.from(state.chunkRoots)) {
-      if (!longChatConnected(root) || longChatIsHidden(root) || longChatIsStreamingRoot(root)) {
+      if (!longChatConnected(root) || longChatIsHidden(root) || longChatIsStreamingRoot(root) || longChatInHostMotion(root)) {
         releaseChunkRoot(root)
         continue
       }
@@ -635,6 +656,7 @@ function createLongChatRender() {
       seen.add(root)
       if (!longChatConnected(root) || longChatIsHidden(root)) return
       if (longChatIsStreamingRoot(root)) return
+      if (longChatInHostMotion(root)) return
       const tracked = state.chunkRoots.get(root)
       let units
       if (code === true) {
@@ -794,7 +816,7 @@ function createLongChatRender() {
       if (longChatNow() - started >= budgetOf(deadline)) return false
       const target = work.chunkTargets[work.chunkTargetIndex]
       const root = target.root
-      if (!longChatConnected(root) || longChatIsHidden(root) || longChatIsStreamingRoot(root)) {
+      if (!longChatConnected(root) || longChatIsHidden(root) || longChatIsStreamingRoot(root) || longChatInHostMotion(root)) {
         work.chunkTargetIndex += 1
         work.chunkUnitIndex = 0
         continue
@@ -891,6 +913,16 @@ function createLongChatRender() {
         }
         let host = null
         try { host = record.target.closest('[' + LONG_CHAT_ROW_ATTR + ']') } catch { host = null }
+        if (name === 'data-chat-motion' && state.rows.size > 0) {
+          // The attribute lands on the column, not inside any pinned row: walk
+          // the rows this helper owns so a host motion scope unpins all of them.
+          for (const row of state.rows) {
+            if (longChatInHostMotion(row)) state.dirtyRows.add(row)
+            else {
+              try { if (row.querySelector('[data-chat-motion]') !== null) state.dirtyRows.add(row) } catch { /* ignore */ }
+            }
+          }
+        }
         if (host !== null && name !== 'data-streaming' && name !== 'data-state') {
           let streaming = false
           try { streaming = record.target.closest('[data-streaming],[data-state="running"],[data-chat-running]') !== null } catch { /* ignore */ }

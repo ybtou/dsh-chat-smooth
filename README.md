@@ -9,7 +9,7 @@
 源自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的会话区动效，
 并借鉴 [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) 的揭示与跟随引擎。详见 [鸣谢](#鸣谢)。
 
-[![version](https://img.shields.io/badge/version-0.3.3--ci.9-D97757?style=flat&label=version)](package.json)
+[![version](https://img.shields.io/badge/version-0.3.3--ci.10-D97757?style=flat&label=version)](package.json)
 [![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1-08C?style=flat&label=dsh)](package.json)
 [![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
 [![license](https://img.shields.io/badge/license-MIT-green?style=flat&label=license)](LICENSE)
@@ -18,7 +18,7 @@
 
 ## 动效
 
-下面八项是动效，第九项是主题，最后两项是性能助手。它们都作用在宿主的对话 DOM 上：不改宿主的 React 树、不接管渲染、不改写消息文本。
+下面八项是动效，第九项是主题，最后两项是性能助手；另有两项实验性扩展（媒体按需加载、后台休眠）见「设置」。它们都作用在宿主的对话 DOM 上：不改宿主的 React 树、不接管渲染、不改写消息文本。
 
 | 动效 | 做什么 | 实现要点 |
 | --- | --- | --- |
@@ -36,13 +36,13 @@
 
 跟随系统 `prefers-reduced-motion`：开启后所有动效停止，主题保留。
 
-两项性能助手各自独立开关（`longChatRender`、`sessionListGate`，默认开），不受 `prefers-reduced-motion` 影响，可用 `__DSH_CHAT_SMOOTH__.set({ longChatRender: false })` 关闭；`__DSH_CHAT_SMOOTH__.extras()` 返回当前生效的助手。
+两项性能助手各自独立开关（`longChatRender`、`sessionListGate`，默认开），不受 `prefers-reduced-motion` 影响，可用 `__DSH_CHAT_SMOOTH__.set({ longChatRender: false })` 关闭；`__DSH_CHAT_SMOOTH__.extras()` 返回当前生效的助手。另有从社区插件移植并按 0.3.0-rc.3 适配的两个实验性助手：`lazyMedia`（媒体按需加载）与 `backgroundSleep`（后台休眠），同理由 `testLazyMedia`、`testBackgroundSleep` 门控。
 
-适配 DeepSeekRuntime **0.3.0-rc.2**：聊天列为 `[data-chat-flow]`，其顶层行带 `[data-chat-flow-key]`（或位于 `[data-slot="conversation.chat.flow"]` 槽位锚点内）；会话列表 store 为 `sessions.list` 的 `{ ids, byId, phase, projectionsBySession }` 快照，行字段为 `SessionSummary`。
+适配 DeepSeekRuntime **0.3.0-rc.3**：聊天列为 `[data-chat-flow]`，其顶层行带 `[data-chat-flow-key]`（或位于 `[data-slot="conversation.chat.flow"]` 槽位锚点内）；会话列表 store 为 `sessions.list` 的 `{ ids, byId, phase, projectionsBySession }` 快照，行字段为 `SessionSummary`。rc.3 在思考摘要与运行行里加了嵌套的 `data-streaming` 与 TextShimmer 装饰副本（揭示引擎只认最外层容器、跳过 `aria-hidden`/`inert` 副本），并在「下次发送时收起」下由宿主用 `[data-chat-motion]` 管理折叠过渡（本插件的逐行钉高、成员行淡入与行离场只在宿主真正折叠/揭示的那一行让位；列上的空作用域不会关掉长对话助手）。
 
 ## 设置
 
-DSH 设置侧栏里的「对话动效」页列出全部开关：六项对话动效、逐字符淡入与等待行等分组，性能助手 `longChatRender` / `sessionListGate`，以及两个测试性优化组 `testPerfBoost`（`9416233`）和 `testRenderPerf`（`aa84736`）。测试组关闭时，对应的优化不会启动，即使下面的功能开关仍打开。改动先进入草稿，点「保存设置」才写入；保存后请自己刷新界面使其生效。页面也提供「恢复默认」和当前助手状态。
+DSH 设置侧栏里的「对话动效」页列出全部开关：六项对话动效、逐字符淡入与等待行等分组，性能助手 `longChatRender` / `sessionListGate`，以及四个测试性优化组：`testPerfBoost`（`9416233`）、`testRenderPerf`（`aa84736`）、`testLazyMedia`（媒体按需加载，合并 qingzhou M6 与 perf-doctor lazyMedia）、`testBackgroundSleep`（后台休眠，合并 qingzhou deep sleep 与 perf-doctor pauseHidden）。测试组关闭时，对应的优化不会启动，即使下面的功能开关仍打开。改动先进入草稿，点「保存设置」才写入；保存后请自己刷新界面使其生效。页面也提供「恢复默认」和当前助手状态。
 
 也可以在页面句柄里临时切换：
 
@@ -82,6 +82,8 @@ src/                   浏览器半边：本插件自己的动效
   89-session-gate.js   会话列表节流
   90-install.js        装配与开关
   91-settings.js       DSH 设置侧栏页面与测试性优化门控
+  92-lazy-media.js     媒体按需加载（实验）
+  93-background-sleep.js 后台休眠（实验）
 vendor/src/            从上游移植的特性（见「鸣谢」）
   features/            caret、chat-follow、chat-rise、chat-wait
   engine/              帧管线、总线、弹簧、滚动所有权
@@ -97,7 +99,7 @@ index.js               宿主半边：只登记 bundle 行，不含逻辑
 
 ```bash
 npm run check     # 解析两个产物，不落盘
-npm run verify    # 揭示引擎 37 项 + 尾部恢复调度 7 项 + 流式到达 12 项 + 密集流行为 4 项 + 性能助手与设置页 40 项 + 偏好重载与保存 42 项检查（共 142 项）
+npm run verify    # 揭示引擎 44 项 + 尾部恢复调度 7 项 + 流式到达 12 项 + 密集流行为 4 项 + 性能助手与设置页 66 项 + 偏好重载与保存 48 项 + rc.3 契约 11 项检查（共 192 项）
 npm run bench     # 文本索引重建 vs 复用的耗时对比
 ```
 
@@ -129,11 +131,11 @@ DeepSeekRuntime 的 Claude Code 风格主题插件（MIT；其中钠渲染引擎
 
 ### [AlLHHH/dsh-perf-boost](https://github.com/AlLHHH/dsh-perf-boost) —— 长对话性能助手的思路来源
 
-一个 DSH 桌面端性能优化插件（MIT，Copyright (c) 2026 AlL）。本插件的 `src/86-long-chat.js`（`content-visibility` 长对话省渲染）、`src/89-session-gate.js`（会话列表节流）与 `src/35-idle.js`（空闲调度、流式/滚动/长任务让路）参考了它的做法并按 0.3.0-rc.2 的 DOM 与 `sessions.list` 形状重写：容器选择改用本插件的合同选择器，没有照搬它的旧宿主类名与全局 rAF/定时器接管。
+一个 DSH 桌面端性能优化插件（MIT，Copyright (c) 2026 AlL）。本插件的 `src/86-long-chat.js`（`content-visibility` 长对话省渲染）、`src/89-session-gate.js`（会话列表节流）与 `src/35-idle.js`（空闲调度、流式/滚动/长任务让路）参考了它的做法并按 0.3.0-rc.3 的 DOM 与 `sessions.list` 形状重写：容器选择改用本插件的合同选择器，没有照搬它的旧宿主类名与全局 rAF/定时器接管。
 
 ### [TWFU-wcy/dsh-scroll-boost](https://github.com/TWFU-wcy/dsh-scroll-boost) —— 逐行 content-visibility 与分块跳过的做法
 
-MIT，参考版本 0.8.8。`src/86-long-chat.js` 按 0.3.0-rc.2 的聊天 DOM 重写了它最核心的几层：逐行真实内容盒高度（按 `data-chat-flow-key` + 宽度桶缓存）、批量读写与空闲分片、ResizeObserver 高度校正、宽度变化解除钉高重测、长思考正文按块跳过、PTC 过程组按 step 跳过、流式正文只给 `contain: layout`、代码块 pre 分块、未虚拟化轨迹表的静态规则。没有搬它的第三方插件白名单、设置面板、`will-change` 合成提示（会改文字抗锯齿）和通用容器盲猜。
+MIT，参考版本 0.8.8。`src/86-long-chat.js` 按 0.3.0-rc.3 的聊天 DOM 重写了它最核心的几层：逐行真实内容盒高度（按 `data-chat-flow-key` + 宽度桶缓存）、批量读写与空闲分片、ResizeObserver 高度校正、宽度变化解除钉高重测、长思考正文按块跳过、PTC 过程组按 step 跳过、流式正文只给 `contain: layout`、代码块 pre 分块、未虚拟化轨迹表的静态规则。没有搬它的第三方插件白名单、设置面板、`will-change` 合成提示（会改文字抗锯齿）和通用容器盲猜。
 
 ### [jipika/dsh-plugin-polish](https://github.com/jipika/dsh-plugin-polish) —— `:has()` 消除与样式隔离
 
@@ -141,7 +143,7 @@ MIT，参考版本 0.7.0。采用它的 `parentState` 思路：把 CSS 侧 `:has
 
 ### [awa-123-cw/dsh-webui-perf](https://github.com/awa-123-cw/dsh-webui-perf) —— 代码块渲染的对照
 
-参考版本 0.1.0（MIT，包内声明）。它的源码补丁里的未闭合围栏增量解析、流式增量高亮、视口门控，在 0.3.0-rc.2 已由宿主实现（`incremental.ts`、`StreamingHighlightSession`、`useViewportHighlighting`），不能重复搬。它给大代码块 **content-visibility** 与延迟高亮的思路，体现在本插件 `86-long-chat.js` 对已落定代码块 `pre` 的分块跳过（真实高度、离屏才跳过）。它的 highlight / KaTeX / settled-Markdown 结果缓存与源码补丁位于宿主模块私有闭包或安装文件里，且 0.3.0-rc.2 的 `react/jsx-runtime` 对外是只读 getter 副本，客户端插件无法在不修改宿主的前提下替换 `CodeBlock`；这部分未迁移，也未强行改成全局补丁。
+参考版本 0.1.0（MIT，包内声明）。它的源码补丁里的未闭合围栏增量解析、流式增量高亮、视口门控，在 0.3.0-rc.3 已由宿主实现（`incremental.ts`、`StreamingHighlightSession`、`useViewportHighlighting`），不能重复搬。它给大代码块 **content-visibility** 与延迟高亮的思路，体现在本插件 `86-long-chat.js` 对已落定代码块 `pre` 的分块跳过（真实高度、离屏才跳过）。它的 highlight / KaTeX / settled-Markdown 结果缓存与源码补丁位于宿主模块私有闭包或安装文件里，且 0.3.0-rc.3 的 `react/jsx-runtime` 对外是只读 getter 副本，客户端插件无法在不修改宿主的前提下替换 `CodeBlock`；这部分未迁移，也未强行改成全局补丁。
 
 ### [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) —— 揭示与跟随的引擎思路
 
@@ -152,3 +154,10 @@ MIT，参考版本 0.7.0。采用它的 `parentState` 思路：把 CSS 侧 `:has
 
 两者都在「每帧」而不是「每个到达事件」上做决定——这是本插件性能取舍的出发点：与其把计算搬到别的语言里，不如让每帧要做的事变少。
 
+### [TsubasaKotori/dsh-qingzhou](https://github.com/TsubasaKotori/dsh-qingzhou) —— 媒体按需加载与后台休眠
+
+MIT（Copyright (c) 2026 dsh-qingzhou contributors；源自 dsh-light-guard）。本插件按其 v1.2.1 的 M6（图片 `loading=lazy` / `decoding=async`、后台暂停视频）与 deep-sleep 思路（页面隐藏 45 秒后停用观察器、清空 resource timing）重写为 `src/92-lazy-media.js` 与 `src/93-background-sleep.js`，并合并进 `testLazyMedia`、`testBackgroundSleep` 两个实验开关。没有搬它的设置面板、冷归档、Host 路由、代码块限高与行级/组级 `content-visibility`（与 `86-long-chat.js` 同类，已由 `testRenderPerf` 统一门控）。
+
+### [xiaobu573040026/dsh-perf-doctor](https://github.com/xiaobu573040026/dsh-perf-doctor) —— 媒体懒加载与隐藏页暂停
+
+MIT（Copyright (c) 2026 xiaobu573040026）。参考其 0.9.1 的 `lazyMedia`（图片懒加载/异步解码、视频 `preload=metadata`）与 `pauseHidden`（隐藏页暂停动画与过渡），分别并入上面的两个实验开关；其 `content-visibility` + 中位数占位、自动降级与 LoAF 帧预算/全局补丁互斥检测未移植（前者与 `testRenderPerf` 重叠，后者属诊断面板；该仓库已归档，README 自述 12 项能力依赖的 DOM 契约在新版 DSH 失效）。

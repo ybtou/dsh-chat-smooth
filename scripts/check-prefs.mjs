@@ -254,13 +254,22 @@ check('testPerfBoost = false disables the session gate despite its switch being 
 const ungated = reloadAfter({ testRenderPerf: true, testPerfBoost: true })
 check('both experiments on restores the render-perf body mark after reload', ungated.renderPerfAttr === '', String(ungated.renderPerfAttr))
 
+// 3b) the ported experiments each gate their own helper
+for (const [key, extra] of [['testLazyMedia', 'lazyMedia'], ['testBackgroundSleep', 'backgroundSleep']]) {
+  const r = reloadAfter({ [key]: false })
+  check(key + ' = false persists', r.prefs[key] === false, JSON.stringify(r.prefs))
+  check(key + ' = false stops its helper after reload', !r.extras.includes(extra), r.extras.join(','))
+  const on = reloadAfter({ [key]: true })
+  check(key + ' = true restores its helper after reload', on.extras.includes(extra), on.extras.join(','))
+}
+
 // 4) the reader's reduced-motion switch survives reload and stops every motion
 const reduced = reloadAfter({ reducedMotion: true })
 check('reducedMotion = true is persisted', JSON.parse(reduced.stored ?? '{}').reducedMotion === true, reduced.stored ?? 'null')
 check('reducedMotion = true survives reload', reduced.prefs.reducedMotion === true, JSON.stringify(reduced.prefs))
 check('reducedMotion = true stops every motion after reload', reduced.motions.length === 0, reduced.motions.join(','))
 check('reducedMotion = true writes the reduced body mark', reduced.motionAttr === 'reduced', String(reduced.motionAttr))
-check('reducedMotion = true leaves the performance helpers running', reduced.extras.length === 2, reduced.extras.join(','))
+check('reducedMotion = true leaves the performance helpers running', ['longChatRender', 'sessionListGate', 'lazyMedia', 'backgroundSleep'].every((name) => reduced.extras.includes(name)), reduced.extras.join(','))
 const restored = reloadAfter({ reducedMotion: false })
 check('reducedMotion = false restores every motion after reload', restored.motions.length === 6, restored.motions.join(','))
 check('reducedMotion = false removes the reduced body mark', restored.motionAttr === null, String(restored.motionAttr))

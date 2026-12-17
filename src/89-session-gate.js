@@ -1,5 +1,5 @@
 /**
- * Session-list throttle for DSH 0.3.0-rc.2 (adapted from dsh-perf-boost's listGate).
+ * Session-list throttle for DSH 0.3.0-rc.3 (rc.2 state shape unchanged; adapted from dsh-perf-boost's listGate).
  *
  * During a stream the session controller republishes sessions.list on every
  * projection change (token counts, timing, subagent activity) even though the
@@ -8,7 +8,7 @@
  * any visible SessionSummary field is published at once; a projection-only
  * change is held for at most one second, then flushed once with the latest state.
  *
- * rc.2 state shape (SessionListState): { ids, byId, phase, projectionsBySession }.
+ * rc.3 state shape (SessionListState): { ids, byId, phase, projectionsBySession }.
  * Each byId row is a SessionSummary whose projectionValues is the only field we
  * ignore. getSnapshot returns the pending state so the controller's own
  * read-modify-write (publishRetention, projectList) never builds on a stale list.
@@ -17,7 +17,7 @@ const SESSION_GATE_DELAY_MS = 1000
 const SESSION_GATE_RETRIES = 10
 const SESSION_GATE_RETRY_MS = 1000
 
-/** Shallow value equality for the frozen count records rc.2 stores (retainedBy). */
+/** Shallow value equality for the frozen count records the session controller stores (retainedBy). */
 function sameFlatRecord(a, b) {
   if (a === b) return true
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false

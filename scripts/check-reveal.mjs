@@ -126,7 +126,7 @@ const requireStub = (name) => {
 
 const expose = artifact.replace(
   "    return {\n      inject: ['slots'],",
-  "    globalThis.__SMOKE__ = { createRevealState, createRevealScanner, createRevealPainter, createRevealHighlights, createRunColorPublisher, appendRevealSnapshot };\n    return {\n      inject: ['slots'],",
+  "    globalThis.__SMOKE__ = { createRevealState, createRevealScanner, createRevealPainter, createRevealHighlights, createRunColorPublisher, appendRevealSnapshot, streamingContainers, streamingContainerOf };\n    return {\n      inject: ['slots'],",
 )
 if (!expose.includes('__SMOKE__')) throw new Error('check: the artifact shape changed; the expose hook did not match')
 
@@ -746,5 +746,93 @@ report('disposing the colour publisher removes only its generated sheet',
   sheetsBeforeDispose > 0 && colorSheets() === sheetsBeforeDispose - 1,
   sheetsBeforeDispose + ' before, ' + colorSheets() + ' after')
 
+// --- rc.3: the reasoning summary carries its own data-streaming inside the answer -------------
+// ReasoningRow in rc.3 marks its collapsed summary span with data-streaming as well. The scan
+// must not treat that nested mark as a second container (which would index its text twice and
+// hand the painter two overlapping run sets), and the inert TextShimmer copy beside the live
+// words must never be queued.
+{
+  const rc3Outer = new FakeElement('div')
+  rc3Outer.setAttribute('data-streaming', '')
+  const rc3Answer = new FakeText('回答正文。')
+  rc3Outer.appendChild(rc3Answer)
+  const thinkRow = new FakeElement('div')
+  thinkRow.setAttribute('data-variant', 'think')
+  const summary = new FakeElement('span')
+  summary.setAttribute('data-streaming', '')
+  thinkRow.appendChild(summary)
+  const summaryText = new FakeElement('span')
+  summary.appendChild(summaryText)
+  const shimmer = new FakeElement('span')
+  shimmer.setAttribute('data-shimmer', '')
+  summaryText.appendChild(shimmer)
+  const livePart = new FakeElement('span')
+  const liveWords = new FakeText('思考摘要')
+  livePart.appendChild(liveWords)
+  shimmer.appendChild(livePart)
+  const decoration = new FakeElement('span')
+  decoration.setAttribute('aria-hidden', 'true')
+  decoration.setAttribute('inert', 'inert')
+  shimmer.appendChild(decoration)
+  const decorationText = new FakeElement('span')
+  decorationText.setAttribute('data-shimmer-text', '思考摘要')
+  const decorativeWords = new FakeText('思考摘要')
+  decorationText.appendChild(decorativeWords)
+  decoration.appendChild(decorationText)
+  rc3Outer.appendChild(thinkRow)
+  const rc3Tail = new FakeText('开头。')
+  rc3Outer.appendChild(rc3Tail)
+  summary.parentElement = thinkRow
+  summaryText.parentElement = summary
+  shimmer.parentElement = summaryText
+  livePart.parentElement = shimmer
+  liveWords.parentElement = livePart
+  decoration.parentElement = shimmer
+  decorationText.parentElement = decoration
+  decorativeWords.parentElement = decorationText
+  thinkRow.parentElement = rc3Outer
+
+  streaming.length = 0
+  streaming.push(rc3Outer, summary)
+  const rc3Registry = new Map()
+  const rc3Hooks = api.createRevealHighlights(rc3Registry, globalThis.Highlight)
+  const rc3Color = api.createRunColorPublisher()
+  const rc3State = api.createRevealState()
+  // This engine belongs to the conversation already on the page; without this it would treat
+  // the first sight of its container as restored history, as a real session switch does.
+  rc3State.sessionId = document.body.getAttribute('data-conversation-session')
+  const { paint: rc3Paint, cover: rc3Cover } = api.createRevealPainter(rc3State, { clearHighlights: rc3Hooks.clearHighlights, showStep: rc3Hooks.showStep, showPending: rc3Hooks.showPending, extendPending: rc3Hooks.extendPending, publishRunColor: rc3Color, keepLast: rc3Hooks.keepLast })
+  const rc3Scan = api.createRevealScanner(rc3State, { publishRunColor: rc3Color, paint: rc3Paint, cover: rc3Cover })
+
+  report('streamingContainers resolves the nested summary mark to the outer answer',
+    typeof api.streamingContainers === 'function' && api.streamingContainers().length === 1 && api.streamingContainers()[0] === rc3Outer,
+    'got ' + JSON.stringify((api.streamingContainers?.() ?? []).length))
+  report('streamingContainerOf walks from the nested summary to the outer answer',
+    api.streamingContainerOf(summary) === rc3Outer && api.streamingContainerOf(livePart) === rc3Outer && api.streamingContainerOf(decoration) === rc3Outer)
+
+  rc3Scan(null)
+  const rc3Queued = queued(rc3State)
+  const snapshot3 = rc3State.textSnapshots.get(rc3Outer)
+  const nodes3 = new Set(snapshot3.entries.map((entry) => entry.node))
+  report('rc.3 nested summary is not indexed as a second container',
+    rc3State.textSnapshots.has(rc3Outer) && !rc3State.textSnapshots.has(summary),
+    'outer=' + rc3State.textSnapshots.has(rc3Outer) + ' summary=' + rc3State.textSnapshots.has(summary))
+  report('rc.3 the answer text is queued exactly once across the nested mark',
+    rc3Queued.length === '回答正文。'.length + '思考摘要'.length + '开头。'.length,
+    rc3Queued.length + ' runs for ' + ("回答正文。".length + "思考摘要".length + "开头。".length) + ' visible chars')
+  report('rc.3 the inert TextShimmer copy is never indexed',
+    !nodes3.has(decorativeWords) && !rc3Queued.some((run) => run.node === decorativeWords),
+    'nodes=' + nodes3.size)
+  report('rc.3 the live shimmer text is still indexed', nodes3.has(liveWords) && rc3Queued.some((run) => run.node === liveWords))
+
+  // The next streamed append arrives on the tail; only its new characters may join the queue.
+  rc3Tail.data += '又来。'
+  const rc3Before = queued(rc3State).length
+  rc3Scan(new Set([rc3Outer]), new Map([[rc3Outer, [{ type: 'characterData', target: rc3Tail, addedNodes: [], removedNodes: [] }]]]))
+  report('rc.3 an append after the nested mark still queues only the new characters',
+    queued(rc3State).length - rc3Before === '又来。'.length,
+    (queued(rc3State).length - rc3Before) + ' new runs')
+  rc3Color.dispose()
+}
 console.log(failures === 0 ? 'all checks passed' : failures + ' check(s) failed')
 process.exit(failures === 0 ? 0 : 1)

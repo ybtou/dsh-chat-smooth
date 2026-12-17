@@ -834,7 +834,7 @@ function createRevealEngine() {
   const stopSteps = mountRevealSteps()
 
   const state = createRevealState()
-  for (const container of document.querySelectorAll(DOM.STREAMING)) state.historyContainers.add(container)
+  for (const container of streamingContainers()) state.historyContainers.add(container)
 
   const { clearHighlights, showStep, showPending, extendPending, keepLast } = createRevealHighlights(registry, HighlightConstructor)
   const publishRunColor = createRunColorPublisher()
@@ -853,14 +853,17 @@ function createRevealEngine() {
     if (!(target instanceof Element)) return
     // Written on the fade's clock, the same one the scan compares it against.
     const until = state.clock + CHAT_REVEAL_FOLD_QUIET_MS
-    const own = target.closest(DOM.STREAMING)
+    const own = streamingContainerOf(target)
     if (own !== null) state.foldQuietUntil.set(own, until)
     // The control that triggers a fold can live outside the container it
     // reflows, so the subtree is swept too — on clicks only: a key event's
     // target is often the whole body, and sweeping it would quiet every
     // streaming container on the page for one PageUp.
     if (event.type !== 'click') return
-    for (const container of target.querySelectorAll(DOM.STREAMING)) state.foldQuietUntil.set(container, until)
+    for (const container of target.querySelectorAll(DOM.STREAMING)) {
+      const outer = streamingContainerOf(container)
+      if (outer !== null) state.foldQuietUntil.set(outer, until)
+    }
   }
 
   // Only changes inside a streaming container are looked at: a DOM change
@@ -887,7 +890,7 @@ function createRevealEngine() {
       if (element === null) continue
       let container = containerOf.get(element)
       if (container === undefined) {
-        container = element.closest(DOM.STREAMING)
+        container = streamingContainerOf(element)
         containerOf.set(element, container)
       }
       if (container !== null) {

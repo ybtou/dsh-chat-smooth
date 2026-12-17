@@ -68,6 +68,10 @@ const DEFAULT_PREFS = {
   testPerfBoost: true,
   /** Test: the aa84736 render-cache/CV migration set, covering long-chat and :has() removal. */
   testRenderPerf: true,
+  /** Test: qingzhou M6 + perf-doctor lazyMedia — chat images/videos load on demand and hidden videos pause. */
+  testLazyMedia: true,
+  /** Test: qingzhou deep sleep + perf-doctor pauseHidden — park our animations and helper after the page hides. */
+  testBackgroundSleep: true,
   /** The reader's own reduced-motion choice; the system setting is a separate floor. */
   reducedMotion: false,
 }

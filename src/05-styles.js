@@ -176,7 +176,7 @@ body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-streaming] [data-markdow
 }
 /* The trajectory table rebuilds its rows every frame; a static rule is the
    only mark that survives. It is enabled on <body> only while a non-virtualized
-   trajectory port is present (rc.2 uses [data-virtual-spacer] when it
+   trajectory port is present (rc.3 uses [data-virtual-spacer] when it
    virtualizes), and it skips only the content cell so the event cell's
    intentionally overflowing rails are never clipped. */
 body[data-dsh-motion-smooth][data-dsh-motion-traj-static] [data-trajectory-scroll] tbody tr[data-record-index]:not([data-turn-start]):not([data-terminal-request-boundary]):not([data-request-only]):not([data-collapsed-summary]) > td:last-child {
@@ -187,6 +187,16 @@ body[data-dsh-motion-smooth][data-dsh-motion-traj-static] [data-trajectory-scrol
    would turn the card into the containing block for its fixed popovers. */
 body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-composer-card] {
   contain: style;
+}
+/* ---------- background parking (hidden page) ---------- */
+/* While the page is hidden no one can see these animations; parking them keeps
+   the browser from advancing motion the reader is not watching. The mark is on
+   <html> and is removed the moment the page is visible again. */
+html[data-dsh-motion-parked] body[data-dsh-motion-smooth] *,
+html[data-dsh-motion-parked] body[data-dsh-motion-smooth] *::before,
+html[data-dsh-motion-parked] body[data-dsh-motion-smooth] *::after {
+  animation-play-state: paused !important;
+  transition-duration: 0s !important;
 }
 `
 
