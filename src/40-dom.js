@@ -6,8 +6,8 @@
  * selector appears here only when a fragment under `src/` reads it.
  *
  * Each entry below was re-checked against the running DSH 0.3.0-rc.3 sources
- * inside its app.asar; a selector this bundle adds must be checked the same way
- * before it is trusted. rc.3 adds a second, nested streaming mark on the
+ * inside its app.asar and the npm 0.3.0-rc.4 packages; a selector this bundle
+ * adds must be checked the same way before it is trusted. rc.3 adds a second, nested streaming mark on the
  * reasoning summary (ReasoningRow), so code that needs the answer container
  * must resolve the outermost mark rather than take the nearest one.
  */

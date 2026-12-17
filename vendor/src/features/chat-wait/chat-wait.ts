@@ -34,7 +34,7 @@ interface WaitLine {
 }
 
 /**
- * rc.3's running row no longer carries the upstream `data-dsh-claude-part`
+ * rc.3/rc.4's running row no longer carries the upstream `data-dsh-claude-part`
  * tokens the waiting stylesheet reads: it renders
  * `row > span.runningContent > (span.runningIcon whale, TextShimmer)`.
  * Put `running-content` on the flex parent and `running-icon` on the
@@ -58,7 +58,7 @@ export function markRunningParts(words: HTMLElement): () => void {
     marked.push({ element, before })
   }
   add(content, RUNNING_CONTENT_PART)
-  // The whale is the only decorative sibling of the host words in rc.3.
+  // The whale is the only decorative sibling of the host words in rc.3/rc.4.
   for (const child of Array.from(content.children)) {
     if (child === words || !(child instanceof HTMLElement)) continue
     if (child.getAttribute('aria-hidden') === 'true') add(child, RUNNING_ICON_PART)
@@ -433,9 +433,10 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     const { loader, label, clock, badge } = line
     // What the turn is doing, and the one word its brand waits on for a turn
     // whose state cannot be read (D74). Under the Precise choice three states
-    // carry words of their own — a call's file, a command's description, the
-    // model's clause — and those are written as they are; Simple reads the bare
-    // states. A wording written is locked for a second (wordForPass); a call's
+    // carry words of their own — a call's file, a command's description (or the
+    // command when rc.4 omits it), the model's clause — and those are written as
+    // they are; Simple reads the bare states. A wording written is locked for a
+    // second (wordForPass); a call's
     // words are the one thing that waits for the lock, and the model's own
     // words the one thing that stands between two of them.
     const prefs = readPrefs()

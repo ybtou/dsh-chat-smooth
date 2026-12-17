@@ -1,5 +1,15 @@
 # devlog
 
+## 2026-12-17 · 深度适配 DSH 0.3.0-rc.3 / rc.4（`0.3.5-ci.2`）
+
+用户要求字体提交后，对 DSH 0.3.0-rc.3 与 rc.4 做深度适配。先提交 `a98299f`（全局 Claude 字体 + 版本线 `0.3.5-ci.1`），再在 ci 工作树继续本轮。
+
+**双版本核对。** 从 npm 镜像安装 `@deepseek-ai/dsh@0.3.0-rc.3` 与 `@0.3.0-rc.4`（各 388 个包），并补查当前 app.asar 中未随主包安装的 15 个包；按文件哈希逐包对比。rc.4 共 10 个包有差异：7 个仅版本号/构建号字符串（client-modules、connectors、settings-account、settings-general、sidebar、timeline、exec-host），`dsh-cua-windows` 是原生二进制重建，真正改变行为的只有 `dsh-tool-bash` 与 `dsh-client-ui-tool`：rc.4 的 bash 执行与回放允许省略 `description`（模型 schema 仍要求），终端卡片在缺失时以命令为标题，并按记录到的 cwd 区分一次性 bash。插件引用的宿主 `data-*` 属性除仅作保护性选择的 `data-genui-*` 与 vendor 自有标记外，在两版源码中的产出位置一致；`SessionEventStream`、`sessions.list`、设置/插槽与 client-modules 清单的运行时形状均无变化。
+
+**改动。** `vendor/src/features/chat-wait/turn-activity.ts` 的 `callDescription`：有 `description` 时沿用原逻辑；缺失或为空白时对 `bash` / `pwsh` 回退到 `command` 首行，压缩空白并保留命令原大小写；`preparing` 阶段、非 shell 工具或连命令也没有的调用仍返回 null。`vendor/entry.ts` 导出 `activityWords` / `callDescription` 供离线检查。新增 `scripts/check-rc4.mjs` 14 项并接入 `npm run verify`；README、DETAIL、设置页文案与源码注释补充 rc.3 / rc.4 双版本说明。
+
+**验证。** `npm run build`（vendor 251499 字节、28 片段、client.js 605328 字节）→ `check` → `verify` 261 项（含 rc.3 11 项、rc.4 14 项）→ `smoke` 全过；`git diff --check` 通过。版本 `0.3.5-ci.2`。**未做 rc.4 真机渲染验证**：本机运行中仍是 rc.3，rc.4 证据来自 npm 发布包源码与离线契约测试；等待行回退逻辑只覆盖文案读取，不改变宿主 DOM。
+
 ## 2026-12-17 · 加入全局 Claude 字体（`0.3.5-ci.1`）
 
 用户要求把上游 nwflower/dsh-claude-style 的全局 Claude 字体加入本插件。上游的 Claude 字体角色分为界面无衬线、对话正文衬线、代码等宽三套栈；`claudeFont` 默认开启，可在设置页「字体」组关闭。

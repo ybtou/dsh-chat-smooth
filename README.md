@@ -9,7 +9,7 @@
 源自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的会话区动效，
 并借鉴 [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) 的揭示与跟随引擎。详见 [鸣谢](#鸣谢)。
 
-[![version](https://img.shields.io/badge/version-0.3.5--ci.1-D97757?style=flat&label=version)](package.json)
+[![version](https://img.shields.io/badge/version-0.3.5--ci.2-D97757?style=flat&label=version)](package.json)
 [![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1-08C?style=flat&label=dsh)](package.json)
 [![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
 [![license](https://img.shields.io/badge/license-MIT-green?style=flat&label=license)](LICENSE)
@@ -36,7 +36,7 @@
 
 跟随系统 `prefers-reduced-motion`：开启后所有动效停止，主题保留。
 
-两项性能助手各自独立开关（`longChatRender`、`sessionListGate`，默认开），不受 `prefers-reduced-motion` 影响，可用 `__DSH_CHAT_SMOOTH__.set({ longChatRender: false })` 关闭；`__DSH_CHAT_SMOOTH__.extras()` 返回当前生效的助手。另有从社区插件移植并按 0.3.0-rc.3 适配的五个实验性助手：`lazyMedia`（媒体按需加载）、`backgroundSleep`（后台休眠）、`cssDefuse`（宿主样式失效修补）、`lightGuardCss`（轻量护航离屏）与 `streamTrim`（流窗口裁剪），各自由同名开关或对应测试开关门控。
+两项性能助手各自独立开关（`longChatRender`、`sessionListGate`，默认开），不受 `prefers-reduced-motion` 影响，可用 `__DSH_CHAT_SMOOTH__.set({ longChatRender: false })` 关闭；`__DSH_CHAT_SMOOTH__.extras()` 返回当前生效的助手。另有从社区插件移植并按 0.3.0-rc.3 / rc.4 适配的五个实验性助手：`lazyMedia`（媒体按需加载）、`backgroundSleep`（后台休眠）、`cssDefuse`（宿主样式失效修补）、`lightGuardCss`（轻量护航离屏）与 `streamTrim`（流窗口裁剪），各自由同名开关或对应测试开关门控。
 
 ## 全局 Claude 字体
 
@@ -44,7 +44,7 @@
 
 Anthropic Sans / Serif / Mono 不随本插件分发：它们是 Anthropic 的个人使用字体，不在 MIT 范围内。若你自己有这些字体文件，把 `AnthropicSansWebText.ttf`、`AnthropicSerifWebText.ttf`、`AnthropicMonoWeb.ttf` 放进 `$DSH_HOME/dsh-claude-style/fonts/`（或 `$DSH_HOME/dsh-chat-smooth/fonts/`），宿主只报告实际存在的文件，浏览器再声明对应 `@font-face`；没有时自动回落到随包的近似字体与系统中文字体。
 
-适配 DeepSeekRuntime **0.3.0-rc.3**：聊天列为 `[data-chat-flow]`，其顶层行带 `[data-chat-flow-key]`（或位于 `[data-slot="conversation.chat.flow"]` 槽位锚点内）；会话列表 store 为 `sessions.list` 的 `{ ids, byId, phase, projectionsBySession }` 快照，行字段为 `SessionSummary`。rc.3 在思考摘要与运行行里加了嵌套的 `data-streaming` 与 TextShimmer 装饰副本（揭示引擎只认最外层容器、跳过 `aria-hidden`/`inert` 副本），并在「下次发送时收起」下由宿主用 `[data-chat-motion]` 管理折叠过渡（本插件的逐行钉高、成员行淡入与行离场只在宿主真正折叠/揭示的那一行让位；列上的空作用域不会关掉长对话助手）。
+适配 DeepSeekRuntime **0.3.0-rc.3 / 0.3.0-rc.4**：聊天列为 `[data-chat-flow]`，其顶层行带 `[data-chat-flow-key]`（或位于 `[data-slot="conversation.chat.flow"]` 槽位锚点内）；会话列表 store 为 `sessions.list` 的 `{ ids, byId, phase, projectionsBySession }` 快照，行字段为 `SessionSummary`。rc.3 在思考摘要与运行行里加了嵌套的 `data-streaming` 与 TextShimmer 装饰副本（揭示引擎只认最外层容器、跳过 `aria-hidden`/`inert` 副本），并在「下次发送时收起」下由宿主用 `[data-chat-motion]` 管理折叠过渡（本插件的逐行钉高、成员行淡入与行离场只在宿主真正折叠/揭示的那一行让位；列上的空作用域不会关掉长对话助手）。rc.4 的 bash 执行与回放允许调用省略 `description`（模型 schema 仍要求）；等待行的精确文案此时回退到 `command` 首行并保留原大小写，有 `description` 时仍优先用它。其余本插件读取的 DOM 属性、设置/插槽契约与 `SessionEventStream` 形状与 rc.3 相同。
 
 ## 设置
 
@@ -112,7 +112,7 @@ fonts/                 随包分发的 OFL 字体与许可
 
 ```bash
 npm run check     # 解析两个产物，不落盘
-npm run verify    # 揭示、尾部恢复、流式到达、密集流、性能助手与设置页、偏好重载、rc.3 契约、宿主冷归档/体检与字体路由检查
+npm run verify    # 揭示、尾部恢复、流式到达、密集流、性能助手与设置页、偏好重载、rc.3/rc.4 契约、宿主冷归档/体检与字体路由检查
 npm run smoke     # 客户端装配、设置页注册与卸载冒烟
 npm run bench     # 文本索引重建 vs 复用的耗时对比
 ```

@@ -41,9 +41,9 @@ __DSH_CHAT_SMOOTH__.reset()
 
 ## 依赖
 
-DeepSeekRuntime `>=0.3.0-alpha.1 <0.4.0-0`，已在 **0.3.0-rc.3** 的宿主 DOM 与 `sessions.list` 上核对并适配；Chromium 内核（`::highlight()`、`@starting-style`、`content-visibility`、`checkVisibility`）。安装后需要重新组合该行（禁用再启用，或刷新页面）。
+DeepSeekRuntime `>=0.3.0-alpha.1 <0.4.0-0`，已在 **0.3.0-rc.3 与 0.3.0-rc.4** 的宿主 DOM、`sessions.list` 与 `SessionEventStream` 上核对并适配；Chromium 内核（`::highlight()`、`@starting-style`、`content-visibility`、`checkVisibility`）。安装后需要重新组合该行（禁用再启用，或刷新页面）。
 
-## 长对话性能助手（适配 DSH 0.3.0-rc.3）
+## 长对话性能助手（适配 DSH 0.3.0-rc.3 / rc.4）
 
 两项独立于动效、默认开启的助手，各有自己的开关：
 
@@ -56,7 +56,7 @@ DeepSeekRuntime `>=0.3.0-alpha.1 <0.4.0-0`，已在 **0.3.0-rc.3** 的宿主 DOM
 
 今天两次提交的优化被另外两个测试开关门控：`testPerfBoost` 对应 `9416233`（会话列表节流迁移），`testRenderPerf` 对应 `aa84736`（逐行高度缓存、内容可见性分块、`:has()` 替换与 composer `contain: style`）。二者默认开启，关闭时对应优化完全停住，方便单独 A/B 和回退；设置页会说明另一个开关因此不生效。
 
-另有两个从社区性能插件移植并针对 0.3.0-rc.3 适配的实验开关（默认开启），同类的子优化合并为一个开关：
+另有两个从社区性能插件移植并针对 0.3.0-rc.3 / rc.4 适配的实验开关（默认开启），同类的子优化合并为一个开关：
 
 - **媒体按需加载** `testLazyMedia`（助手名 `lazyMedia`）：只处理聊天列里的 `img` / `video`。图片补 `loading=lazy`、`decoding=async`，视频补 `preload=metadata`；已由宿主或读者设置过的属性一律不覆盖（`eager` 仍 `eager`）。页面切到后台时暂停聊天列里正在播放的视频。每个被改写的属性先记录原值，关闭开关或卸载时按原样恢复（原本没有就移除）。来源：dsh-qingzhou M6 + dsh-perf-doctor lazyMedia。
 - **后台休眠** `testBackgroundSleep`（助手名 `backgroundSleep`）：页面隐藏时在 `<html>` 写 `data-dsh-motion-parked`，样式暂停本插件的全部动画与过渡；隐藏满 45 秒后进入深睡（`data-dsh-motion-sleep`）：清空 `performance` 的 resource timing 条目，并停用长对话省渲染的观察器与定时器（内部 `deepAsleep` 状态门控 `longChatRender`）。页面可见时立即唤醒并重新挂上长对话扫描；关闭开关或卸载时也会唤醒它停掉的东西。来源：dsh-qingzhou deep sleep + dsh-perf-doctor pauseHidden。
@@ -79,5 +79,7 @@ DeepSeekRuntime `>=0.3.0-alpha.1 <0.4.0-0`，已在 **0.3.0-rc.3** 的宿主 DOM
 七个实验开关（`testPerfBoost`、`testRenderPerf`、`testLazyMedia`、`testBackgroundSleep`、`cssDefuse`、`lightGuardCss`、`streamTrim`）默认开启；关闭任一项后对应优化完全停住，便于单独 A/B 和回退。`claudeFont` 默认开启，不属于实验组。设置页位于「对话动效」，改动先进入草稿，点「保存设置」后请刷新界面生效。
 
 **rc.3 适配要点。** ① rc.3 的思考摘要（ReasoningRow 的 `.summary`）也带 `data-streaming`，且运行行/摘要里的 TextShimmer 会在真实文字旁渲染一份 `inert`、`aria-hidden` 的装饰副本；逐字符淡入只以最外层 `data-streaming` 容器建索引并跳过隐藏/惰性副本，否则同一段文字会被索引两次。② rc.3 在「下次发送时收起」下由宿主用 `[data-chat-motion]` 自行驱动折叠过渡：列上整段运行期带空 `data-chat-motion` 作用域，正在折叠/揭示的行自己带 `data-chat-motion="collapse"|"reveal"`。逐行钉高与成员行淡入/行离场只对后者让位，属性移出后再重新钉高；空作用域不会关掉助手。③ rc.3 的运行行结构是 `row > span.runningContent > (span.runningIcon 鲸尾, TextShimmer)`，不再产出上游等待行样式读取的 `data-dsh-claude-part` 词元；等待行由脚本在该容器与鲸尾上临时补 `running-content` / `running-icon` 并在释放时精确还原原值。
+
+**rc.4 适配要点。** rc.4 只有一处行为变更触及本插件：`bash` 的执行与回放允许调用省略 `description`（模型 schema 仍要求它），宿主终端卡片改为在缺失时以命令为标题。等待行的 `precise` 文案（`vendor/src/features/chat-wait/turn-activity.ts`）因此改为：有 `description` 仍优先用它并把首字母大写；缺失或为空白时对 `bash` / `pwsh` 回退到 `command` 首行、压缩空白并保留命令原大小写；非 shell 工具、`preparing` 阶段或连命令也没有的调用仍不读出细节。两版的运行行结构、`data-*` DOM 契约、设置/插槽接口、client-modules 清单与 `SessionEventStream` 运行时形状一致。
 
 风险与边界：首次标记长列表时要在空闲分片里读一次布局，极长列表会分批完成；快速滚动时离屏行可能空白一瞬再补上；代码块 `pre` 的高度要等宿主的高亮完成后再由 ResizeObserver 校正；侧栏 token 数字最多晚 1 秒更新。
