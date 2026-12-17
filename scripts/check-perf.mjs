@@ -186,6 +186,8 @@ class FakeElement {
   }
   get offsetHeight() { return this.rect.height }
   get clientWidth() { return this.rect.width }
+  get lastElementChild() { return this.children.length === 0 ? null : this.children[this.children.length - 1] }
+  get childElementCount() { return this.children.length }
   setRect(height, top, width) {
     this.rect = { left: 0, top: top || 0, width: width || 640, height, right: width || 640, bottom: (top || 0) + height }
     return this
@@ -336,7 +338,7 @@ const requireStub = (name) => {
   throw new Error('check-perf: unexpected require ' + name)
 }
 const marker = "    return {\n      inject: ['slots'],"
-const expose = artifact.replace(marker, "    globalThis.__PERF__ = { createLongChatRender, createSessionListGate, sameSessionListVisible, createIdleScheduler, longChatFlowItems, longChatContentBoxHeight, longChatGuard, mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createLazyMedia, createBackgroundSleep, createCssDefuse, createLightGuardCss, createStreamTrim, streamTrimStats, streamTrimClampRequest, streamTrimSlimEvent, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules };\n" + marker)
+const expose = artifact.replace(marker, "    globalThis.__PERF__ = { createLongChatRender, createSessionListGate, sameSessionListVisible, createIdleScheduler, longChatFlowItems, longChatContentBoxHeight, longChatGuard, mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createLazyMedia, createBackgroundSleep, createCssDefuse, createLightGuardCss, createStreamTrim, streamTrimStats, streamTrimClampRequest, streamTrimSlimEvent, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules, createFoldGlide };\n" + marker)
 if (!expose.includes('__PERF__')) throw new Error('check-perf: the artifact shape changed')
 new Function('window', 'document', 'localStorage', 'matchMedia', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'ResizeObserver', 'MutationObserver', 'Element', 'HTMLElement', 'Text', 'Node', 'CSSAnimation', 'getComputedStyle', expose)(
   globalThis.window, document, localStorage, globalThis.matchMedia, globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame, globalThis.requestIdleCallback, globalThis.cancelIdleCallback, globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.Element, globalThis.HTMLElement, globalThis.Text, globalThis.Node, globalThis.CSSAnimation, globalThis.getComputedStyle,
@@ -753,6 +755,140 @@ check('lazy media and background sleep are gated by their own experiment switche
   stopFont()
   check('Claude font helper removes its stylesheet and body mark on teardown', document.getElementById('dsh-chat-smooth-claude-fonts') === null && !document.body.hasAttribute('data-dsh-motion-claude-font'))
   globalThis.fetch = realFetch
+}
+
+// ---------------------------------------------------------------------------
+// Fold glide: host column scope vs row-level motion, easing, reverse during opening
+// ---------------------------------------------------------------------------
+{
+  clearBody()
+  const flow = new FakeElement('div')
+  flow.setAttribute('data-chat-flow', '')
+  flow.setAttribute('data-chat-motion', '')
+  body.appendChild(flow)
+  let animations = []
+  const animateOn = (element) => {
+    element.animate = (keyframes, options) => {
+      const animation = {
+        target: element, keyframes, options, currentTime: 0, playState: 'running', onfinish: null,
+        cancel() { if (this.playState !== 'cancelled') this.playState = 'cancelled' },
+      }
+      animations.push(animation)
+      return animation
+    }
+  }
+  const finishAnimation = (animation) => {
+    if (animation.playState !== 'running') return
+    animation.currentTime = animation.options.duration
+    animation.playState = 'finished'
+    if (animation.onfinish !== null) animation.onfinish()
+  }
+  const root = new FakeElement('div')
+  root.setRect(25, 0, 640)
+  const header = new FakeElement('div')
+  header.setAttribute('data-disclosure-header', '')
+  const control = new FakeElement('div')
+  control.setAttribute('data-disclosure-row', '')
+  control.setAttribute('data-expandable', 'true')
+  control.setAttribute('aria-expanded', 'false')
+  header.appendChild(control)
+  root.appendChild(header)
+  flow.appendChild(root)
+  let open = false
+  let bodyEl = null
+  const bodyHeight = 300
+  const toggle = () => {
+    open = !open
+    control.setAttribute('aria-expanded', String(open))
+    if (open) {
+      bodyEl = new FakeElement('div')
+      bodyEl.getBoundingClientRect = () => {
+        let height = bodyHeight
+        const running = animations.filter((a) => a.target === bodyEl && a.playState === 'running').pop()
+        if (running !== undefined) {
+          const from = parseFloat(running.keyframes[0].height)
+          const to = parseFloat(running.keyframes[running.keyframes.length - 1].height)
+          const progress = Math.min(1, Math.max(0, running.currentTime / running.options.duration))
+          height = from + (to - from) * progress
+        }
+        return { left: 0, top: 0, width: 640, height, right: 640, bottom: height }
+      }
+      animateOn(bodyEl)
+      root.appendChild(bodyEl)
+      fireMutation({ type: 'childList', target: root, addedNodes: [bodyEl], removedNodes: [] })
+    } else if (bodyEl !== null) {
+      const gone = bodyEl
+      root.removeChild(gone)
+      bodyEl = null
+      fireMutation({ type: 'childList', target: root, addedNodes: [], removedNodes: [gone] })
+    }
+  }
+  control.click = toggle
+  const clickControl = (target) => {
+    const event = { target, defaultPrevented: false, stopped: false, preventDefault() { this.defaultPrevented = true }, stopPropagation() { this.stopped = true } }
+    for (const listener of Array.from(documentListeners.get('click') ?? [])) listener(event)
+    if (!event.defaultPrevented) target.click()
+    return event
+  }
+  const stopFold = perf.createFoldGlide({})
+  clickControl(control)
+  check('fold glide runs for a disclosure inside the host column scope', animations.length === 1 && animations[0].options.easing === 'cubic-bezier(0.4, 0, 0.2, 1)', JSON.stringify(animations.map((a) => a.options.easing)))
+  check('opening animates from the collapsed height to the mounted body', animations[0].keyframes[0].height === '0px' && animations[0].keyframes[animations[0].keyframes.length - 1].height === '300px', JSON.stringify(animations[0]?.keyframes))
+  finishAnimation(animations[0])
+  check('finished opening restores the clip and leaves no rolling mark', bodyEl !== null && !bodyEl.hasAttribute('data-dsh-motion-rolling') && bodyEl.style.overflow !== 'hidden')
+  clickControl(control)
+  check('closing roll uses the smooth curve and holds its floor', animations.length === 2 && animations[1].options.easing === 'cubic-bezier(0.4, 0, 0.2, 1)' && animations[1].options.fill === 'forwards', JSON.stringify(animations[1]?.options))
+  finishAnimation(animations[1])
+  check('closing replays the host press and cancels the held animation after removal', open === false && bodyEl === null && animations[1].playState === 'cancelled', 'open=' + open + ' state=' + (animations[1]?.playState))
+  root.setAttribute('data-chat-motion', 'collapse')
+  const beforeHost = animations.length
+  clickControl(control)
+  check('a row the host is collapsing is left to the host', animations.length === beforeHost && open === true, 'anims=' + animations.length)
+  clickControl(control)
+  root.removeAttribute('data-chat-motion')
+  control.setAttribute('aria-haspopup', 'menu')
+  const beforePopup = animations.length
+  clickControl(control)
+  check('a popup control opens no fold glide', animations.length === beforePopup && open === true, 'anims=' + animations.length)
+  clickControl(control)
+  control.removeAttribute('aria-haspopup')
+  animations = []
+  clickControl(control)
+  const opening = animations[0]
+  opening.currentTime = 40
+  clickControl(control)
+  check('a press during opening cancels the old roll instead of stacking two animations', opening.playState === 'cancelled' && animations.length === 2 && animations[1].playState === 'running', 'states=' + animations.map((a) => a.playState).join(','))
+  check('the reverse roll starts from the painted height, not the full body', animations[1].keyframes[0].height === '60px', JSON.stringify(animations[1].keyframes))
+  finishAnimation(animations[1])
+  check('the reversed fold removes the body and clears its rolling clip', open === false && bodyEl === null && !animations[1].target.hasAttribute('data-dsh-motion-rolling'))
+
+  const group = new FakeElement('div')
+  group.setAttribute('data-step-process', '')
+  const groupHeader = new FakeElement('div')
+  const groupControl = new FakeElement('div')
+  groupControl.setAttribute('data-disclosure-row', '')
+  groupControl.setAttribute('data-expandable', 'true')
+  groupControl.setAttribute('aria-expanded', 'false')
+  groupControl.setAttribute('aria-controls', 'fold-group-body')
+  const groupBody = new FakeElement('div')
+  groupBody.id = 'fold-group-body'
+  groupBody.setAttribute('data-step-process-body', '')
+  groupBody.setAttribute('hidden', '')
+  groupHeader.appendChild(groupControl)
+  group.appendChild(groupHeader)
+  group.appendChild(groupBody)
+  flow.appendChild(group)
+  let groupOpen = false
+  groupControl.click = () => {
+    groupOpen = !groupOpen
+    groupControl.setAttribute('aria-expanded', String(groupOpen))
+    if (groupOpen) groupBody.removeAttribute('hidden')
+    else groupBody.setAttribute('hidden', '')
+  }
+  const beforeGroup = animations.length
+  clickControl(groupControl)
+  check('a process group inside the host column scope is left to the host batch', animations.length === beforeGroup && groupOpen === true && !groupBody.hasAttribute('hidden'), 'anims=' + animations.length)
+  stopFold()
 }
 
 console.log(failures === 0 ? 'performance helper checks passed' : failures + ' check(s) failed')

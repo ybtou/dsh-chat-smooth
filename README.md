@@ -9,7 +9,7 @@
 源自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的会话区动效，
 并借鉴 [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) 的揭示与跟随引擎。详见 [鸣谢](#鸣谢)。
 
-[![version](https://img.shields.io/badge/version-0.3.5--ci.2-D97757?style=flat&label=version)](package.json)
+[![version](https://img.shields.io/badge/version-0.3.5--ci.3-D97757?style=flat&label=version)](package.json)
 [![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1-08C?style=flat&label=dsh)](package.json)
 [![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
 [![license](https://img.shields.io/badge/license-MIT-green?style=flat&label=license)](LICENSE)
@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | 逐字符淡入 `chat-reveal` | 新到的字符从无色渐显到自己的颜色 | CSS `::highlight()` + `StaticRange`，16 档；档位与字符颜色都由样式表给出，脚本只换 range |
 | 平滑跟随 `chat-follow` | 内容增长时列不硬跳，而是滑过去 | WAAPI 在合成层给整列做 `translateY` 滑动（replace 模式，时长取到达间隔、上限 240ms），同帧给等待行与吸顶思考标题做反向动画抵消；滑动路径不写滚动位置。高吞吐密集增长（平滑间隔 ≤40ms 连续两次）时停用整列动画、由宿主直接跟随，单次停顿 ≥100ms 或连续两次慢增长后恢复 |
-| 折叠 `fold` | 运行命令／编辑／上下文注入／思考 四类行展开与收起 | 展开与折叠共用**同一个动画**，折叠即倒放；动画对象是 body 而非被 `contain:size` 钉死的外层 root；播完即 `cancel`，不常驻 `fill` |
+| 折叠 `fold` | 运行命令／编辑／上下文注入／思考 四类行展开与收起 | 展开与折叠共用**同一个动画**，折叠即倒放；200ms 标准缓动 `cubic-bezier(0.4, 0, 0.2, 1)`；动画对象是 body 而非被 `contain:size` 钉死的外层 root；播完即 `cancel`，不常驻 `fill`；打开途中再次点击会取消旧动画并从当前绘制高度平滑反向 |
 | 消息飞入 `chat-send` | 发送时输入卡的一份副本飞入对话区 | 快照 → 形变 → 飞行三段，落点是宿主行的真实盒子 |
 | 等待行扫光 `chat-wait` | 运行中的状态行：loader、文案、时钟、扫光带 | 扫光是一道渐变遮罩，随状态行吸顶 |
 | 跟随光标 `caret` | 输入框里绘制一个跟随插入点的光标 | 由内容镜像测量位置，输入法组合期间不动 |
