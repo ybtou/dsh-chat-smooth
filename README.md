@@ -9,7 +9,7 @@
 源自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的会话区动效，
 并借鉴 [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) 的揭示与跟随引擎。详见 [鸣谢](#鸣谢)。
 
-[![version](https://img.shields.io/badge/version-0.3.5-D97757?style=flat&label=version)](package.json)
+[![version](https://img.shields.io/badge/version-0.3.6-D97757?style=flat&label=version)](package.json)
 [![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1-08C?style=flat&label=dsh)](package.json)
 [![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
 [![license](https://img.shields.io/badge/license-MIT-green?style=flat&label=license)](LICENSE)
@@ -18,13 +18,13 @@
 
 ## 动效
 
-下面八项是动效，第九项是主题，最后两项是性能助手；另有五项实验性优化（媒体按需加载、后台休眠、宿主样式失效修补、轻量护航离屏、流窗口裁剪）见「设置」。动效只作用在宿主 DOM 上，不接管 React 树；流窗口裁剪只在前端折叠过大的显示载荷，不改落盘日志与模型上下文。
+下面八项是动效，第九项是主题；另有全局 Claude 字体与两项性能助手，以及五项实验性优化（媒体按需加载、后台休眠、宿主样式失效修补、轻量护航离屏、流窗口裁剪）见「设置」。动效只作用在宿主 DOM 上，不接管 React 树；流窗口裁剪只在前端折叠过大的显示载荷，不改落盘日志与模型上下文。
 
 | 动效 | 做什么 | 实现要点 |
 | --- | --- | --- |
-| 逐字符淡入 `chat-reveal` | 新到的字符从无色渐显到自己的颜色 | CSS `::highlight()` + `StaticRange`，16 档；档位与字符颜色都由样式表给出，脚本只换 range |
+| 逐字符淡入 `chat-reveal` | 新到的字符从无色渐显到自己的颜色 | CSS `::highlight()` + `StaticRange`，16 档；档位与字符颜色都由样式表给出，脚本只换 range。到达节奏取 1.5s 滑动窗口平均并保留约 0.55s 的队列缓冲（观察到更长间隔时自适应升到最多 1.2s）；低于一字符／帧时按小数额度均匀推进，短停顿按原节奏消耗缓冲，队列排空重置帧预算 |
 | 平滑跟随 `chat-follow` | 内容增长时列不硬跳，而是滑过去 | WAAPI 在合成层给整列做 `translateY` 滑动（replace 模式，时长取到达间隔、上限 240ms），同帧给等待行与吸顶思考标题做反向动画抵消；滑动路径不写滚动位置。高吞吐密集增长（平滑间隔 ≤40ms 连续两次）时停用整列动画、由宿主直接跟随，单次停顿 ≥100ms 或连续两次慢增长后恢复 |
-| 折叠 `fold` | 运行命令／编辑／上下文注入／思考 四类行展开与收起 | 展开与折叠共用**同一个动画**，折叠即倒放；动画对象是 body 而非被 `contain:size` 钉死的外层 root；播完即 `cancel`，不常驻 `fill` |
+| 折叠 `fold` | 运行命令／编辑／上下文注入／思考 四类行展开与收起 | 展开与折叠共用**同一个动画**，折叠即倒放；200ms 标准缓动 `cubic-bezier(0.4, 0, 0.2, 1)`；动画对象是 body 而非被 `contain:size` 钉死的外层 root；播完即 `cancel`，不常驻 `fill`；打开途中再次点击会取消旧动画并从当前绘制高度平滑反向 |
 | 消息飞入 `chat-send` | 发送时输入卡的一份副本飞入对话区 | 快照 → 形变 → 飞行三段，落点是宿主行的真实盒子 |
 | 等待行扫光 `chat-wait` | 运行中的状态行：loader、文案、时钟、扫光带 | 扫光是一道渐变遮罩，随状态行吸顶 |
 | 跟随光标 `caret` | 输入框里绘制一个跟随插入点的光标 | 由内容镜像测量位置，输入法组合期间不动 |
@@ -36,9 +36,15 @@
 
 跟随系统 `prefers-reduced-motion`：开启后所有动效停止，主题保留。
 
-两项性能助手各自独立开关（`longChatRender`、`sessionListGate`，默认开），不受 `prefers-reduced-motion` 影响，可用 `__DSH_CHAT_SMOOTH__.set({ longChatRender: false })` 关闭；`__DSH_CHAT_SMOOTH__.extras()` 返回当前生效的助手。另有从社区插件移植并按 0.3.0-rc.3 适配的五个实验性助手：`lazyMedia`（媒体按需加载）、`backgroundSleep`（后台休眠）、`cssDefuse`（宿主样式失效修补）、`lightGuardCss`（轻量护航离屏）与 `streamTrim`（流窗口裁剪），各自由同名开关或对应测试开关门控。
+两项性能助手各自独立开关（`longChatRender`、`sessionListGate`，默认开），不受 `prefers-reduced-motion` 影响，可用 `__DSH_CHAT_SMOOTH__.set({ longChatRender: false })` 关闭；`__DSH_CHAT_SMOOTH__.extras()` 返回当前生效的助手。另有从社区插件移植并按 0.3.0-rc.3 / rc.4 适配的五个实验性助手：`lazyMedia`（媒体按需加载）、`backgroundSleep`（后台休眠）、`cssDefuse`（宿主样式失效修补）、`lightGuardCss`（轻量护航离屏）与 `streamTrim`（流窗口裁剪），各自由同名开关或对应测试开关门控。
 
-适配 DeepSeekRuntime **0.3.0-rc.3**：聊天列为 `[data-chat-flow]`，其顶层行带 `[data-chat-flow-key]`（或位于 `[data-slot="conversation.chat.flow"]` 槽位锚点内）；会话列表 store 为 `sessions.list` 的 `{ ids, byId, phase, projectionsBySession }` 快照，行字段为 `SessionSummary`。rc.3 在思考摘要与运行行里加了嵌套的 `data-streaming` 与 TextShimmer 装饰副本（揭示引擎只认最外层容器、跳过 `aria-hidden`/`inert` 副本），并在「下次发送时收起」下由宿主用 `[data-chat-motion]` 管理折叠过渡（本插件的逐行钉高、成员行淡入与行离场只在宿主真正折叠/揭示的那一行让位；列上的空作用域不会关掉长对话助手）。
+## 全局 Claude 字体
+
+`claudeFont` 默认开启，把上游 Claude 的三套角色字体带到整个界面：界面用 Claude 无衬线、对话正文用衬线、代码用等宽。字体栈与 `@font-face` 规则来自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style)；上游随包分发的 Inter、Noto Serif、JetBrains Mono 及其西里尔字形按 SIL OFL 1.1 放在 `fonts/`（见 [fonts/OFL.txt](fonts/OFL.txt)）。
+
+Anthropic Sans / Serif / Mono 不随本插件分发：它们是 Anthropic 的个人使用字体，不在 MIT 范围内。若你自己有这些字体文件，把 `AnthropicSansWebText.ttf`、`AnthropicSerifWebText.ttf`、`AnthropicMonoWeb.ttf` 放进 `$DSH_HOME/dsh-claude-style/fonts/`（或 `$DSH_HOME/dsh-chat-smooth/fonts/`），宿主只报告实际存在的文件，浏览器再声明对应 `@font-face`；没有时自动回落到随包的近似字体与系统中文字体。
+
+适配 DeepSeekRuntime **0.3.0-rc.3 / 0.3.0-rc.4**：聊天列为 `[data-chat-flow]`，其顶层行带 `[data-chat-flow-key]`（或位于 `[data-slot="conversation.chat.flow"]` 槽位锚点内）；会话列表 store 为 `sessions.list` 的 `{ ids, byId, phase, projectionsBySession }` 快照，行字段为 `SessionSummary`。rc.3 在思考摘要与运行行里加了嵌套的 `data-streaming` 与 TextShimmer 装饰副本（揭示引擎只认最外层容器、跳过 `aria-hidden`/`inert` 副本），并在「下次发送时收起」下由宿主用 `[data-chat-motion]` 管理折叠过渡（本插件的逐行钉高、成员行淡入与行离场只在宿主真正折叠/揭示的那一行让位；列上的空作用域不会关掉长对话助手）。rc.4 的 bash 执行与回放允许调用省略 `description`（模型 schema 仍要求）；等待行的精确文案此时回退到 `command` 首行并保留原大小写，有 `description` 时仍优先用它。其余本插件读取的 DOM 属性、设置/插槽契约与 `SessionEventStream` 形状与 rc.3 相同。
 
 ## 设置
 
@@ -88,12 +94,14 @@ src/                   浏览器半边：本插件自己的动效
   95-light-guard-css.js 离屏渲染规则（实验）
   96-stream-trim.js     流窗口裁剪（实验）
   97-maintenance.js     性能维护面板（体检与冷归档）
+  98-claude-font.js     全局 Claude 字体与可选 Anthropic 字体加载
 vendor/src/            从上游移植的特性（见「鸣谢」）
   features/            caret、chat-follow、chat-rise、chat-wait
   engine/              帧管线、总线、弹簧、滚动所有权
 scripts/               构建与校验
 index.js               宿主半边入口：转发到 lib/host.js
 lib/                   宿主端：体检扫描、冷归档与路由（移植自 dsh-light-guard）
+fonts/                 随包分发的 OFL 字体与许可
 ```
 
 浏览器半边的产物是一个 `factory(require)` 闭包，片段之间共享作用域、不各自成为模块；`vendor/bundle.js` 由 esbuild 单独打包后内联在它前面。
@@ -104,7 +112,7 @@ lib/                   宿主端：体检扫描、冷归档与路由（移植自
 
 ```bash
 npm run check     # 解析两个产物，不落盘
-npm run verify    # 揭示、尾部恢复、流式到达、密集流、性能助手与设置页、偏好重载、rc.3 契约、宿主冷归档与体检检查
+npm run verify    # 揭示、尾部恢复、流式到达、密集流、性能助手与设置页、偏好重载、rc.3/rc.4 契约、宿主冷归档/体检与字体路由检查
 npm run smoke     # 客户端装配、设置页注册与卸载冒烟
 npm run bench     # 文本索引重建 vs 复用的耗时对比
 ```
@@ -134,6 +142,10 @@ npm run bench     # 文本索引重建 vs 复用的耗时对比
 DeepSeekRuntime 的 Claude Code 风格主题插件（MIT；其中钠渲染引擎为 PolyForm Shield 1.0.0，本插件未使用该引擎）。本仓库的会话区特性是从它抽离出来的：**揭示、折叠、跟随、发送飞入、光标、等待行、行淡入**，以及它们依赖的 `engine/` 基础设施（帧管线、总线、滚动所有权、皮肤挂载），都来自该项目，按本插件的作用域改写（`@dsh-claude-style/*` → `@dsh-smooth-chat/*`、页面印章改为 `data-dsh-smooth-chat`，与主题包同页时两套规则互不干扰）。逐文件对照与移植时的改动见 [vendor/NOTICE.md](vendor/NOTICE.md)。
 
 上游自身也注明了它的来源：对话区的增强动效改自 [alm-allen/dsh-chat-ux](https://github.com/alm-allen/dsh-chat-ux)（MIT）。
+
+### 同一上游的全局 Claude 字体
+
+`src/98-claude-font.js` 与 `fonts/` 来自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的 `theme/typography.css`、`contracts/typeface.ts` 与 `contracts/webfonts.ts`：界面无衬线、对话正文衬线、代码等宽三套字体栈，以及随包分发的 Inter / Noto Serif / JetBrains Mono 与西里尔字形（SIL OFL 1.1，许可原文见 `fonts/OFL.txt`）。Anthropic Sans / Serif / Mono 属于 Anthropic 的个人使用字体，上游不随 npm 包分发，本插件同样不打包；只有读者在 `$DSH_HOME/dsh-claude-style/fonts/`（或 `$DSH_HOME/dsh-chat-smooth/fonts/`）放入自己的副本时，宿主才报告并开放对应的 `@font-face` 路由。
 
 ### [AlLHHH/dsh-perf-boost](https://github.com/AlLHHH/dsh-perf-boost) —— 长对话性能助手的思路来源
 

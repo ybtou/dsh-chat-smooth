@@ -66,3 +66,6 @@ export { createStreamSlide } from './src/features/chat-follow/stream-slide'
 
 /** Exported for the offline rc.3 contract check (scripts/check-rc3.mjs); not part of the client API. */
 export { markRunningParts } from './src/features/chat-wait/chat-wait'
+
+/** Exported for the offline rc.4 contract check (scripts/check-rc4.mjs); not part of the client API. */
+export { activityWords, callDescription } from './src/features/chat-wait/turn-activity'

@@ -2,7 +2,7 @@
  * Defuse host stylesheet rules that turn an ordinary class change into a
  * tree-wide style recalculation.
  *
- * Ported from dsh-perf-freeze 0.3.0 (MIT, baobao1994). Three DSH 0.3.0-rc.3
+ * Ported from dsh-perf-freeze 0.3.0 (MIT, baobao1994). Three DSH 0.3.0-rc.3 / rc.4
  * rules are rewritten in place through CSSOM and restored on teardown:
  *   - theme FontSettingsGroup: :nth-child(2) > :last-child -> :last-child > :last-child
  *   - settings-general GeneralSection: the :has(...) rule -> :not(*)

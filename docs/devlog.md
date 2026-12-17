@@ -1,5 +1,65 @@
 # devlog
 
+## 2026-12-17 · 合并 `ci` 进 `dev`：揭示引擎停顿、折叠流畅度、rc.4 适配与全局字体（`0.3.6-dev.1`）
+
+- 揭示引擎：修复输出停顿、平滑逐字节奏；扩充 `check-reveal.mjs`（+98 行）。
+- 折叠展开：优化动画流畅度；扩充 `check-perf.mjs`（+162 行）。
+- 深度适配 DSH `0.3.0-rc.3` 与 `rc.4`；新增 `scripts/check-rc4.mjs`（160 行）。
+- 加入全局 Claude 字体：新增 `src/98-claude-font.js`（113 行）与 `vendor/NOTICE.md` 归属说明。
+- 扩充 `check-prefs.mjs`、`91-settings.js`、`turn-activity.ts`；`35-idle` / `40-dom` / `89-session-gate` 小修。
+- 版本：冲突原为 `0.3.5-dev.1` 与 `0.3.5-ci.4`，按用户指定的 `0.3.6` 基数定为 `0.3.6-dev.1`；lockfile 与 README 徽章同步。
+- 冲突只在 `README.md`、`package.json`、`package-lock.json` 与本文件，源码 36 个文件自动合入。
+
+**验证**：check / build / verify / smoke 全绿；真机表现待用户实测。
+
+## 2026-12-17 · 仅修复揭示引擎的停顿（`0.3.5-ci.4`）
+
+基线是已提交 `099718c`（`0.3.5-ci.3`，折叠优化）。本轮只在它之上修复「输出过程短暂停顿再继续」，不改淡入速度、档位、时长或在途字符数，也不增加任何滚动冻结。
+
+**到达节奏。** base 用相邻两次到达的墙钟间隔更新两个按事件衰减的 EMA：一次迟到块会被当成极慢写入，一次早到块又会被当成突发；而且 `CHAT_REVEAL_MIN_CPS = 20` 把极慢块钳到 20 cps。现在改为 `1.5s` 滑动窗口，用旧边界样本之后的字符数除以经过时间，单个间隔不再带偏节奏，两次到达后就能测出稳定流；超过 `1.5s` 的间隔只重开窗口、保留已学速率，超过 `2s` 才清掉抖动峰值。种子降到 `28 cps`，最低速率降到 `8 cps`，慢流不再被默认高速抽干。
+
+**抖动缓冲。** 队列默认保留约 `0.55s` 的字符（至少 6、至多 160 字），近期最大间隔会把目标抬到最多 `1.2s`（峰值 3s 衰减，间隔超过 `1.2s` 不再计作抖动）。缓冲不足时淡入速度最低降到 `0.6×`，高于目标时最多 `1.2×`；短于 `0.9s` 的停顿按已学节奏继续取字，不提前切到 idle 加速把缓冲抽空；只有安静超过 `0.9s` 的尾部才按 `140 cps / 1.8×` 收尾。
+
+**小数额度与空闲预算。** 删除每帧至少取一字的硬下限，预算不足一字时把小数累积进 `queueDebt`（至少可累积满一个字），10–20 cps 不再出现「一帧一字、空几帧」的锯齿；队列真正为空时重置 `queueDebt`、`pendingCovered`、`lastFrameAt` 并回到空闲。第一帧、或淡入队列为空后的首批到达，仍立即起一个字，避免空白帧。
+
+**范围。** `70-reveal-scan.js` 只改到达测速、缓存与状态字段；`71-reveal.js` 只改取字节奏与空闲重置；`CHAT_REVEAL_MAX_IN_FLIGHT_CHARS` 保持 22，`fadeMs` 公式、16 档与淡入时长令牌全部未动。
+
+**验证。** `npm run build`（vendor 251499 字节、28 片段、client.js 615473 字节、`API_VERSION = '0.3.5-ci.4'`）→ `npm run check` → `npm run verify` 283 项全过（新增 12 项揭示节奏检查）→ `npm run smoke` 全过，`git diff --check` 通过。真实构建 + 假 DOM 模拟 800 字（初始历史已标记为 history、不参与队列）：稳定 80／30／20 cps 相邻取字最大间隔 50／67／100ms（典型 17／33／50ms）；随机 20–120ms 间隔 80 cps、人工 60 cps、100ms 突发 80 cps 最大 33／50／50ms。每 24／40 字插入 300／500ms 停顿的模式仅第一次留下 167／300ms，其后由自适应缓冲覆盖；每 60 字插入 800ms 的模式仅第一次留下 517ms，其后覆盖。首次停顿前累计到达不足以留住整段缓冲，故不宣称首次停顿完全不可见。**未做真机人工观察**；刷新后需在真实问答流的慢速段、短停顿和手动滚动时确认手感。
+
+## 2026-12-17 · 折叠展开流畅度优化（`0.3.5-ci.3`）
+
+前一项 rc.3 / rc.4 适配已提交 `db6a8a9`（`0.3.5-ci.2`）。本轮只改折叠展开。
+
+**作用域误伤。** rc.3/rc.4 在「下次发送时收起」下会把空的 `data-chat-motion` 写在聊天列上，那只是宿主自己的编排作用域；宿主真正驱动某一行时才会在该行写 `data-chat-motion="collapse"` 或 `"reveal"`。`src/84-fold.js` 原来用 `target.closest('[data-chat-motion]')` 一刀切，导致该模式下运行期整列的普通 Disclosure 点击都不走 glide。现在只跳过带非空 `collapse`/`reveal` 的宿主行、列作用域内的 `[data-step-process]` 进程组（宿主批次驱动），以及 `[aria-haspopup]` 弹层；普通披露行在列作用域中仍平滑折叠。
+
+**手感与帧率。** 缓动由 `ease-out` 改为仓库已有的滚转曲线 `cubic-bezier(0.4, 0, 0.2, 1)`（`--dsh-claude-ease-roll`），时长仍为 200ms：起步斜率归零，减轻第一帧的台阶感，收尾连续减速。慢帧补偿原先固定按 16.7ms 折算一帧；现在记录本机正常帧间隔，120/144Hz 屏幕不再被按 60Hz 打折。停顿后仍把多出来的时间还给动画并同步延长 busy 窗口。
+
+**活动 roll 可取消。** 打开途中再次点击会先取消旧动画、记录当前绘制高度，再从该高度反向折叠；旧 `onfinish` 不会提前恢复 clip，快速连点也不会叠两段动画。确认宿主卸载后，关闭动画才撤 `fill: forwards` 并释放排队的点击。关闭期间的点击继续排队；backstop 定时器遇到慢帧会先等动画收尾，不会硬解锁。
+
+**验证。** `npm run build`（vendor 251499 字节、28 片段、client.js 609611 字节）→ `npm run check` → `npm run verify` 272 项全过（新增 11 条折叠检查：列作用域下普通披露仍 glide、进程组让位、行级宿主运动和弹层跳过、缓动与关键帧、结束清理、快速反向从已绘制高度继续）→ `npm run smoke` 全过；`git diff --check` 通过。真实 Chromium 探针：列级 `data-chat-motion` 下普通披露动画数 1（改动前 0）；快速双击后旧动画 `cancelled`、新 closing 唯一运行、最终 body 移除且 rolling 标记清零；进程组在列作用域内动画数 0，移出作用域后单击可正常动画。尚未真机人工观察，需刷新页面后在「下次发送时收起」模式下点思考 / 工具披露行确认手感。
+
+## 2026-12-17 · 深度适配 DSH 0.3.0-rc.3 / rc.4（`0.3.5-ci.2`）
+
+用户要求字体提交后，对 DSH 0.3.0-rc.3 与 rc.4 做深度适配。先提交 `a98299f`（全局 Claude 字体 + 版本线 `0.3.5-ci.1`），再在 ci 工作树继续本轮。
+
+**双版本核对。** 从 npm 镜像安装 `@deepseek-ai/dsh@0.3.0-rc.3` 与 `@0.3.0-rc.4`（各 388 个包），并补查当前 app.asar 中未随主包安装的 15 个包；按文件哈希逐包对比。rc.4 共 10 个包有差异：7 个仅版本号/构建号字符串（client-modules、connectors、settings-account、settings-general、sidebar、timeline、exec-host），`dsh-cua-windows` 是原生二进制重建，真正改变行为的只有 `dsh-tool-bash` 与 `dsh-client-ui-tool`：rc.4 的 bash 执行与回放允许省略 `description`（模型 schema 仍要求），终端卡片在缺失时以命令为标题，并按记录到的 cwd 区分一次性 bash。插件引用的宿主 `data-*` 属性除仅作保护性选择的 `data-genui-*` 与 vendor 自有标记外，在两版源码中的产出位置一致；`SessionEventStream`、`sessions.list`、设置/插槽与 client-modules 清单的运行时形状均无变化。
+
+**改动。** `vendor/src/features/chat-wait/turn-activity.ts` 的 `callDescription`：有 `description` 时沿用原逻辑；缺失或为空白时对 `bash` / `pwsh` 回退到 `command` 首行，压缩空白并保留命令原大小写；`preparing` 阶段、非 shell 工具或连命令也没有的调用仍返回 null。`vendor/entry.ts` 导出 `activityWords` / `callDescription` 供离线检查。新增 `scripts/check-rc4.mjs` 14 项并接入 `npm run verify`；README、DETAIL、设置页文案与源码注释补充 rc.3 / rc.4 双版本说明。
+
+**验证。** `npm run build`（vendor 251499 字节、28 片段、client.js 605328 字节）→ `check` → `verify` 261 项（含 rc.3 11 项、rc.4 14 项）→ `smoke` 全过；`git diff --check` 通过。版本 `0.3.5-ci.2`。**未做 rc.4 真机渲染验证**：本机运行中仍是 rc.3，rc.4 证据来自 npm 发布包源码与离线契约测试；等待行回退逻辑只覆盖文案读取，不改变宿主 DOM。
+
+## 2026-12-17 · 加入全局 Claude 字体（`0.3.5-ci.1`）
+
+用户要求把上游 nwflower/dsh-claude-style 的全局 Claude 字体加入本插件。上游的 Claude 字体角色分为界面无衬线、对话正文衬线、代码等宽三套栈；`claudeFont` 默认开启，可在设置页「字体」组关闭。
+
+**改动。** 新增 `src/98-claude-font.js`：注入随包 OFL 字体的 `@font-face`（JetBrains Mono 正/斜、Claude Style Inter 拉丁与西里尔、Claude Style Noto Serif 拉丁与西里尔、Claude Style Symbols），在 `body[data-dsh-motion-smooth][data-dsh-motion-claude-font]` 上写 `--dsw-font-family`、`--dsh-claude-font-serif`、`--dsh-claude-font-prose`、`--ds-font-family-code`、`--dsh-claude-font-code`、`--dsh-claude-font-brand`，全局标题与宿主 markdown 正文按上游栈落到衬线，代码落到等宽。`fonts/` 放入上游 `packages/assets/src/fonts/` 的 6 个 woff2 与 `OFL.txt`，不打包 Anthropic Sans / Serif / Mono（Anthropic 个人使用字体，不在 MIT 范围）。
+
+**可选 Anthropic 字体。** `lib/host.js` 新增 `webfonts` 状态路由与白名单 `fonts/<file>` 路由：只在 `$DSH_HOME/dsh-claude-style/fonts/` 或 `$DSH_HOME/dsh-chat-smooth/fonts/` 存在对应 ttf 时报告并开放下载；`src/98-claude-font.js` 拿到列表后才声明 `@font-face`，否则回落到随包近似字体与系统字体。`package.json` 的 `files` 增加 `fonts`。
+
+**验证。** `npm run build`（28 个片段）→ `check` → `verify` 247 项 → `smoke` 全过。`check-host.mjs` 覆盖字体路由注册、随包 Inter 响应（137260 字节、`font/woff2`）、HEAD 空响应、无自备字体时 `webfonts` 返回空、放入 `dsh-claude-style/fonts/` 后报告并返回 `font/ttf`；`check-perf.mjs` 覆盖字体 CSS 的拉丁/西里尔字形、三套栈、markdown 选择器、可选 `@font-face` 只按宿主报告生成、挂载/卸载与 `body` 标记；`check-prefs.mjs` 覆盖 `claudeFont` 关闭/开启重载。
+
+**版本。** 按用户要求把版本线从 `0.3.3-ci.12` 抬到 `0.3.5-ci.1`（沿用 `x.y.z-<branch>.N`，`ci` 分支内序号重新从 1 起算）；`package.json`、`package-lock.json`、README 徽章与构建产物 `client.js` 的 `API_VERSION` 同步。
+
 ## 2026-12-17 · 合并 `ci` 进 `dev`：CSS 失效修补与轻量护航；版本线抬到 `0.3.5`（`0.3.5-dev.1`）
 
 - 迁移 CSS 失效修补与轻量护航能力并适配 rc.3（`8cdcfe0`）。

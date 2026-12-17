@@ -137,7 +137,7 @@ export function install(): () => void {
     const exit = (node: HTMLElement, parent: Element, before: Node | null): boolean => {
       if (exiting.has(node)) { skip('exit: already leaving'); return false }
       if (!parent.isConnected) { skip('exit: the place it stood in is gone'); return false }
-      // rc.3's deferred-folding motion scope owns these rows itself; putting a
+      // rc.3/rc.4's deferred-folding motion scope owns these rows itself; putting a
       // departing row back would fight its height/opacity transition.
       if (parent.closest(CHAT_MOTION_SCOPE_SELECTOR) !== null || node.closest(CHAT_MOTION_SCOPE_SELECTOR) !== null) {
         skip('exit: inside host motion'); return false

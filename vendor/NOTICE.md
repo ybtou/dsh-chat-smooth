@@ -66,3 +66,10 @@ repository, and the lobe-icons attribution that went with it is no longer owed.
 - [TWFU-wcy/dsh-scroll-boost](https://github.com/TWFU-wcy/dsh-scroll-boost) 0.8.8（MIT）：逐行真实内容盒高度与宽度桶缓存、ResizeObserver 校正、批量读写与空闲分片、长思考正文按块跳过、PTC 过程组按 step 跳过、流式正文仅 contain: layout、未虚拟化轨迹表的静态规则。对应 `src/86-long-chat.js`。未搬其第三方插件白名单、设置面板、will-change 合成提示与通用容器盲猜。
 - [jipika/dsh-plugin-polish](https://github.com/jipika/dsh-plugin-polish) 0.7.0（MIT）：parentState 的 :has() 消除思路与 composer 的 contain: style。对应 `src/85-md-theme.js` 的 `table[data-dsh-motion-has-thead]` 标记与 `src/05-styles.js` 的 composer 规则。未搬其主题、拖拽与 motionScale。
 - [awa-123-cw/dsh-webui-perf](https://github.com/awa-123-cw/dsh-webui-perf) 0.1.0（package.json 声明 MIT）：仅作代码块渲染优化的对照，未直接复制运行时代码。其补丁中的未闭合围栏增量解析、流式增量高亮与视口门控在 DSH 0.3.0-rc.2 已由宿主实现；其「大代码块 content-visibility / 延迟高亮」思路体现在 `src/86-long-chat.js` 对代码块 `pre` 的分块跳过。highlight / KaTeX / settled-Markdown 的私有结果缓存与源码补丁无法从客户端插件安全触达，未迁移。
+
+## 全局 Claude 字体（2026-12-17）
+
+- 来源：[nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的 `packages/client/src/theme/typography.css`、`packages/contracts/src/typeface.ts`、`packages/contracts/src/webfonts.ts`、`packages/client/src/shared/webfonts.ts` 与 `packages/host/src/routes.ts`。
+- `src/98-claude-font.js`：按上游的三套角色栈（界面无衬线、正文衬线、代码等宽）重写，字体 URL 改为本插件的 `/api/dsh-chat-smooth/fonts/` 路由；宿主 `lib/host.js` 的 `webfonts` 与白名单字体路由提供可选 Anthropic 字体与随包 OFL 字体。
+- `fonts/`：上游 `packages/assets/src/fonts/` 的 `InterVariable.woff2`、`InterCyrillicVariable.woff2`、`NotoSerifVariable.woff2`、`NotoSerifCyrillicVariable.woff2`、`JetBrainsMonoVariable.woff2`、`JetBrainsMonoItalicVariable.woff2` 与 `OFL.txt`（SIL OFL 1.1）。
+- Anthropic Sans / Serif / Mono 不随包分发；仅当读者在 `$DSH_HOME/dsh-claude-style/fonts/`（或 `$DSH_HOME/dsh-chat-smooth/fonts/`）放入自己的副本时由宿主报告并开放。

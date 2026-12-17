@@ -7,7 +7,7 @@ import type { CopyParams } from '../../core/i18n'
 import type { FileToolOperation } from '../../shared/file-tool'
 import type { HostAssistantStep, HostChatBlock, HostChatSnapshot, HostRunningCall, HostTurn } from '@dsh-smooth-chat/contracts/services'
 
-/** `precise` adds file names, command descriptions and reasoning clauses; simple mode uses copy keys alone (D74).
+/** `precise` adds file names, command descriptions (or the command when rc.4 omits the description) and reasoning clauses; simple mode uses copy keys alone (D74).
  * Model-authored text has `key: null`; tool details survive the waiting line's standing lock.
  */
 
@@ -69,24 +69,38 @@ export function activityWords(snapshot: HostChatSnapshot | null, turn: HostTurn 
   return ACTIVITY_WRITING
 }
 
+/** The first line of a model-authored field, with its whitespace collapsed. */
+function firstActivityLine(value: string): string {
+  return value.split('\n', 1)[0].replace(/\s+/g, ' ').trim()
+}
+
 /**
- * The words a call in flight declares for itself: the host's shell tools
- * (pwsh, bash) take a required `description` argument — what the command does,
- * in the model's own words — and the host's own tool row shows it beside the
- * tool's title. The waiting line carries it the way it carries a reasoning
- * clause (shared/activity-phrase): the first line as the model wrote it,
- * whole, so the row's own width decides how much of it shows. Only a started
- * call is read: a preparing one's argument JSON is cut off mid-stream
- * (shared/file-tool).
+ * The words a call in flight declares for itself: a shell call's `description`
+ * — what the command does, in the model's own words — or, when DSH
+ * 0.3.0-rc.4's bash call omits it, the command's first line. The host's own
+ * tool row shows the description beside the tool's title, and that title is
+ * the command. The waiting line carries the same words the way it carries a
+ * reasoning clause (shared/activity-phrase): the first line as written, whole,
+ * so the row's own width decides how much of it shows. Only a started call is
+ * read: a preparing one's argument JSON is cut off mid-stream (shared/file-tool).
  */
 export function callDescription(block: HostChatBlock): string | null {
   if (block.phase !== 'start') return null
   const args = callArgsOf(block.argsRaw ?? '')
-  const description = args === null ? undefined : callString(args, ['description'])
-  if (description === undefined) return null
-  const line = description.split('\n', 1)[0].replace(/\s+/g, ' ').trim()
-  if (line === '') return null
-  return line.charAt(0).toUpperCase() + line.slice(1)
+  if (args === null) return null
+  const description = callString(args, ['description'])
+  if (description !== undefined) {
+    const line = firstActivityLine(description)
+    if (line !== '') return line.charAt(0).toUpperCase() + line.slice(1)
+  }
+  // rc.3 requires a description; rc.4 lets a bash call omit it. The command is
+  // then the only thing the call says about itself. Keep its casing: it is a
+  // literal command, not prose to capitalise.
+  if (block.name !== 'bash' && block.name !== 'pwsh') return null
+  const command = callString(args, ['command'])
+  if (command === undefined) return null
+  const line = firstActivityLine(command)
+  return line === '' ? null : line
 }
 
 /** What a call in flight says: the file it works on, or the words it declares for itself. */
