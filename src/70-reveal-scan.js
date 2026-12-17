@@ -383,6 +383,12 @@ function revealTextSlice(entries, from, until) {
   return text
 }
 
+/** rc.3 TextShimmer renders an inert, aria-hidden copy beside its real words; hidden and inert subtrees are never revealed. */
+function revealSkipsSubtree(node) {
+  if (node.hasAttribute('hidden') || node.hasAttribute('inert') || node.hasAttribute('data-shimmer-text')) return true
+  return node.getAttribute('aria-hidden') === 'true'
+}
+
 /** Walk a container's text nodes once, which only a structural change pays for. */
 function readContainerEntries(state, container) {
   const entries = []
@@ -400,7 +406,7 @@ function readContainerEntries(state, container) {
       if (type === 3) {
         entries.push({ node: child, start: length, data: child.data, block })
         length += child.data.length
-      } else if (type === 1 && (skip === null || !skip.has(child))) {
+      } else if (type === 1 && (skip === null || !skip.has(child)) && !revealSkipsSubtree(child)) {
         const own = block === null ? child : block
         if (block === null) observeRevealBlock(state, child)
         collect(child, own)
@@ -493,12 +499,15 @@ function createRevealScanner(state, hooks) {
       // drawn time, and a fold's quiet deadline written on it would land in the
       // past if it were put back to zero.
       state.lastFrameAt = 0
-      for (const container of document.querySelectorAll(DOM.STREAMING)) state.historyContainers.add(container)
+      for (const container of streamingContainers()) state.historyContainers.add(container)
       hooks.paint(performance.now(), true)
     }
     let containers
     if (only === null) {
-      containers = Array.from(document.querySelectorAll(DOM.STREAMING))
+      // rc.3 marks both the answer root and its reasoning summary with
+      // data-streaming. Only the outermost is a reveal container; the nested
+      // summary is part of the same text and must not be indexed twice.
+      containers = streamingContainers()
       // A container that left the list is not necessarily finished: a short
       // answer loses the streaming mark a moment after its last characters, while
       // the runs queued for them are still fading. Dropping those runs here would
@@ -540,7 +549,7 @@ function createRevealScanner(state, hooks) {
       // them leave and releases their snapshots then.
       state.liveContainers = containers.concat(draining)
     } else {
-      containers = Array.from(only).filter((container) => container.isConnected && container.matches(DOM.STREAMING))
+      containers = Array.from(only).filter((container) => container.isConnected && container.hasAttribute(DOM.STREAMING_ATTRIBUTE))
       for (const container of containers) if (!state.liveContainers.includes(container)) state.liveContainers.push(container)
     }
     if (containers.length === 0) return

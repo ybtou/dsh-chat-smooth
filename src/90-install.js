@@ -69,7 +69,7 @@ function installMotion(ctx) {
   const body = document.body
   body.setAttribute(BODY_ATTR, '')
   const syncMotionMark = () => {
-    if (prefs.reducedMotion) body.setAttribute(MOTION_ATTR, 'reduced')
+    if (motionReduced()) body.setAttribute(MOTION_ATTR, 'reduced')
     else body.removeAttribute(MOTION_ATTR)
   }
   const syncRenderPerfMark = () => {
@@ -155,16 +155,31 @@ function installMotion(ctx) {
     },
   }
 
+  /** True while the background-sleep experiment has parked the long-chat helper. */
+  let deepAsleep = false
+  /** Set at teardown so a parked helper waking up never reinstalls anything. */
+  let disposing = false
+  /** Park and wake the helper a hidden page no longer needs. */
+  const backgroundSleepStart = () => createBackgroundSleep(
+    () => { deepAsleep = true; if (!disposing) reconcileExtras() },
+    () => { deepAsleep = false; if (!disposing) reconcileExtras() },
+  )
+
   // Non-motion helpers, each switched by its own preference and never gated by
-  // the reader's animation choice: skipping off-screen layout and coalescing a
-  // sidebar store publish are not animations.
+  // the reader's animation choice: skipping off-screen layout, coalescing a
+  // sidebar store publish, loading media on demand and parking a hidden page
+  // are not animations.
   const extraStart = {
     longChatRender: () => createLongChatRender(),
     sessionListGate: () => createSessionListGate(ctx),
+    lazyMedia: () => createLazyMedia(),
+    backgroundSleep: () => backgroundSleepStart(),
   }
   const extraWants = {
-    longChatRender: () => readPrefs().testRenderPerf && readPrefs().longChatRender,
+    longChatRender: () => readPrefs().testRenderPerf && readPrefs().longChatRender && !deepAsleep,
     sessionListGate: () => readPrefs().testPerfBoost && readPrefs().sessionListGate,
+    lazyMedia: () => readPrefs().testLazyMedia,
+    backgroundSleep: () => readPrefs().testBackgroundSleep,
   }
   const reconcileExtras = () => {
     for (const [name, stop] of Array.from(extras)) {
@@ -204,7 +219,7 @@ function installMotion(ctx) {
 
   const media = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null
   const onMedia = () => {
-    prefs.reducedMotion = mediaReduced() || readStoredPrefs().reducedMotion === true
+    refreshSystemReduced()
     syncMotionMark()
     syncRenderPerfMark()
     reconcile()
@@ -222,7 +237,7 @@ function installMotion(ctx) {
   const api = {
     prefs: () => ({ ...readPrefs() }),
     set: (patch) => writePrefs(patch),
-    reset: () => writePrefs({ ...DEFAULT_PREFS, reducedMotion: mediaReduced() }),
+    reset: () => writePrefs({ ...DEFAULT_PREFS }),
     motions: () => Array.from(running.keys()),
     extras: () => Array.from(extras.keys()),
     version: API_VERSION,
@@ -230,6 +245,7 @@ function installMotion(ctx) {
   globalThis.__DSH_CHAT_SMOOTH__ = api
 
   return () => {
+    disposing = true
     if (media !== null) media.removeEventListener('change', onMedia)
     stopPrefs()
     for (const [name, stop] of Array.from(running)) {

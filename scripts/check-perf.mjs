@@ -1,6 +1,6 @@
 /**
  * Long-conversation render saving, code-block deferral and session-list gate
- * checks, shaped after DSH 0.3.0-rc.2. The built client artifact is loaded
+ * checks, shaped after DSH 0.3.0-rc.3 (originally rc.2). The built client artifact is loaded
  * against a small DOM; real timers drive the idle scheduler and gate flush.
  */
 import { readFile } from 'node:fs/promises'
@@ -237,13 +237,28 @@ const head = new FakeElement('head')
 const body = new FakeElement('body')
 html.appendChild(head)
 html.appendChild(body)
+const documentListeners = new Map()
 const document = {
   documentElement: html, head, body, hidden: false,
   querySelector(sel) { return queryAll(html, sel, true)[0] || null },
   querySelectorAll(sel) { return queryAll(html, sel, false) },
   getElementById(id) { return queryAll(html, '#' + id, true)[0] || null },
   createElement(tag) { return new FakeElement(tag) },
-  addEventListener() {}, removeEventListener() {},
+  addEventListener(type, fn) {
+    let set = documentListeners.get(type)
+    if (set === undefined) { set = new Set(); documentListeners.set(type, set) }
+    set.add(fn)
+  },
+  removeEventListener(type, fn) {
+    const set = documentListeners.get(type)
+    if (set !== undefined) set.delete(fn)
+  },
+}
+/** Deliver one document event to the listeners this harness captured. */
+const fireDocument = (type) => {
+  const set = documentListeners.get(type)
+  if (set === undefined) return
+  for (const fn of Array.from(set)) fn({ type })
 }
 
 const storage = new Map()
@@ -270,7 +285,19 @@ globalThis.Node = class {}
 globalThis.CSSAnimation = class {}
 globalThis.addEventListener = () => {}
 globalThis.removeEventListener = () => {}
-globalThis.MutationObserver = class { observe() {} disconnect() {} takeRecords() { return [] } }
+globalThis.__mos = []
+globalThis.MutationObserver = class {
+  constructor(callback) { this.callback = callback; globalThis.__mos.push(this) }
+  observe() {}
+  disconnect() {}
+  takeRecords() { return [] }
+}
+/** Deliver one synthetic MutationRecord to every observer the bundle created. */
+const fireMutation = (record) => {
+  for (const observer of globalThis.__mos) {
+    try { observer.callback([record], observer) } catch { /* one stale observer must not stop the delivery */ }
+  }
+}
 globalThis.__ros = []
 globalThis.ResizeObserver = class {
   constructor(cb) { this.cb = cb; this.targets = new Set(); globalThis.__ros.push(this) }
@@ -295,7 +322,7 @@ const requireStub = (name) => {
   throw new Error('check-perf: unexpected require ' + name)
 }
 const marker = "    return {\n      inject: ['slots'],"
-const expose = artifact.replace(marker, "    globalThis.__PERF__ = { createLongChatRender, createSessionListGate, sameSessionListVisible, createIdleScheduler, longChatFlowItems, longChatContentBoxHeight, longChatGuard, mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME };\n" + marker)
+const expose = artifact.replace(marker, "    globalThis.__PERF__ = { createLongChatRender, createSessionListGate, sameSessionListVisible, createIdleScheduler, longChatFlowItems, longChatContentBoxHeight, longChatGuard, mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createLazyMedia, createBackgroundSleep };\n" + marker)
 if (!expose.includes('__PERF__')) throw new Error('check-perf: the artifact shape changed')
 new Function('window', 'document', 'localStorage', 'matchMedia', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'ResizeObserver', 'MutationObserver', 'Element', 'HTMLElement', 'Text', 'Node', 'CSSAnimation', 'getComputedStyle', expose)(
   globalThis.window, document, localStorage, globalThis.matchMedia, globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame, globalThis.requestIdleCallback, globalThis.cancelIdleCallback, globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.Element, globalThis.HTMLElement, globalThis.Text, globalThis.Node, globalThis.CSSAnimation, globalThis.getComputedStyle,
@@ -533,6 +560,108 @@ store.set(pending2)
 stopGate()
 check('teardown flushes the pending state', notifications === 3 && current === pending2)
 check('teardown restores the store methods', store.set === rawSet && store.getSnapshot === rawGet)
+
+
+// 7) chat media on demand (qingzhou M6 + perf-doctor lazyMedia, one switch)
+{
+  clearBody()
+  document.hidden = false
+  const flow = new FakeElement('div'); flow.setAttribute('data-chat-flow', '')
+  const img = new FakeElement('img')
+  const eager = new FakeElement('img'); eager.setAttribute('loading', 'eager'); eager.setAttribute('decoding', 'sync')
+  const video = new FakeElement('video'); video.paused = true; video.pauseCalls = 0; video.pause = function () { this.pauseCalls += 1; this.paused = true }
+  const outside = new FakeElement('img')
+  flow.appendChild(img); flow.appendChild(eager); flow.appendChild(video)
+  body.appendChild(flow); body.appendChild(outside)
+  const stopMedia = perf.createLazyMedia()
+  check('a chat image gains loading=lazy', img.getAttribute('loading') === 'lazy', String(img.getAttribute('loading')))
+  check('a chat image gains decoding=async', img.getAttribute('decoding') === 'async', String(img.getAttribute('decoding')))
+  check('a chat video prefetches metadata only', video.getAttribute('preload') === 'metadata', String(video.getAttribute('preload')))
+  check('host-set eager/sync attributes are left alone', eager.getAttribute('loading') === 'eager' && eager.getAttribute('decoding') === 'sync' && !eager.hasAttribute('data-dsh-motion-lazy-media'))
+  check('images outside the chat flow are not touched', outside.getAttribute('loading') === null)
+  video.paused = false
+  document.hidden = true
+  fireDocument('visibilitychange')
+  check('hiding the page pauses the chat video', video.paused === true && video.pauseCalls === 1, 'paused=' + video.paused + ' calls=' + video.pauseCalls)
+  document.hidden = false
+  fireDocument('visibilitychange')
+  stopMedia()
+  check('media teardown restores every written attribute exactly', img.getAttribute('loading') === null && img.getAttribute('decoding') === null && video.getAttribute('preload') === null && img.getAttribute('data-dsh-motion-lazy-media') === null)
+  check('media teardown keeps the host-set attributes', eager.getAttribute('loading') === 'eager' && eager.getAttribute('decoding') === 'sync')
+  check('media teardown removes the visibility listener', (documentListeners.get('visibilitychange') ?? new Set()).size === 0, String((documentListeners.get('visibilitychange') ?? new Set()).size))
+  outside.remove()
+}
+
+// 8) background parking and deep sleep (qingzhou deep sleep + perf-doctor pauseHidden)
+{
+  clearBody()
+  document.hidden = false
+  const getHtmlAttr = (name) => document.documentElement.getAttribute(name)
+  let slept = 0
+  let woke = 0
+  const stopSleep = perf.createBackgroundSleep(() => { slept += 1 }, () => { woke += 1 }, 20)
+  check('nothing is parked while the page is visible', getHtmlAttr('data-dsh-motion-parked') === null)
+  document.hidden = true
+  fireDocument('visibilitychange')
+  check('hiding the page parks animations on the document root', getHtmlAttr('data-dsh-motion-parked') !== null)
+  check('deep sleep waits before parking helpers', slept === 0)
+  await sleep(70)
+  check('a hidden page eventually reaches deep sleep', slept === 1 && getHtmlAttr('data-dsh-motion-sleep') !== null, 'slept=' + slept)
+  document.hidden = false
+  fireDocument('visibilitychange')
+  check('showing the page wakes the parked helpers', woke === 1 && getHtmlAttr('data-dsh-motion-sleep') === null && getHtmlAttr('data-dsh-motion-parked') === null)
+  document.hidden = true
+  fireDocument('visibilitychange')
+  await sleep(70)
+  stopSleep()
+  check('switching the experiment off while parked wakes what it parked', woke === 2 && getHtmlAttr('data-dsh-motion-sleep') === null && getHtmlAttr('data-dsh-motion-parked') === null, 'woke=' + woke)
+  document.hidden = false
+  fireDocument('visibilitychange')
+  check('after teardown visibility changes are ignored', slept === 2 && woke === 2, 'slept=' + slept + ' woke=' + woke)
+  check('the stylesheet pauses animations and transitions while parked', perf.STYLES.includes('html[data-dsh-motion-parked] body[data-dsh-motion-smooth] *') && perf.STYLES.includes('animation-play-state: paused'))
+}
+check('lazy media and background sleep are gated by their own experiment switches', artifact.includes('lazyMedia: () => readPrefs().testLazyMedia') && artifact.includes('backgroundSleep: () => readPrefs().testBackgroundSleep'))
+
+// 9) rc.3 host motion: only rows the host actually animates give way, not the whole turn's scope
+{
+  clearBody()
+  const col = makeColumn(30)
+  // rc.3 puts an empty data-chat-motion on the column for the whole running turn when
+  // "collapse on next message" is selected: it is only a scope for margin transitions.
+  col.setAttribute('data-chat-motion', '')
+  body.appendChild(col)
+  const stop = perf.createLongChatRender()
+  await sleep(200)
+  check('rc.3 the column-level motion scope alone keeps rows pinned', Array.from(col.children).every((r) => r.hasAttribute('data-dsh-motion-row')))
+
+  // A row the host is collapsing carries the non-empty value itself.
+  const collapsing = col.children[5]
+  collapsing.setAttribute('data-chat-motion', 'collapse')
+  check('longChatGuard reports host motion for a collapsing row', perf.longChatGuard(collapsing) === 'motion')
+  fireMutation({ type: 'attributes', target: collapsing, attributeName: 'data-chat-motion', oldValue: null, addedNodes: [], removedNodes: [] })
+  await sleep(300)
+  check('a row the host starts collapsing is unpinned', !collapsing.hasAttribute('data-dsh-motion-row'))
+  check('its untouched neighbours stay pinned', col.children[6].hasAttribute('data-dsh-motion-row'))
+  collapsing.removeAttribute('data-chat-motion')
+  fireMutation({ type: 'attributes', target: collapsing, attributeName: 'data-chat-motion', oldValue: 'collapse', addedNodes: [], removedNodes: [] })
+  await sleep(300)
+  check('the row is pinned again after the host releases it', collapsing.hasAttribute('data-dsh-motion-row'))
+
+  // A box inside a row can be the host's animation subject too.
+  const host = col.children[7]
+  const inner = new FakeElement('div')
+  inner.setAttribute('data-chat-motion', 'reveal')
+  host.appendChild(inner)
+  check('a row with a host-motion descendant is guarded', perf.longChatGuard(host) === 'motion')
+  fireMutation({ type: 'attributes', target: inner, attributeName: 'data-chat-motion', oldValue: null, addedNodes: [], removedNodes: [] })
+  await sleep(300)
+  check('a row with a host-motion descendant is unpinned', !host.hasAttribute('data-dsh-motion-row'))
+  host.removeChild(inner)
+  fireMutation({ type: 'attributes', target: host, attributeName: 'data-chat-motion', oldValue: 'reveal', addedNodes: [], removedNodes: [] })
+  await sleep(300)
+  check('the row is pinned again when the descendant stops moving', host.hasAttribute('data-dsh-motion-row'))
+  stop()
+}
 
 console.log(failures === 0 ? 'performance helper checks passed' : failures + ' check(s) failed')
 process.exit(failures === 0 ? 0 : 1)
