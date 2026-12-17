@@ -126,7 +126,7 @@ const requireStub = (name) => {
 
 const expose = artifact.replace(
   "    return {\n      inject: ['slots'],",
-  "    globalThis.__SMOKE__ = { createRevealState, createRevealScanner, createRevealPainter, createRevealHighlights, createRunColorPublisher, appendRevealSnapshot, streamingContainers, streamingContainerOf };\n    return {\n      inject: ['slots'],",
+  "    globalThis.__SMOKE__ = { createRevealState, createRevealScanner, createRevealPainter, createRevealHighlights, createRunColorPublisher, noteRevealArrival, revealTargetBacklog, appendRevealSnapshot, streamingContainers, streamingContainerOf };\n    return {\n      inject: ['slots'],",
 )
 if (!expose.includes('__SMOKE__')) throw new Error('check: the artifact shape changed; the expose hook did not match')
 
@@ -833,6 +833,102 @@ report('disposing the colour publisher removes only its generated sheet',
     queued(rc3State).length - rc3Before === '又来。'.length,
     (queued(rc3State).length - rc3Before) + ' new runs')
   rc3Color.dispose()
+}
+// --- arrival pacing, jitter cushion and sub-frame cadence -------------------
+{
+  const slow = api.createRevealState()
+  for (let index = 0; index < 9; index += 1) api.noteRevealArrival(slow, 3, 1000 + index * 150)
+  report('a slow steady stream teaches its own pace',
+    slow.arrivalCps > 18 && slow.arrivalCps < 23,
+    'pace=' + slow.arrivalCps.toFixed(1) + ' cps over ' + slow.arrivalSamples.length + ' samples')
+  report('a slow steady stream records its cadence as jitter',
+    slow.jitterPeakMs >= 140 && slow.jitterPeakMs <= 160,
+    'peak=' + slow.jitterPeakMs.toFixed(1) + 'ms')
+
+  const fast = api.createRevealState()
+  for (let index = 0; index < 40; index += 1) api.noteRevealArrival(fast, 4, 3000 + index * 50)
+  const beforeGap = fast.arrivalCps
+  api.noteRevealArrival(fast, 3, 3000 + 39 * 50 + 500)
+  report('a 500ms pause does not collapse the sliding-window pace',
+    fast.arrivalCps > beforeGap * 0.65,
+    'before=' + beforeGap.toFixed(1) + ' after=' + fast.arrivalCps.toFixed(1))
+  report('a 500ms pause raises the jitter cushion',
+    fast.jitterPeakMs >= 500 && fast.jitterPeakMs <= 500.1,
+    'peak=' + fast.jitterPeakMs.toFixed(1) + 'ms')
+  report('the buffer target grows with the observed gap',
+    api.revealTargetBacklog(80, 0) === 44 && api.revealTargetBacklog(80, 800) >= 80,
+    'default=' + api.revealTargetBacklog(80, 0) + ' after-gap=' + api.revealTargetBacklog(80, 800))
+  report('the buffer target stays bounded at both ends',
+    api.revealTargetBacklog(8, 0) === 6 && api.revealTargetBacklog(400, 5000) === 160,
+    'slow=' + api.revealTargetBacklog(8, 0) + ' fast=' + api.revealTargetBacklog(400, 5000))
+
+  const learned = fast.arrivalCps
+  api.noteRevealArrival(fast, 4, 3000 + 39 * 50 + 500 + 3000)
+  report('a long silence keeps the learned pace and starts a fresh window',
+    fast.arrivalSamples.length === 1 && fast.jitterPeakMs === 0 && fast.arrivalCps === learned,
+    'samples=' + fast.arrivalSamples.length + ' peak=' + fast.jitterPeakMs + ' pace=' + fast.arrivalCps)
+
+  // Sub-frame pacing: 10 characters a second is one character every ~6 frames at 60 Hz.
+  const cadenceState = api.createRevealState()
+  const cadenceHooks = api.createRevealHighlights(new Map(), globalThis.Highlight)
+  const cadenceColor = api.createRunColorPublisher()
+  const { paint: cadencePaint } = api.createRevealPainter(cadenceState, { clearHighlights: cadenceHooks.clearHighlights, showStep: cadenceHooks.showStep, showPending: cadenceHooks.showPending, extendPending: cadenceHooks.extendPending, publishRunColor: cadenceColor, keepLast: cadenceHooks.keepLast })
+  cadenceState.arrivalCps = 10
+  cadenceState.lastArrivalAt = 1000
+  for (let index = 0; index < 6; index += 1) cadenceState.pendingRuns.push({ container: new FakeElement('div'), start: index, length: 1, bornAt: 0 })
+  cadenceState.lastFrameAt = 1000
+  const cadenceTaken = []
+  let cadenceNow = 1000
+  for (let frame = 0; frame < 26; frame += 1) {
+    cadenceNow += 16.7
+    const before = cadenceState.pendingRuns.length
+    cadencePaint(cadenceNow)
+    cadenceTaken.push(before - cadenceState.pendingRuns.length)
+  }
+  report('a sub-frame pace advances on fractional budget instead of one a frame',
+    cadenceTaken[0] === 1 && cadenceTaken.slice(1).some((count) => count === 0)
+      && cadenceTaken.reduce((total, count) => total + count, 0) <= 6
+      && cadenceTaken.slice(8, 22).filter((count) => count > 0).length <= 6,
+    'taken=' + cadenceTaken.join(','))
+  if (cadenceState.cancelPaintFrame !== null) cadenceState.cancelPaintFrame()
+  cadenceColor.dispose()
+
+  // A pause inside the cushion is paced at the learned rate, not sped up: the
+  // cushion is exactly what is there to be spent on the pause.
+  const holdState = api.createRevealState()
+  const holdHooks = api.createRevealHighlights(new Map(), globalThis.Highlight)
+  const holdColor = api.createRunColorPublisher()
+  const { paint: holdPaint } = api.createRevealPainter(holdState, { clearHighlights: holdHooks.clearHighlights, showStep: holdHooks.showStep, showPending: holdHooks.showPending, extendPending: holdHooks.extendPending, publishRunColor: holdColor, keepLast: holdHooks.keepLast })
+  holdState.arrivalCps = 80
+  holdState.lastArrivalAt = 500
+  holdState.lastFrameAt = 983.3
+  for (let index = 0; index < 40; index += 1) holdState.pendingRuns.push({ container: new FakeElement('div'), start: index, length: 1, bornAt: 0 })
+  holdPaint(1000)
+  const heldAtPause = 40 - holdState.pendingRuns.length
+  report('a pause inside the cushion drains at the learned pace, not the idle sprint',
+    heldAtPause === 1,
+    'at 80 cps and 500ms idle, one 16.7ms frame took ' + heldAtPause + ' character(s)')
+  holdState.lastArrivalAt = 500
+  holdState.lastFrameAt = 1483.3
+  const beforeTail = holdState.pendingRuns.length
+  holdPaint(1500)
+  const tailTaken = beforeTail - holdState.pendingRuns.length
+  report('after the drain delay the tail finally drains faster',
+    tailTaken >= 2,
+    'after 1000ms idle one frame took ' + tailTaken + ' characters')
+  if (holdState.cancelPaintFrame !== null) holdState.cancelPaintFrame()
+  holdColor.dispose()
+
+  const idleState = api.createRevealState()
+  const idleHooks = api.createRevealHighlights(new Map(), globalThis.Highlight)
+  const { paint: idlePaint } = api.createRevealPainter(idleState, { clearHighlights: idleHooks.clearHighlights, showStep: idleHooks.showStep, showPending: idleHooks.showPending, extendPending: idleHooks.extendPending, publishRunColor: api.createRunColorPublisher(), keepLast: idleHooks.keepLast })
+  idleState.lastFrameAt = 1000
+  idleState.queueDebt = 0.5
+  idleState.pendingCovered = 3
+  idlePaint(1050)
+  report('an empty queue returns the engine to a clean idle clock',
+    idleState.lastFrameAt === 0 && idleState.queueDebt === 0 && idleState.pendingCovered === 0,
+    'last=' + idleState.lastFrameAt + ' debt=' + idleState.queueDebt + ' covered=' + idleState.pendingCovered)
 }
 console.log(failures === 0 ? 'all checks passed' : failures + ' check(s) failed')
 process.exit(failures === 0 ? 0 : 1)

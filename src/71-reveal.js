@@ -407,24 +407,32 @@ function createRevealPainter(state, hooks) {
     let backlog = 0
     for (const run of state.pendingRuns) backlog += run.length
     if (backlog > 0 && gap > 0) {
-      // The pace is the arrival's, not a curve's. `base` is how fast the answer is
-      // actually being written — the faster of two moving averages of what has
-      // arrived — so a slow answer is drawn slowly and a fast one quickly. On top of
-      // it, a queue past the live lag ceiling is closed within CATCHUP_SECONDS, which
-      // is what keeps the reveal from falling behind a burst.
+      // The arrival pace is a sliding-window average rather than the last gap, so
+      // one late chunk does not slow the fade and one early chunk does not burst it.
       const baseCps = Math.max(
         CHAT_REVEAL_MIN_CPS,
-        Math.min(CHAT_REVEAL_MAX_FLUSH_CPS, Math.max(state.emaCps, state.arrivalCpsEma)),
+        Math.min(CHAT_REVEAL_MAX_FLUSH_CPS, state.arrivalCps),
       )
-      const idleMs = state.lastArrivalAt === 0 ? Number.POSITIVE_INFINITY : performance.now() - state.lastArrivalAt
+      // The queue is a jitter buffer: keep a cushion measured in time at the current
+      // pace, enlarged by the largest recent gap so the next pause of that length is
+      // covered instead of showing as a stop in the output.
+      const target = revealTargetBacklog(baseCps, state.jitterPeakMs)
+      // The cushion error steers the pace within ±20%, and down to 0.6× when the
+      // cushion is badly short so it refills quickly; above the cushion the pace
+      // speeds up to bring it back.
+      const error = Math.max(-1, Math.min(1, (backlog - target) / Math.max(1, target)))
+      const bufferMult = 1 + error * (error < -CHAT_REVEAL_BUFFER_REFILL_DEPTH ? CHAT_REVEAL_BUFFER_REFILL_GAIN : CHAT_REVEAL_BUFFER_GAIN)
+      // A pause shorter than IDLE_DRAIN_MS is paced at the learned rate, so the
+      // cushion is spent on covering it rather than drained faster and leaving a
+      // hole. Only the real tail — quiet past IDLE_DRAIN_MS — drains faster so the
+      // end of an answer does not drag.
+      const idleMs = state.lastArrivalAt === 0 ? Number.POSITIVE_INFINITY : now - state.lastArrivalAt
       const writing = idleMs <= CHAT_REVEAL_ACTIVE_WINDOW_MS
-      // The rate the answer is being written at, and no faster: a reader's pace for
-      // an answer that is arriving a few characters at a time. Once nothing has
-      // arrived for a moment the tail drains a little faster than it was written, so
-      // the end of an answer does not drag.
-      const written = writing
-        ? Math.min(CHAT_REVEAL_MAX_FLUSH_CPS, baseCps * 1.08)
-        : Math.max(CHAT_REVEAL_IDLE_CPS, Math.min(CHAT_REVEAL_MAX_FLUSH_CPS, baseCps * CHAT_REVEAL_IDLE_MULTIPLE))
+      let written
+      if (writing) written = baseCps * bufferMult
+      else if (idleMs <= CHAT_REVEAL_IDLE_DRAIN_MS) written = baseCps
+      else written = Math.max(CHAT_REVEAL_IDLE_CPS, baseCps * CHAT_REVEAL_IDLE_MULTIPLE)
+      written = Math.min(CHAT_REVEAL_MAX_FLUSH_CPS, written)
       // How much is queued past the lag the reveal is allowed to sit behind, and the
       // rate that closes it within CATCHUP_SECONDS.
       //
@@ -435,7 +443,8 @@ function createRevealPainter(state, hooks) {
       // hundred characters a second, the last 480 of a block taking a second and a
       // half. What is queued past the lag is behind, not being written, and the
       // reader is waiting for it.
-      const overflow = Math.max(0, backlog - CHAT_REVEAL_LIVE_LAG_CHARS)
+      const lagLimit = Math.max(CHAT_REVEAL_LIVE_LAG_CHARS, target + CHAT_REVEAL_BUFFER_MARGIN_CHARS)
+      const overflow = Math.max(0, backlog - lagLimit)
       const catchup = overflow > 0 ? overflow / CHAT_REVEAL_CATCHUP_SECONDS : 0
       const speedCps = Math.max(CHAT_REVEAL_MIN_CPS, written + catchup)
       // A block is mounted whole, not written: a code fence or a table puts a few
@@ -467,12 +476,15 @@ function createRevealPainter(state, hooks) {
       // The fade is a budget of drawn time, so the hitch is repaid over the frames
       // that follow, at the same pace as always.
       const earned = Math.max(0, state.queueDebt) + (speedCps * Math.min(gap, CHAT_REVEAL_MAX_FRAME_STEP_MS)) / 1000
-      // At least one character a frame while anything is queued: a pace under a
-      // character a frame would otherwise sit on a fractional remainder and the fade
-      // would stall, which reads as the answer freezing rather than being drawn.
-      const fromRate = Math.max(1, Math.floor(earned))
+      // Take only what the fractional budget has earned. A pace below one character
+      // a frame must leave a frame with nothing new to start, or it drains a queue
+      // faster than the answer arrives and ends in a stop-start sawtooth: the first
+      // frame after silence still starts one character immediately so the answer
+      // never begins with a blank frame.
+      let revealChars = Math.min(backlog, Math.floor(earned))
+      if (revealChars === 0 && state.liveRuns.length === 0) revealChars = Math.min(backlog, 1)
       // A burst takes its count off the queue on top of what the rate earned.
-      let revealChars = Math.min(backlog, burstPerFrame > 0 ? Math.max(fromRate, Math.floor(burstPerFrame)) : fromRate)
+      if (burstPerFrame > 0) revealChars = Math.max(revealChars, Math.min(backlog, Math.floor(burstPerFrame)))
       // While the answer is being written, one frame does not start more than a
       // frame's worth: the frame is the instant the reader sees by, so characters
       // taken together fade together. A late frame has earned more, and spending it
@@ -499,9 +511,9 @@ function createRevealPainter(state, hooks) {
       // than arrived, a paragraph ahead a dozen; the stamp below keeps even those one
       // step of the fade apart, so the front still travels character by character. A
       // mounted block goes by the burst rule above, not this one.
-      const catchingUp = burstPerFrame === 0 && backlog > CHAT_REVEAL_LIVE_LAG_CHARS
+      const catchingUp = burstPerFrame === 0 && backlog > lagLimit
       if (catchingUp) {
-        const behind = backlog - CHAT_REVEAL_LIVE_LAG_CHARS
+        const behind = backlog - lagLimit
         const base = Math.min(CHAT_REVEAL_START_CAP_MAX, Math.max(CHAT_REVEAL_START_CAP_MIN, Math.ceil((written * CHAT_REVEAL_BURST_FRAME_MS) / 1000)))
         const catchupCap = Math.min(
           CHAT_REVEAL_CATCHUP_CAP_MAX,
@@ -515,7 +527,11 @@ function createRevealPainter(state, hooks) {
       // cap held (measured at 314 with the queue barely moved), and a debt that large
       // makes every later frame earn several times its cap.
       const frameEarned = (speedCps * CHAT_REVEAL_BURST_FRAME_MS) / 1000
-      state.queueDebt = revealChars >= backlog ? 0 : Math.min(frameEarned, Math.max(0, earned - revealChars))
+      // Carry up to one whole character of debt even at a sub-character rate, so a
+      // slow fade accumulates the fraction instead of rounding to nothing every
+      // frame; at a high rate the carry stays one frame's worth as before.
+      const carryCap = Math.max(1, frameEarned)
+      state.queueDebt = revealChars >= backlog ? 0 : Math.min(carryCap, Math.max(0, earned - revealChars))
       if (revealChars > 0) {
         // Runs are taken whole, never split. A run is one character — two code units for
         // a surrogate pair — so a budget in characters is met by taking runs until the
@@ -569,8 +585,13 @@ function createRevealPainter(state, hooks) {
       clearHighlights()
       releaseColorMarks()
       releaseContainerMarks()
-      // Nothing is drawn any more, so the next fade must draw its steps again.
+      // Nothing is drawn any more, so the next fade must draw its steps again. Go idle:
+      // the next burst starts a clean frame budget rather than inheriting the gap since
+      // this pass, and no fractional queue debt survives into the next writing stretch.
       state.paintedStepRuns = []
+      state.queueDebt = 0
+      state.pendingCovered = 0
+      state.lastFrameAt = 0
       return
     }
     /** The segment each step has already drawn this frame; a following segment that touches it is merged in. */
