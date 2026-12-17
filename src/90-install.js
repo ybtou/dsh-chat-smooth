@@ -174,12 +174,18 @@ function installMotion(ctx) {
     sessionListGate: () => createSessionListGate(ctx),
     lazyMedia: () => createLazyMedia(),
     backgroundSleep: () => backgroundSleepStart(),
+    cssDefuse: () => createCssDefuse(),
+    lightGuardCss: () => createLightGuardCss(),
+    streamTrim: () => createStreamTrim(),
   }
   const extraWants = {
     longChatRender: () => readPrefs().testRenderPerf && readPrefs().longChatRender && !deepAsleep,
     sessionListGate: () => readPrefs().testPerfBoost && readPrefs().sessionListGate,
     lazyMedia: () => readPrefs().testLazyMedia,
     backgroundSleep: () => readPrefs().testBackgroundSleep,
+    cssDefuse: () => readPrefs().cssDefuse,
+    lightGuardCss: () => readPrefs().lightGuardCss,
+    streamTrim: () => readPrefs().streamTrim,
   }
   const reconcileExtras = () => {
     for (const [name, stop] of Array.from(extras)) {
@@ -240,6 +246,7 @@ function installMotion(ctx) {
     reset: () => writePrefs({ ...DEFAULT_PREFS }),
     motions: () => Array.from(running.keys()),
     extras: () => Array.from(extras.keys()),
+    stream: () => streamTrimStats(),
     version: API_VERSION,
   }
   globalThis.__DSH_CHAT_SMOOTH__ = api

@@ -242,7 +242,7 @@ const document = {
   documentElement: html, head, body, hidden: false,
   querySelector(sel) { return queryAll(html, sel, true)[0] || null },
   querySelectorAll(sel) { return queryAll(html, sel, false) },
-  getElementById(id) { return queryAll(html, '#' + id, true)[0] || null },
+  getElementById(id) { return queryAll(html, '#' + id, true)[0] || allDescendants(html).find((node) => node.id === id) || null },
   createElement(tag) { return new FakeElement(tag) },
   addEventListener(type, fn) {
     let set = documentListeners.get(type)
@@ -317,12 +317,26 @@ const fakeReact = {
   useRef: (v) => ({ current: v }),
   memo: (fn) => fn,
 }
+class FakeSessionEventStream {
+  async *follow(request) {
+    this.lastRequest = request
+    yield { type: 'opened', page: { records: [{ event: { type: 'request/header', header: { tools: new Array(50000).fill('x') } } }] } }
+    yield { type: 'notification', notification: { frame: { revision: 1 } } }
+    yield { type: 'entry', entry: { event: { type: 'tool/call', arguments: 'z'.repeat(20000) } } }
+  }
+  async readPage(request) {
+    this.lastRequest = request
+    return { records: [{ event: { type: 'tool/result', output: 'y'.repeat(60000) } }] }
+  }
+}
+const fakeSessionController = { SessionEventStream: FakeSessionEventStream }
 const requireStub = (name) => {
   if (name === 'react') return fakeReact
+  if (name === '@deepseek-ai/dsh-api-session-controller') return fakeSessionController
   throw new Error('check-perf: unexpected require ' + name)
 }
 const marker = "    return {\n      inject: ['slots'],"
-const expose = artifact.replace(marker, "    globalThis.__PERF__ = { createLongChatRender, createSessionListGate, sameSessionListVisible, createIdleScheduler, longChatFlowItems, longChatContentBoxHeight, longChatGuard, mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createLazyMedia, createBackgroundSleep };\n" + marker)
+const expose = artifact.replace(marker, "    globalThis.__PERF__ = { createLongChatRender, createSessionListGate, sameSessionListVisible, createIdleScheduler, longChatFlowItems, longChatContentBoxHeight, longChatGuard, mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createLazyMedia, createBackgroundSleep, createCssDefuse, createLightGuardCss, createStreamTrim, streamTrimStats, streamTrimClampRequest, streamTrimSlimEvent };\n" + marker)
 if (!expose.includes('__PERF__')) throw new Error('check-perf: the artifact shape changed')
 new Function('window', 'document', 'localStorage', 'matchMedia', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'ResizeObserver', 'MutationObserver', 'Element', 'HTMLElement', 'Text', 'Node', 'CSSAnimation', 'getComputedStyle', expose)(
   globalThis.window, document, localStorage, globalThis.matchMedia, globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame, globalThis.requestIdleCallback, globalThis.cancelIdleCallback, globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.Element, globalThis.HTMLElement, globalThis.Text, globalThis.Node, globalThis.CSSAnimation, globalThis.getComputedStyle,
@@ -661,6 +675,60 @@ check('lazy media and background sleep are gated by their own experiment switche
   await sleep(300)
   check('the row is pinned again when the descendant stops moving', host.hasAttribute('data-dsh-motion-row'))
   stop()
+}
+
+// ---------------------------------------------------------------------------
+// Ported performance helpers: CSS invalidation fix, light-guard CSS, stream trim
+// ---------------------------------------------------------------------------
+{
+  const fontRule = { selectorText: '.g > :nth-child(2) > :last-child' }
+  const generalRule = { selectorText: '.card > [data-slot-item]:where(:not(:has(~ [data-slot-error], ~ [data-slot-item] > *))) > :last-child' }
+  const remoteRule = { selectorText: '.dshRemoteServiceAddress:has(form) > span' }
+  const sheet = (path, rules) => ({ ownerNode: { getAttribute: (name) => name === 'data-path' ? path : null }, cssRules: rules })
+  const oldSheets = document.styleSheets
+  document.styleSheets = [
+    sheet('src/client/FontSettingsGroup.module.css', [fontRule]),
+    sheet('src/client/GeneralSection.module.css', [generalRule]),
+    sheet('plugins/dsh-harness-remote/client.css', [remoteRule]),
+  ]
+  const stop = perf.createCssDefuse()
+  check('css defuse rewrites FontSettingsGroup nth-child selector', fontRule.selectorText === '.g > :last-child > :last-child', fontRule.selectorText)
+  check('css defuse disables GeneralSection :has rule', generalRule.selectorText === ':not(*)', generalRule.selectorText)
+  check('css defuse disables remote :has(form) rule', remoteRule.selectorText === ':not(*)', remoteRule.selectorText)
+  stop()
+  check('css defuse restores every rewritten selector', fontRule.selectorText === '.g > :nth-child(2) > :last-child' && generalRule.selectorText.includes(':has(') && remoteRule.selectorText.includes(':has(form)'))
+  document.styleSheets = oldSheets
+
+  const stopCss = perf.createLightGuardCss()
+  const style = document.getElementById('dsh-chat-smooth-light-guard-css')
+  check('light-guard CSS mounts the turn and step rules', style !== null && style.textContent.includes('[data-chat-turn]:not([hidden])') && style.textContent.includes('[data-step-process]:not([hidden])'))
+  check('light-guard CSS skips rc.3 rows hidden by an ancestor', style.textContent.includes('[data-chat-turn]:not([hidden]):not([hidden] *)') && style.textContent.includes('[data-step-process]:not([hidden]):not([hidden] *)'))
+  check('light-guard CSS excludes rows already owned by long-chat', style.textContent.includes(':not([data-dsh-motion-row] [data-chat-turn])') && style.textContent.includes(':not([data-dsh-motion-row] [data-step-process])'))
+  stopCss()
+  check('light-guard CSS is removed on teardown', document.getElementById('dsh-chat-smooth-light-guard-css') === null)
+
+  const Stream = FakeSessionEventStream
+  const originalFollow = Stream.prototype.follow
+  const originalReadPage = Stream.prototype.readPage
+  const stopStream = perf.createStreamTrim()
+  check('stream trim installs on SessionEventStream', perf.streamTrimStats().status === 'installed')
+  const stream = new Stream()
+  const frames = stream.follow({ maxMessages: 500, turnWindow: { minMessages: 5, minTurns: 3 } })
+  const first = await frames.next()
+  check('stream trim clamps maxMessages to 100', stream.lastRequest.maxMessages === 100, JSON.stringify(stream.lastRequest))
+  check('stream trim clamps turnWindow to 20 messages and 1 turn', stream.lastRequest.turnWindow.minMessages === 20 && stream.lastRequest.turnWindow.minTurns === 1, JSON.stringify(stream.lastRequest.turnWindow))
+  const header = first.value.page.records[0].event.header
+  check('stream trim drops oversized tool schema', Array.isArray(header.tools) && header.tools.length === 0 && header.toolsDropped === 50000, JSON.stringify(header.toolsDropped))
+  const notification = await frames.next()
+  check('stream trim passes rc.3 assistant-stream notification frames through unchanged', notification.value.type === 'notification' && notification.value.notification.frame.revision === 1, JSON.stringify(notification.value))
+  const entry = await frames.next()
+  check('stream trim elides oversized tool-call arguments on an rc.3 entry frame', entry.value.type === 'entry' && entry.value.entry.event.arguments.includes('已折叠'), entry.value.entry.event.arguments.slice(0, 80))
+  const page = await stream.readPage({ maxMessages: 500 })
+  check('stream trim elides oversized tool output on readPage', page.records[0].event.output.includes('已折叠'), page.records[0].event.output.slice(0, 80))
+  const stats = perf.streamTrimStats()
+  check('stream trim records opens, results, arguments and trimmed chars', stats.opens === 1 && stats.resultsTrimmed === 1 && stats.argsTrimmed === 1 && stats.trimmedChars > 0, JSON.stringify(stats))
+  stopStream()
+  check('stream trim restores prototype methods on teardown', Stream.prototype.follow === originalFollow && Stream.prototype.readPage === originalReadPage)
 }
 
 console.log(failures === 0 ? 'performance helper checks passed' : failures + ' check(s) failed')

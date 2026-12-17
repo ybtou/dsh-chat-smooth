@@ -45,6 +45,30 @@ const SETTINGS_TEXT = {
     testLazyMediaNote: '聊天图片懒加载与异步解码，视频仅预取元数据，切到后台时暂停视频。',
     testBackgroundSleep: '后台休眠',
     testBackgroundSleepNote: '页面隐藏时暂停动画与过渡；隐藏 45 秒后停用长对话观察器并清空资源计时。',
+    cssDefuse: '宿主样式失效修补',
+    cssDefuseNote: '改写宿主会放大样式重算的 CSS 规则；设置页最后一项可能多一条细底边。',
+    lightGuardCss: '离屏渲染（轻量护航）',
+    lightGuardCssNote: '给离屏的对话轮次与工具步骤组加 content-visibility。',
+    streamTrim: '流窗口裁剪',
+    streamTrimNote: '首次最多加载 100 条；超大的工具 schema 与输出仅在前端折叠显示，不改原始日志与模型上下文。',
+    maintenanceGroup: '性能维护',
+    maintenanceIntro: '体检与冷归档在宿主执行，按需读取；归档只移动目录，不删除数据。首次使用前请先重启 DSH 让宿主路由生效。',
+    scan: '立即体检',
+    scanning: '体检中…',
+    archivePreview: '预览可归档会话',
+    archiveList: '查看已归档',
+    archiving: '归档中…',
+    restoring: '还原中…',
+    refresh: '刷新',
+    selectAll: '全选',
+    clearAll: '取消全选',
+    archiveRun: '归档所选',
+    restoreRun: '还原所选',
+    maintenanceEmpty: '点击上方按钮开始。',
+    maintenanceNoItems: '没有符合条件的会话。',
+    scanSummary: '体检完成',
+    archiveDone: '归档完成',
+    restoreDone: '还原完成',
     longChatRender: '长对话省渲染',
     longChatEffective: '按实测行高让离屏内容跳过布局与绘制。',
     longChatBlocked: '测试性优化「长对话渲染性能」已关闭，本开关当前不生效。',
@@ -100,6 +124,30 @@ const SETTINGS_TEXT = {
     testLazyMediaNote: 'Lazy-load and async-decode chat images, fetch only video metadata, and pause video while the page is hidden.',
     testBackgroundSleep: 'Background sleep',
     testBackgroundSleepNote: 'Pause animations and transitions while hidden; after 45 s park the long-chat observer and clear resource timing.',
+    cssDefuse: 'Host style-invalidation fix',
+    cssDefuseNote: 'Rewrites three host CSS rules that amplify a class change into a tree-wide restyle; the last settings row may gain a hairline border.',
+    lightGuardCss: 'Offscreen rendering (light guard)',
+    lightGuardCssNote: 'Adds content-visibility to off-screen chat turns and tool step groups.',
+    streamTrim: 'Stream window trimming',
+    streamTrimNote: 'Loads at most 100 messages at first; oversized tool schemas and outputs are elided in the front end only, leaving logs and model context untouched.',
+    maintenanceGroup: 'Performance maintenance',
+    maintenanceIntro: 'Health checks and cold archiving run on the host on demand. Archiving only moves directories and never deletes data. Restart DSH once so the host routes are registered.',
+    scan: 'Run health check',
+    scanning: 'Checking…',
+    archivePreview: 'Preview archivable sessions',
+    archiveList: 'View archived',
+    archiving: 'Archiving…',
+    restoring: 'Restoring…',
+    refresh: 'Refresh',
+    selectAll: 'Select all',
+    clearAll: 'Clear selection',
+    archiveRun: 'Archive selected',
+    restoreRun: 'Restore selected',
+    maintenanceEmpty: 'Use the buttons above to start.',
+    maintenanceNoItems: 'No matching sessions.',
+    scanSummary: 'Health check complete',
+    archiveDone: 'Archive complete',
+    restoreDone: 'Restore complete',
     longChatRender: 'Long-chat render saving',
     longChatEffective: 'Off-screen content skips layout and paint using measured row heights.',
     longChatBlocked: 'The experimental long-chat render optimization is off, so this switch has no effect.',
@@ -245,6 +293,62 @@ const SETTINGS_STYLE = `
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
 }
+.dsh-motion-maint-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 0;
+}
+.dsh-motion-maint-actions .dsh-motion-settings-button[disabled] {
+  opacity: 0.55;
+  cursor: default;
+}
+.dsh-motion-maint-status {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-motion-maint-section {
+  padding: 8px 0 12px;
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
+  font-size: 13px;
+  line-height: 20px;
+}
+.dsh-motion-maint-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 260px;
+  margin-top: 8px;
+  overflow-y: auto;
+}
+.dsh-motion-maint-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  cursor: pointer;
+}
+.dsh-motion-maint-item input {
+  margin-top: 3px;
+  flex: none;
+}
+.dsh-motion-maint-meta {
+  min-width: 0;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+  overflow-wrap: anywhere;
+}
+.dsh-motion-maint-warning {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-warn-label);
+}
 `
 
 /** Pick a dictionary for the active host language without importing a Harness Client package. */
@@ -347,6 +451,9 @@ function SettingsSection() {
       boolRow('testRenderPerf', text.testRenderPerf, undefined, 'dsh-motion-settings-experiment'),
       boolRow('testLazyMedia', text.testLazyMedia, text.testLazyMediaNote, 'dsh-motion-settings-experiment'),
       boolRow('testBackgroundSleep', text.testBackgroundSleep, text.testBackgroundSleepNote, 'dsh-motion-settings-experiment'),
+      boolRow('cssDefuse', text.cssDefuse, text.cssDefuseNote, 'dsh-motion-settings-experiment'),
+      boolRow('lightGuardCss', text.lightGuardCss, text.lightGuardCssNote, 'dsh-motion-settings-experiment'),
+      boolRow('streamTrim', text.streamTrim, text.streamTrimNote, 'dsh-motion-settings-experiment'),
     ),
     h('div', { className: 'dsh-motion-settings-meta' },
       h('button', {
@@ -365,6 +472,7 @@ function SettingsSection() {
     h('p', { className: statusClass, role: 'status' },
       status === 'saved' ? text.saved : dirty ? text.unsaved : '',
     ),
+    h(MaintenancePanel),
   )
 }
 /**
@@ -372,8 +480,23 @@ function SettingsSection() {
  * @param ctx - the Client module context.
  * @returns a disposer for any registration made here.
  */
+let settingsHostCtx = null
+
+function refreshHostSessionsList() {
+  try {
+    const sessions = settingsHostCtx && typeof settingsHostCtx.get === 'function'
+      ? settingsHostCtx.get('sessions', false)
+      : null
+    if (!sessions || typeof sessions.refresh !== 'function') return Promise.resolve(false)
+    return Promise.resolve(sessions.refresh()).then(() => true).catch(() => false)
+  } catch {
+    return Promise.resolve(false)
+  }
+}
+
 function installSettings(ctx) {
   if (ctx === null || ctx === undefined || ctx.slots === null || ctx.slots === undefined) return () => {}
+  settingsHostCtx = ctx
   const label = settingsText().nav
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
@@ -381,5 +504,7 @@ function installSettings(ctx) {
     order: 60,
     label: () => label,
   }, SettingsSection))
-  return () => {}
+  return () => {
+    if (settingsHostCtx === ctx) settingsHostCtx = null
+  }
 }
