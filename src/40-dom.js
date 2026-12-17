@@ -5,9 +5,11 @@
  * The vendored half keeps its own table (`vendor/src/contracts/dom.ts`), so a
  * selector appears here only when a fragment under `src/` reads it.
  *
- * Each entry below was checked against the running DSH 0.2.3-alpha.4 sources
+ * Each entry below was re-checked against the running DSH 0.3.0-rc.3 sources
  * inside its app.asar; a selector this bundle adds must be checked the same way
- * before it is trusted.
+ * before it is trusted. rc.3 adds a second, nested streaming mark on the
+ * reasoning summary (ReasoningRow), so code that needs the answer container
+ * must resolve the outermost mark rather than take the nearest one.
  */
 const DOM = {
   /** The chat column carrying both flow kinds. */
@@ -93,6 +95,30 @@ function conversationColumn() {
     cachedColumn = document.querySelector(DOM.CHAT_FLOW)
   }
   return cachedColumn
+}
+
+/** The answer container a node belongs to, resolving rc.3's nested streaming marks to the outermost. */
+function streamingContainerOf(node) {
+  if (!(node instanceof Element)) return null
+  let container = null
+  for (let at = node; at !== null; at = at.parentElement) {
+    if (at.hasAttribute(DOM.STREAMING_ATTRIBUTE)) container = at
+  }
+  return container
+}
+
+/** Every outermost streaming container on the page. rc.3 also marks the reasoning summary inside the answer. */
+function streamingContainers() {
+  const containers = []
+  for (const node of document.querySelectorAll(DOM.STREAMING)) {
+    if (!(node instanceof Element)) continue
+    let nested = false
+    for (let at = node.parentElement; at !== null; at = at.parentElement) {
+      if (at.hasAttribute(DOM.STREAMING_ATTRIBUTE)) { nested = true; break }
+    }
+    if (!nested) containers.push(node)
+  }
+  return containers
 }
 
 /** The session id on one element, or null when it carries none. */

@@ -4,6 +4,7 @@ import { requestFrame } from '@dsh-smooth-chat/engine/frame'
 import { closestConversationSession, conversationSessionId, findChatTarget, hostSnapshot } from '@dsh-smooth-chat/engine/host'
 import { hostChatCopy, hostChatSeat } from '../../core/i18n'
 import { motionReduced, readPrefs, subscribePrefs } from '../../core/prefs'
+import { pageHidden, subscribePageHidden } from '../../core/page-visibility'
 import { buildElement, writeTextInPlace } from '@dsh-smooth-chat/engine/dom'
 import { formatHostDuration } from '../../shared/format'
 import { motionMs } from '../../shared/motion'
@@ -30,6 +31,44 @@ interface WaitLine {
   badge: HTMLElement
   /** What the row's wording is held under (syncRow): `session:turn` where the snapshot says it, the row itself before that. */
   key: string | HTMLElement
+}
+
+/**
+ * rc.3's running row no longer carries the upstream `data-dsh-claude-part`
+ * tokens the waiting stylesheet reads: it renders
+ * `row > span.runningContent > (span.runningIcon whale, TextShimmer)`.
+ * Put `running-content` on the flex parent and `running-icon` on the
+ * decorative whale while our line stands in the row, and return the undo that
+ * restores each attribute exactly (absent stays absent, a pre-existing value
+ * keeps its other tokens).
+ */
+const PART_ATTRIBUTE = 'data-dsh-claude-part'
+const RUNNING_CONTENT_PART = 'running-content'
+const RUNNING_ICON_PART = 'running-icon'
+
+export function markRunningParts(words: HTMLElement): () => void {
+  const content = words.parentElement
+  if (content === null) return () => {}
+  const marked: { element: HTMLElement, before: string | null }[] = []
+  const add = (element: HTMLElement, token: string) => {
+    const before = element.getAttribute(PART_ATTRIBUTE)
+    const tokens = (before ?? '').split(/\s+/).filter(Boolean)
+    if (tokens.includes(token)) return
+    element.setAttribute(PART_ATTRIBUTE, [...tokens, token].join(' '))
+    marked.push({ element, before })
+  }
+  add(content, RUNNING_CONTENT_PART)
+  // The whale is the only decorative sibling of the host words in rc.3.
+  for (const child of Array.from(content.children)) {
+    if (child === words || !(child instanceof HTMLElement)) continue
+    if (child.getAttribute('aria-hidden') === 'true') add(child, RUNNING_ICON_PART)
+  }
+  return () => {
+    for (const { element, before } of marked) {
+      if (before === null) element.removeAttribute(PART_ATTRIBUTE)
+      else element.setAttribute(PART_ATTRIBUTE, before)
+    }
+  }
 }
 
 /**
@@ -69,7 +108,8 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>) {
   const runningRows = observeMatches<HTMLElement>(CHAT_RUNNING_SELECTOR, () => scheduleSync())
   const lines = new Map<HTMLElement, WaitLine>()
   const hostWords = new Map<HTMLElement, Element>()
-  /** When each turn's current wait began, by `session:turn`; absent while the model is at work. */
+  /** Undo handles for the rc.3 running-part tokens this module wrote, keyed by the host words element. */
+  const hostParts = new WeakMap<Element, () => void>()
   const waits = new Map<string, number>()
   /**
    * The wording standing on each row, its lock, the call words waiting for it
@@ -208,9 +248,14 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>) {
   function lineOf(row: HTMLElement, words: Element, key: string | HTMLElement): WaitLine {
     const previous = hostWords.get(row)
     if (previous !== words) {
-      previous?.removeAttribute(WORDS_ATTR)
+      if (previous !== undefined) {
+        previous.removeAttribute(WORDS_ATTR)
+        hostParts.get(previous)?.()
+        hostParts.delete(previous)
+      }
       words.setAttribute(WORDS_ATTR, '')
       hostWords.set(row, words)
+      if (words instanceof HTMLElement) hostParts.set(words, markRunningParts(words))
     }
     const standing = lines.get(row)
     if (standing !== undefined && standing.line.isConnected) {
@@ -473,7 +518,12 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     lines.delete(row)
     tailVerdicts.delete(row)
     foreignVerdicts.delete(row)
-    hostWords.get(row)?.removeAttribute(WORDS_ATTR)
+    const words = hostWords.get(row)
+    if (words !== undefined) {
+      words.removeAttribute(WORDS_ATTR)
+      hostParts.get(words)?.()
+      hostParts.delete(words)
+    }
     hostWords.delete(row)
     follows.get(row)?.stop()
     follows.delete(row)
@@ -511,9 +561,10 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     }
     // The seconds are the clock's own work: a publish, a row arriving or leaving,
     // and a mark the hand-over reads all ask for their pass through the bus.
-    if (rows.length > 0 && timer === null) {
+    // Skip arming the 1s tick while the page is hidden; visibility return restarts it.
+    if (rows.length > 0 && !pageHidden() && timer === null) {
       timer = window.setInterval(() => {
-        if (cancelTick !== null) return
+        if (pageHidden() || cancelTick !== null) return
         cancelTick = requestFrame({
           read: readTails,
           write() {
@@ -522,11 +573,27 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>) {
           },
         })
       }, CLOCK_MS)
-    } else if (rows.length === 0 && timer !== null) {
+    } else if ((rows.length === 0 || pageHidden()) && timer !== null) {
       window.clearInterval(timer)
       timer = null
     }
   }
+
+  const offVisibility = subscribePageHidden((hidden) => {
+    if (stopped) return
+    if (hidden) {
+      if (timer !== null) {
+        window.clearInterval(timer)
+        timer = null
+      }
+      if (cancelTick !== null) {
+        cancelTick()
+        cancelTick = null
+      }
+      return
+    }
+    if (lines.size > 0 || runningRows.all().length > 0) sync()
+  })
 
   function sync() {
     if (stopped) return
@@ -551,6 +618,7 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     cancelTailPass = null
     tailReadings = null
     offPrefs()
+    offVisibility()
     runningRows.release()
     for (const exit of badgeTimers) window.clearTimeout(exit)
     badgeTimers.clear()
@@ -559,6 +627,11 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     if (cancelTick !== null) cancelTick()
     cancelTick = null
     for (const row of [...lines.keys()]) release(row)
+    for (const words of hostWords.values()) {
+      hostParts.get(words)?.()
+      hostParts.delete(words)
+    }
+    hostWords.clear()
     for (const row of document.querySelectorAll<HTMLElement>(`[${WAIT_ATTR}], [${TAIL_ATTR}]`)) {
       row.removeAttribute(WAIT_ATTR)
       row.removeAttribute(TAIL_ATTR)

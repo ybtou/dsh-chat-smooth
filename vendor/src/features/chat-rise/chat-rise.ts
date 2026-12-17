@@ -1,5 +1,6 @@
 import {
   CHAT_CALL_ID_ATTRIBUTE,
+  CHAT_MOTION_SCOPE_SELECTOR,
   DISCLOSURE_ROW_SELECTOR,
   FLOW_KIND_ATTRIBUTE,
   PROCESS_CONTENT_SELECTOR,
@@ -136,6 +137,11 @@ export function install(): () => void {
     const exit = (node: HTMLElement, parent: Element, before: Node | null): boolean => {
       if (exiting.has(node)) { skip('exit: already leaving'); return false }
       if (!parent.isConnected) { skip('exit: the place it stood in is gone'); return false }
+      // rc.3's deferred-folding motion scope owns these rows itself; putting a
+      // departing row back would fight its height/opacity transition.
+      if (parent.closest(CHAT_MOTION_SCOPE_SELECTOR) !== null || node.closest(CHAT_MOTION_SCOPE_SELECTOR) !== null) {
+        skip('exit: inside host motion'); return false
+      }
       // A roll in flight is closing the box this row stood in; a row put back
       // there would push the closing door open again.
       if (parent.closest(`[${CHAT_ROLLING_ATTR}]`) !== null) { skip('exit: inside a box rolling shut'); return false }
@@ -228,6 +234,9 @@ export function install(): () => void {
       if (departed.length > EXIT_ROWS_LIMIT) skip('departed over the limit')
       if (arrived.length > 0 && arrived.length <= FADE_ROWS_LIMIT) {
         for (const node of arrived) {
+          // The host's own rc.3 motion scope (deferred collapsing) owns row
+          // transitions while it is on; a second fade would fight its opacity.
+          if (node.closest(CHAT_MOTION_SCOPE_SELECTOR) !== null) { skip('arrival inside host motion'); continue }
           // A box chat-fold is rolling open fades its own body; a row inside it
           // must not fade a second time.
           if (node.closest(`[${CHAT_ROLLING_ATTR}]`) !== null) { skip('arrival inside a box rolling open'); continue }

@@ -60,3 +60,9 @@ function mountSheet(): () => void {
 }
 
 export { PREFS_BRIDGE_KEY, installCaret, installFollow, installRise, installWait, mountSheet }
+
+/** Exported for the offline dense-stream check (scripts/check-dense-stream.mjs); not part of the client API. */
+export { createStreamSlide } from './src/features/chat-follow/stream-slide'
+
+/** Exported for the offline rc.3 contract check (scripts/check-rc3.mjs); not part of the client API. */
+export { markRunningParts } from './src/features/chat-wait/chat-wait'

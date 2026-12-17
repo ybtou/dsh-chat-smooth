@@ -154,10 +154,18 @@ const mod = factory(requireStub)
 if (mod.inject === undefined || !Array.isArray(mod.inject)) throw new Error('smoke: the module declares no inject list')
 
 const disposers = []
+let settingsSection = null
 const ctx = {
+  locale: { getLocale: () => ({ active: 'zh' }) },
   slots: {
-    inject: (key, install) => { install(); disposers.push(() => {}) },
-    register: () => () => {},
+    inject: (key, install) => {
+      install()
+      disposers.push(() => {})
+    },
+    register: (options, component) => {
+      if (options?.name === 'settings.section' && options.id === 'dsh-chat-smooth') settingsSection = component
+      return () => {}
+    },
   },
   effect: (fn) => { disposers.push(fn) },
   on: () => {},
@@ -167,6 +175,9 @@ const teardown = mod.apply(ctx)
 console.log('smoke ok: apply ran')
 console.log('api keys: ' + Object.keys(globalThis.__DSH_CHAT_SMOOTH__ ?? {}).join(','))
 console.log('motions: ' + (globalThis.__DSH_CHAT_SMOOTH__?.motions() ?? []).join(','))
+
+if (settingsSection === null || typeof settingsSection !== 'function') throw new Error('smoke: no settings section registered')
+console.log('smoke ok: settings section registered')
 
 if (typeof teardown === 'function') {
   teardown()
