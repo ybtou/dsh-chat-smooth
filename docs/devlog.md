@@ -1,5 +1,28 @@
 # devlog
 
+## 2026-12-17 · 合并 `ci` 进 `dev`：CSS 失效修补与轻量护航；版本线抬到 `0.3.5`（`0.3.5-dev.1`）
+
+- 迁移 CSS 失效修补与轻量护航能力并适配 rc.3（`8cdcfe0`）。
+- 新增宿主半边 `lib/archiver.js`、`lib/config-store.js`、`lib/host.js`、`lib/scanner.js`。
+- 新增浏览器片段 `94-css-defuse.js`、`95-light-guard-css.js`、`96-stream-trim.js`、`97-maintenance.js`，并扩充 `91-settings.js`。
+- 新增 `scripts/check-host.mjs`（87 行），扩充 `check-perf.mjs`、`check-rc3.mjs`。
+- 版本 `0.3.5-dev.1`：冲突处原为 `0.3.4-dev.1` 与 `0.3.3-ci.11`，按用户指定的新基数定；lockfile 同步，README 徽章用基版本 `0.3.5`。
+- 冲突只在 `README.md`、`package.json`、`package-lock.json` 与本文件，源码 20 个文件自动合入。
+
+**验证**：check / build / verify / smoke 全绿；真机表现以用户实测为准。
+
+## 2026-12-17 · 迁移 CSS 失效修补与轻量护航能力（`0.3.3-ci.11`）
+
+用户要求把 dsh-perf-freeze 的 CSS 失效修补，以及 dsh-light-guard 的 `[data-chat-turn]` / `[data-step-process]` 离屏、流窗口裁剪、冷归档、体检迁入本插件；只在 `ci` 分支工作，避免与现有动效和长对话助手冲突。
+
+**新增。** `src/94-css-defuse.js` 移植 `defuseInvalidatingSelectors()`（CSSOM 改写三条宿主规则，`MutationObserver` 跟踪后插入样式，卸载恢复）；`src/95-light-guard-css.js` 注入两条离屏规则，并用 `:not([data-dsh-motion-row])` / `:not([data-dsh-motion-row] [data-chat-turn])` 等排除长对话助手已钉高的行及后代，避免嵌套占位冲突；`src/96-stream-trim.js` 包装 `SessionEventStream.follow` / `readPage`，首次最多 100 条，前端裁剪超大工具 schema/输出/参数，检测到 `dsh-lag-guard` 或 `dsh-light-guard` 已打补丁时让位；`src/97-maintenance.js` 在设置页加入体检与冷归档面板；`lib/scanner.js`、`lib/archiver.js`、`lib/config-store.js`、`lib/host.js` 提供只读体检、冷归档/还原与 `/api/dsh-chat-smooth/*` 路由。
+
+**设置。** `00-scope.js` 增加 `cssDefuse`、`lightGuardCss`、`streamTrim` 三个默认开启的实验开关；`90-install.js` 将它们接入 `extras`，并在 `__DSH_CHAT_SMOOTH__.stream()` 暴露流裁剪统计；`91-settings.js` 增加三项开关、维护面板入口与 `sessions.refresh()` 调用；`package.json` 的 `files` 增加 `lib`，`dsh.client.inject` 增加 `@deepseek-ai/dsh-api-session-controller`。
+
+**验证。** `npm run build`（27 个片段）→ `npm run check` → `npm run verify` → `npm run smoke`。新增 `scripts/check-host.mjs`（临时 DSH_HOME 真实目录：体检、归档预览/执行/列表/还原、路径穿越拒绝、路由注册与扫描响应）与 `check-perf.mjs` 的 CSS 失效改写/恢复、离屏规则挂载/卸载、流裁剪钳制/裁剪/卸载测试。
+
+**rc.3 核对与冲突处理。** 直接读取运行中 `app.asar`：`SessionEventStream` 仍继承 `RemoteJournalStream`，`follow()` 产出 `opened`（`page.records`）、`notification`、`entry`，`readPage()` 返回 `{ records, hasMore }`，与包装器一致；`dsh-client-ui-renderer` 给样式表写 `data-path`，theme / settings-general 的三条规则仍在，CSS 失效修补可命中；`[data-chat-turn]` 出现在 `ChatGroupSeat` 与嵌套的 `ChatNodeSeat`，`[data-step-process]` 在 `ChatGroupSeat`，离屏规则排除 `[hidden]` 祖先与 `[data-dsh-motion-row]` 及其后代，避免与 `86-long-chat.js` 的实测钉高嵌套；宿主 `connection.fetch.register`、`workspaceRegistry.attachSession/detachSession` 仍可用。流裁剪在 `dsh-lag-guard` 或 `dsh-light-guard` 已打补丁时让位，卸载按原属性描述符恢复 `follow`/`readPage`；宿主路由与存储使用独立的 `dsh-chat-smooth` 前缀。
+
 ## 2026-12-17 · 合并 `ci` 进 `dev`：媒体按需加载、后台休眠与 rc.3 适配（`0.3.4-dev.1`）
 
 **合并**：`ci` 的 2 个提交（`35135f4`、`1ffa86d`）合入 `dev`，基数 `d178135`，`--no-ff`。源码全部自动合并；
