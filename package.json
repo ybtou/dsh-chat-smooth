@@ -1,6 +1,6 @@
 {
   "name": "dsh-chat-smooth",
-  "version": "0.3.3-ci.11",
+  "version": "0.3.5-ci.1",
   "private": true,
   "type": "module",
   "description": "Chat motion for DeepSeekRuntime: message flight, smooth follow, character fade-in, waiting-line sweep, caret follow.",
@@ -15,6 +15,7 @@
     "index.js",
     "client.js",
     "lib",
+    "fonts",
     "cordis.patch.yml",
     "locale/*.json",
     "docs",

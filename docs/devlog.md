@@ -1,5 +1,17 @@
 # devlog
 
+## 2026-12-17 · 加入全局 Claude 字体（`0.3.5-ci.1`）
+
+用户要求把上游 nwflower/dsh-claude-style 的全局 Claude 字体加入本插件。上游的 Claude 字体角色分为界面无衬线、对话正文衬线、代码等宽三套栈；`claudeFont` 默认开启，可在设置页「字体」组关闭。
+
+**改动。** 新增 `src/98-claude-font.js`：注入随包 OFL 字体的 `@font-face`（JetBrains Mono 正/斜、Claude Style Inter 拉丁与西里尔、Claude Style Noto Serif 拉丁与西里尔、Claude Style Symbols），在 `body[data-dsh-motion-smooth][data-dsh-motion-claude-font]` 上写 `--dsw-font-family`、`--dsh-claude-font-serif`、`--dsh-claude-font-prose`、`--ds-font-family-code`、`--dsh-claude-font-code`、`--dsh-claude-font-brand`，全局标题与宿主 markdown 正文按上游栈落到衬线，代码落到等宽。`fonts/` 放入上游 `packages/assets/src/fonts/` 的 6 个 woff2 与 `OFL.txt`，不打包 Anthropic Sans / Serif / Mono（Anthropic 个人使用字体，不在 MIT 范围）。
+
+**可选 Anthropic 字体。** `lib/host.js` 新增 `webfonts` 状态路由与白名单 `fonts/<file>` 路由：只在 `$DSH_HOME/dsh-claude-style/fonts/` 或 `$DSH_HOME/dsh-chat-smooth/fonts/` 存在对应 ttf 时报告并开放下载；`src/98-claude-font.js` 拿到列表后才声明 `@font-face`，否则回落到随包近似字体与系统字体。`package.json` 的 `files` 增加 `fonts`。
+
+**验证。** `npm run build`（28 个片段）→ `check` → `verify` 247 项 → `smoke` 全过。`check-host.mjs` 覆盖字体路由注册、随包 Inter 响应（137260 字节、`font/woff2`）、HEAD 空响应、无自备字体时 `webfonts` 返回空、放入 `dsh-claude-style/fonts/` 后报告并返回 `font/ttf`；`check-perf.mjs` 覆盖字体 CSS 的拉丁/西里尔字形、三套栈、markdown 选择器、可选 `@font-face` 只按宿主报告生成、挂载/卸载与 `body` 标记；`check-prefs.mjs` 覆盖 `claudeFont` 关闭/开启重载。
+
+**版本。** 按用户要求把版本线从 `0.3.3-ci.12` 抬到 `0.3.5-ci.1`（沿用 `x.y.z-<branch>.N`，`ci` 分支内序号重新从 1 起算）；`package.json`、`package-lock.json`、README 徽章与构建产物 `client.js` 的 `API_VERSION` 同步。
+
 ## 2026-12-17 · 迁移 CSS 失效修补与轻量护航能力（`0.3.3-ci.11`）
 
 用户要求把 dsh-perf-freeze 的 CSS 失效修补，以及 dsh-light-guard 的 `[data-chat-turn]` / `[data-step-process]` 离屏、流窗口裁剪、冷归档、体检迁入本插件；只在 `ci` 分支工作，避免与现有动效和长对话助手冲突。

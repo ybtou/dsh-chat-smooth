@@ -64,8 +64,10 @@ DeepSeekRuntime `>=0.3.0-alpha.1 <0.4.0-0`，已在 **0.3.0-rc.3** 的宿主 DOM
 另有三个从社区插件迁入的实验开关（默认开启）：
 
 - **宿主样式失效修补** `cssDefuse`（来自 dsh-perf-freeze 0.3.0）：挂载时扫描 `document.styleSheets`，按 `data-path` 与 selector 形状改写三条会把 class 切换放大成整棵聊天树样式重算的宿主规则：theme `FontSettingsGroup` 的 `:nth-child(2) > :last-child`、settings-general `GeneralSection` 的 `:has(...)` 规则、第三方 `ds-harness-remote` 的 `.dshRemoteServiceAddress:has(form) > span`。只改 CSSOM 的 `selectorText`，`MutationObserver` 跟踪后续插入的样式，卸载时恢复原值；匹配不到就 no-op。代价是设置页最后一项可能多一条发丝底边。
-- **轻量护航离屏** `lightGuardCss`（来自 dsh-light-guard 0.10.1）：注入 `[data-chat-turn]:not([hidden])` 与 `[data-step-process]:not([hidden])` 的 `content-visibility:auto`（占位 120px / 48px）。为免与 `86-long-chat.js` 的实测钉高嵌套冲突，规则排除已有 `[data-dsh-motion-row]` 的行及其后代；长对话助手未标记的行和步骤组才由它兜底。
+- **轻量护航离屏** `lightGuardCss`（来自 dsh-light-guard 0.10.1）：注入 `[data-chat-turn]` 与 `[data-step-process]` 的 `content-visibility:auto`（占位 120px / 48px），并排除 `[hidden]` 祖先、已有 `[data-dsh-motion-row]` 的行及其后代；长对话助手未标记的行和步骤组才由它兜底。
 - **流窗口裁剪** `streamTrim`（来自 dsh-light-guard 0.10.1）：包一层 `SessionEventStream.follow` / `readPage`，把首次请求钳到最多 100 条（`turnWindow.minMessages` 20、`minTurns` 1），并在前端内存中把超大的 `request/header.tools`（>120000 字符）、工具输出（>49152 字符）、工具调用参数（>16384 字符）折叠显示。原始日志与模型上下文不变；若检测到 `dsh-lag-guard` 或 `dsh-light-guard` 已打补丁则让位，卸载时恢复原方法。
+
+**全局 Claude 字体** `claudeFont`（默认开启，来自 nwflower/dsh-claude-style）：界面用 Claude 无衬线栈（`--dsw-font-family`），对话正文用衬线栈（`--dsh-claude-font-prose`），代码用等宽栈（`--ds-font-family-code` / `--dsh-claude-font-code`），全局标题用衬线栈。随包分发 Inter、Noto Serif（含西里尔字形）与 JetBrains Mono 的 OFL 近似字体，经宿主 `/api/dsh-chat-smooth/fonts/<file>` 提供；Anthropic Sans / Serif / Mono 不随包分发，只有读者把文件放进 `$DSH_HOME/dsh-claude-style/fonts/`（或 `$DSH_HOME/dsh-chat-smooth/fonts/`）时，`/api/dsh-chat-smooth/webfonts` 才报告，浏览器再声明对应 `@font-face`。
 
 设置页下方新增「性能维护」区，全部按需执行、无后台轮询：
 
@@ -74,7 +76,7 @@ DeepSeekRuntime `>=0.3.0-alpha.1 <0.4.0-0`，已在 **0.3.0-rc.3** 的宿主 DOM
 - **已归档与还原**：GET `/api/dsh-chat-smooth/archive/list` 按标题搜索；POST `/api/dsh-chat-smooth/archive/restore` 原位移回并恢复投影缓存。宿主注册 `workspaceRegistry` 时同步 detach/attach，客户端在成功后调用 `sessions.refresh()` 刷新侧栏。
 - 路由前缀 `/api/dsh-chat-smooth/`，沿用宿主 `connection.fetch.register` 的鉴权与 disposer；宿主代码在 `lib/`，客户端面板在 `src/97-maintenance.js`。
 
-七个实验开关（`testPerfBoost`、`testRenderPerf`、`testLazyMedia`、`testBackgroundSleep`、`cssDefuse`、`lightGuardCss`、`streamTrim`）默认开启；关闭任一项后对应优化完全停住，便于单独 A/B 和回退。设置页位于「对话动效 → 测试性优化」，改动先进入草稿，点「保存设置」后请刷新界面生效。
+七个实验开关（`testPerfBoost`、`testRenderPerf`、`testLazyMedia`、`testBackgroundSleep`、`cssDefuse`、`lightGuardCss`、`streamTrim`）默认开启；关闭任一项后对应优化完全停住，便于单独 A/B 和回退。`claudeFont` 默认开启，不属于实验组。设置页位于「对话动效」，改动先进入草稿，点「保存设置」后请刷新界面生效。
 
 **rc.3 适配要点。** ① rc.3 的思考摘要（ReasoningRow 的 `.summary`）也带 `data-streaming`，且运行行/摘要里的 TextShimmer 会在真实文字旁渲染一份 `inert`、`aria-hidden` 的装饰副本；逐字符淡入只以最外层 `data-streaming` 容器建索引并跳过隐藏/惰性副本，否则同一段文字会被索引两次。② rc.3 在「下次发送时收起」下由宿主用 `[data-chat-motion]` 自行驱动折叠过渡：列上整段运行期带空 `data-chat-motion` 作用域，正在折叠/揭示的行自己带 `data-chat-motion="collapse"|"reveal"`。逐行钉高与成员行淡入/行离场只对后者让位，属性移出后再重新钉高；空作用域不会关掉助手。③ rc.3 的运行行结构是 `row > span.runningContent > (span.runningIcon 鲸尾, TextShimmer)`，不再产出上游等待行样式读取的 `data-dsh-claude-part` 词元；等待行由脚本在该容器与鲸尾上临时补 `running-content` / `running-icon` 并在释放时精确还原原值。
 

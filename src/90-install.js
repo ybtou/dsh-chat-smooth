@@ -177,6 +177,7 @@ function installMotion(ctx) {
     cssDefuse: () => createCssDefuse(),
     lightGuardCss: () => createLightGuardCss(),
     streamTrim: () => createStreamTrim(),
+    claudeFont: () => createClaudeFonts(),
   }
   const extraWants = {
     longChatRender: () => readPrefs().testRenderPerf && readPrefs().longChatRender && !deepAsleep,
@@ -186,6 +187,7 @@ function installMotion(ctx) {
     cssDefuse: () => readPrefs().cssDefuse,
     lightGuardCss: () => readPrefs().lightGuardCss,
     streamTrim: () => readPrefs().streamTrim,
+    claudeFont: () => readPrefs().claudeFont,
   }
   const reconcileExtras = () => {
     for (const [name, stop] of Array.from(extras)) {

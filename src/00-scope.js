@@ -78,6 +78,8 @@ const DEFAULT_PREFS = {
   lightGuardCss: true,
   /** Test: dsh-light-guard — clamp the loaded history window and trim oversized display payloads. */
   streamTrim: true,
+  /** Global Claude typeface preset: UI sans, prose serif, code mono; OFL look-alikes ship with the bundle. */
+  claudeFont: true,
   /** The reader's own reduced-motion choice; the system setting is a separate floor. */
   reducedMotion: false,
 }

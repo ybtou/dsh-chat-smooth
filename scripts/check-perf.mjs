@@ -336,7 +336,7 @@ const requireStub = (name) => {
   throw new Error('check-perf: unexpected require ' + name)
 }
 const marker = "    return {\n      inject: ['slots'],"
-const expose = artifact.replace(marker, "    globalThis.__PERF__ = { createLongChatRender, createSessionListGate, sameSessionListVisible, createIdleScheduler, longChatFlowItems, longChatContentBoxHeight, longChatGuard, mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createLazyMedia, createBackgroundSleep, createCssDefuse, createLightGuardCss, createStreamTrim, streamTrimStats, streamTrimClampRequest, streamTrimSlimEvent };\n" + marker)
+const expose = artifact.replace(marker, "    globalThis.__PERF__ = { createLongChatRender, createSessionListGate, sameSessionListVisible, createIdleScheduler, longChatFlowItems, longChatContentBoxHeight, longChatGuard, mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createLazyMedia, createBackgroundSleep, createCssDefuse, createLightGuardCss, createStreamTrim, streamTrimStats, streamTrimClampRequest, streamTrimSlimEvent, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules };\n" + marker)
 if (!expose.includes('__PERF__')) throw new Error('check-perf: the artifact shape changed')
 new Function('window', 'document', 'localStorage', 'matchMedia', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'ResizeObserver', 'MutationObserver', 'Element', 'HTMLElement', 'Text', 'Node', 'CSSAnimation', 'getComputedStyle', expose)(
   globalThis.window, document, localStorage, globalThis.matchMedia, globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame, globalThis.requestIdleCallback, globalThis.cancelIdleCallback, globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.Element, globalThis.HTMLElement, globalThis.Text, globalThis.Node, globalThis.CSSAnimation, globalThis.getComputedStyle,
@@ -729,6 +729,30 @@ check('lazy media and background sleep are gated by their own experiment switche
   check('stream trim records opens, results, arguments and trimmed chars', stats.opens === 1 && stats.resultsTrimmed === 1 && stats.argsTrimmed === 1 && stats.trimmedChars > 0, JSON.stringify(stats))
   stopStream()
   check('stream trim restores prototype methods on teardown', Stream.prototype.follow === originalFollow && Stream.prototype.readPage === originalReadPage)
+}
+
+// ---------------------------------------------------------------------------
+// Global Claude typeface: shipped OFL faces, stacks and optional drop-point rules
+// ---------------------------------------------------------------------------
+{
+  check('Claude font CSS declares the Latin and Cyrillic look-alikes',
+    ['InterVariable.woff2','InterCyrillicVariable.woff2','NotoSerifVariable.woff2','NotoSerifCyrillicVariable.woff2','JetBrainsMonoVariable.woff2','JetBrainsMonoItalicVariable.woff2'].every((file) => perf.CLAUDE_FONT_CSS.includes(file)))
+  check('Claude font CSS carries the UI, prose and code stacks',
+    perf.CLAUDE_FONT_CSS.includes('--dsw-font-family:') && perf.CLAUDE_FONT_CSS.includes('Claude Style Inter') && perf.CLAUDE_FONT_CSS.includes('--dsh-claude-font-prose:') && perf.CLAUDE_FONT_CSS.includes('Claude Style Noto Serif') && perf.CLAUDE_FONT_CSS.includes('--ds-font-family-code:') && perf.CLAUDE_FONT_CSS.includes('Anthropic Mono Web'))
+  check('Claude font CSS applies the prose stack to host markdown roots',
+    perf.CLAUDE_FONT_CSS.includes('[class$="_markdown"]') && perf.CLAUDE_FONT_CSS.includes('var(--dsh-claude-font-prose)'))
+  const optionalRules = perf.claudeOptionalFontRules(['AnthropicSansWebText.ttf'])
+  check('optional Anthropic faces are declared only when the host reports them',
+    optionalRules.includes("font-family: 'Anthropic Sans Web Text'") && optionalRules.includes('AnthropicSansWebText.ttf') && !optionalRules.includes('Anthropic Serif Web Text'))
+  check('no optional face produces no font-face rule', perf.claudeOptionalFontRules([]) === '')
+  const realFetch = globalThis.fetch
+  globalThis.fetch = undefined
+  const stopFont = perf.createClaudeFonts()
+  const style = document.getElementById('dsh-chat-smooth-claude-fonts')
+  check('Claude font helper mounts the base stylesheet and body mark', style !== null && style.textContent.includes('Claude Style Inter') && document.body.hasAttribute('data-dsh-motion-claude-font'))
+  stopFont()
+  check('Claude font helper removes its stylesheet and body mark on teardown', document.getElementById('dsh-chat-smooth-claude-fonts') === null && !document.body.hasAttribute('data-dsh-motion-claude-font'))
+  globalThis.fetch = realFetch
 }
 
 console.log(failures === 0 ? 'performance helper checks passed' : failures + ' check(s) failed')

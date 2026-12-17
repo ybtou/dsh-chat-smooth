@@ -8,7 +8,7 @@ import path from 'node:path'
 import { previewArchive, runArchive, listArchive, restoreArchive, ARCHIVE_DIRNAME } from '../lib/archiver.js'
 import { runFullScan, readSessionMeta } from '../lib/scanner.js'
 import { resolveDshHome, readConfig } from '../lib/config-store.js'
-import { registerRoutes, ROUTE_PREFIX } from '../lib/host.js'
+import { registerRoutes, ROUTE_PREFIX, FONT_FILES, OPTIONAL_WEBFONTS } from '../lib/host.js'
 
 let failures = 0
 const check = (label, ok, detail = '') => {
@@ -74,11 +74,30 @@ try {
   const routes = []
   const dispose = registerRoutes({ fetch: { register(definition) { routes.push(definition); return () => {} } } }, () => home, () => undefined, () => {})
   const names = routes.map((route) => route.path.slice(ROUTE_PREFIX.length + 1)).sort()
-  check('host registers scan and archive routes', JSON.stringify(names) === JSON.stringify(['archive/list', 'archive/preview', 'archive/restore', 'archive/run', 'archive/sync-cache', 'scan']), names.join(','))
+  const expectedNames = ['archive/list', 'archive/preview', 'archive/restore', 'archive/run', 'archive/sync-cache', 'scan', 'webfonts', ...Object.keys(FONT_FILES).map((file) => 'fonts/' + file)].sort()
+  check('host registers scan, archive and font routes', JSON.stringify(names) === JSON.stringify(expectedNames), names.join(','))
   const scanRoute = routes.find((route) => route.path === ROUTE_PREFIX + '/scan')
   const response = await scanRoute.fetch(new Request('http://127.0.0.1/api/dsh-chat-smooth/scan'))
   const body = await response.json()
   check('host scan route returns a report', response.status === 200 && body.ok === true && body.report.sessions.totalCount === 2, JSON.stringify(body).slice(0, 160))
+  const fontRoute = routes.find((route) => route.path === ROUTE_PREFIX + '/fonts/InterVariable.woff2')
+  const fontResponse = await fontRoute.fetch(new Request('http://127.0.0.1/api/dsh-chat-smooth/fonts/InterVariable.woff2'))
+  const fontBytes = new Uint8Array(await fontResponse.arrayBuffer())
+  check('host serves the bundled Inter look-alike', fontResponse.status === 200 && fontResponse.headers.get('content-type') === 'font/woff2' && fontBytes.byteLength === 137260, String(fontBytes.byteLength))
+  const headResponse = await fontRoute.fetch(new Request('http://127.0.0.1/api/dsh-chat-smooth/fonts/InterVariable.woff2', { method: 'HEAD' }))
+  check('font route answers HEAD without a body', headResponse.status === 200 && (await headResponse.arrayBuffer()).byteLength === 0)
+  const webfontsRoute = routes.find((route) => route.path === ROUTE_PREFIX + '/webfonts')
+  const emptyFaces = await (await webfontsRoute.fetch(new Request('http://127.0.0.1/api/dsh-chat-smooth/webfonts'))).json()
+  check('webfonts reports no optional faces when none were dropped in', emptyFaces.ok === true && Array.isArray(emptyFaces.faces) && emptyFaces.faces.length === 0, JSON.stringify(emptyFaces))
+  const dropDir = path.join(home, 'dsh-claude-style', 'fonts')
+  await mkdir(dropDir, { recursive: true })
+  const optionalFile = OPTIONAL_WEBFONTS[0].file
+  await writeFile(path.join(dropDir, optionalFile), Buffer.from([0, 1, 2, 3]))
+  const faces = await (await webfontsRoute.fetch(new Request('http://127.0.0.1/api/dsh-chat-smooth/webfonts'))).json()
+  check('webfonts reports an Anthropic face from the upstream drop point', faces.ok === true && faces.faces.includes(optionalFile), JSON.stringify(faces))
+  const optionalRoute = routes.find((route) => route.path === ROUTE_PREFIX + '/fonts/' + optionalFile)
+  const optionalResponse = await optionalRoute.fetch(new Request('http://127.0.0.1/api/dsh-chat-smooth/fonts/' + optionalFile))
+  check('font route serves the user-dropped Anthropic face', optionalResponse.status === 200 && optionalResponse.headers.get('content-type') === 'font/ttf' && (await optionalResponse.arrayBuffer()).byteLength === 4)
   dispose()
 } finally {
   await rm(home, { recursive: true, force: true })
