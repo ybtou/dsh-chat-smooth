@@ -1,5 +1,21 @@
 # devlog
 
+## 2026-12-18 · 迁移上游近期性能修复（`0.3.5-ci.5`）
+
+对照上游 `Nwflower/dsh-claude-style` 至 `a0f0219` 的近期提交（主要是 #604–#607 及其后续修复），逐项核对本地 `vendor/src` 与自有实现后，只迁移与本插件有关且能落地的部分。
+
+**本地已有、本次不重复。** #605 的 `batch-select` / `bus` 惰性 additions 与归一化过滤、`chat-dom` / `host-seats` 缓存释放与 `match-plan` 清理，#606 的 `shared/motion` 曲线 LUT 与 `swapping-text` 层提升范围，#607 的 `caret` 读阶段缓存/闪烁重启动与 `chat-wait` 隐藏页暂停，均已存在于本地 vendor 对应文件。
+
+**迁移 1：等待 loader 动画清理（#607）。** `vendor/src/features/chat-wait/wait-loader.ts`：`LoaderState` 增加 `activeAnims`，`dropHandOver` 改为直接取消自己持有的动画，不再遍历所有 dot 调用 `getAnimations()`；`open()` 返回动画数组，全部结束后释放 `fill: both`；`startWaitLoader` 初始化数组，`resyncWaitLoader` 与 `releaseWaitLoader` 一并取消；`resync` 递增 `handOvers`，防止被取消的旧交接回调覆盖新状态。`anchor()` 从已设定的 `startTime` 现场读取 `currentTime` 计算 `active`，不再多查一次动画。
+
+**迁移 2：发送飞行与变形（#607 思路落到本地自有实现）。** `src/82-send-morph.js` 的 `compact()` 返回本帧是否做了归一化；`src/83-send-flight.js` 在 read 阶段只对已结束飞行的帧读取 shell 盒与滚动偏移，`arrived()` 复用本帧读数，只有 `compact()` 或 `followTarget()` 真的改动几何时才回退现场读取；缓存会话滚动容器，行替换时更新并清空下一帧测量；取消重复排队的 flight rAF，避免重叠发送叠加帧循环；行监听与回声监听全部加 `skipQuiet: true`。
+
+**迁移 3：自有 Mutation bus 过滤归一化（#605 思路）。** `src/30-bus.js` 订阅时一次性把 `attributeFilter` 小写化保存为 `normalizedFilter`，批内按记录比较时不再重复转换；属性联合观察也使用归一化后的名字。
+
+**未迁移及原因。** #604 的 host 缓存/轮询限制对应上游 host 的 usage 轮询与静态文件统计，本插件 host 只有按请求扫描/归档，没有同类轮询；#606 的 `reasoning-stream` 与 effort/home-ripple/mascot 在本地没有对应特性；#607 的 `composer-markdown` / `composer` / `responsive` 与 `message-fold` 本地没有对应实现（自有发送动效与折叠已按上面第 2 条优化）；#619 的 `session-disposal` 是上游宿主会话服务修复，本插件归档只做目录移动并调用 `workspaceRegistry`，不承载宿主删除服务；#620 / #614 仅涉及输入区草稿与响应式布局。
+
+**验证。** `npm run build`（vendor 252103 字节、28 片段、client.js 618406 字节、`API_VERSION = '0.3.5-ci.5'`）→ `npm run check` → `npm run verify` 283 项全过 → `npm run smoke` 全过，`git diff --check` 通过。**未做真机人工观察**；刷新后需确认等待动画交接不再累积已完成的动画、发送飞行正常落位且快速连发不叠加帧循环。
+
 ## 2026-12-17 · 仅修复揭示引擎的停顿（`0.3.5-ci.4`）
 
 基线是已提交 `099718c`（`0.3.5-ci.3`，折叠优化）。本轮只在它之上修复「输出过程短暂停顿再继续」，不改淡入速度、档位、时长或在途字符数，也不增加任何滚动冻结。
