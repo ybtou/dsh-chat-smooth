@@ -58,6 +58,11 @@ function isQuietRecord(record, cache) {
   return true
 }
 
+/** Pre-lowercase a subscription's attribute filter once, not on every record of every batch. */
+function normalizeAttributeFilter(filter) {
+  return filter === undefined ? undefined : filter.map((name) => name.toLowerCase())
+}
+
 function selectRecords(subscription, records, cache) {
   const options = subscription.options
   // `attributeFilter` alone implies attributes, as MutationObserver has it: a
@@ -71,9 +76,9 @@ function selectRecords(subscription, records, cache) {
       if (options.characterData !== true) continue
     } else if (!wantsAttributes) {
       continue
-    } else if (options.attributeFilter !== undefined
-      && !options.attributeFilter.includes(record.attributeName ?? '')) {
-      continue
+    } else if (subscription.normalizedFilter !== undefined) {
+      const name = record.attributeName === null ? '' : record.attributeName.toLowerCase()
+      if (!subscription.normalizedFilter.includes(name)) continue
     }
     if (isQuietRecord(record, cache)) continue
     selected.push(record)
@@ -184,7 +189,7 @@ function observeUnion(state, root) {
     if (wantsAttributes) {
       attributes = true
       if (options.attributeFilter === undefined) filter = null
-      else if (filter !== null) for (const name of options.attributeFilter) filter.add(name)
+      else if (filter !== null) for (const name of subscription.normalizedFilter ?? []) filter.add(name)
     }
     attributeOldValue = attributeOldValue || options.attributeOldValue === true
     subtree = subtree || options.subtree === true
@@ -219,7 +224,7 @@ function subscribeMutations(root, options, callback) {
     state = { observer: null, subscriptions: [], pending: [], timer: 0 }
     BUS_ROOTS.set(root, state)
   }
-  const subscription = { options, callback }
+  const subscription = { options, callback, normalizedFilter: normalizeAttributeFilter(options.attributeFilter) }
   state.subscriptions.push(subscription)
   observeUnion(state, root)
   let stopped = false

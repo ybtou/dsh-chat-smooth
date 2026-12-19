@@ -50,12 +50,21 @@ function measureFlight(value) {
       rect = fresh.getBoundingClientRect()
     }
   }
-  const shell = value.morph.shell === null ? null : value.morph.shell.getBoundingClientRect()
+  // Arrival-only geometry is read in this pass only once the morph can be
+  // checked: while it is still flying, the shell rect and scroll offset are
+  // never consulted, so reading them would force layout for nothing.
+  const checkingArrival = !value.landing && (value.endedAt !== null || value.morph.progress() >= 1)
+  const shell = checkingArrival && value.morph.shell !== null ? value.morph.shell.getBoundingClientRect() : null
+  const scroller = value.scroller !== null && value.scroller.isConnected
+    ? value.scroller
+    : (value.scroller = value.hidden === null ? null : value.hidden.closest(DOM.CONVERSATION_SCROLL))
+  const scrollTop = checkingArrival && scroller !== null ? scroller.scrollTop : 0
   return {
     shell,
     bubble,
     rect,
     box: rect === null || rect.width === 0 ? null : inPageBox(rect),
+    scrollTop,
   }
 }
 
@@ -76,7 +85,7 @@ function followTarget(value, snap) {
   const held = value.hidden === null ? null : userBubble(value.hidden)
   if (held !== null && bubble !== held) bubble = held
   const box = measured.box
-  if (bubble === null || box === null) return
+  if (bubble === null || box === null) return false
   if (bubble !== value.bubble) {
     value.bubble = bubble
     // The new node's own position is where the stand-in is being carried from,
@@ -92,7 +101,7 @@ function followTarget(value, snap) {
   }
   const shiftX = box.left - value.targetAt.left
   const shiftY = box.top - value.targetAt.top
-  if (snap !== true && shiftX === value.shiftedX && shiftY === value.shiftedY) return
+  if (snap !== true && shiftX === value.shiftedX && shiftY === value.shiftedY) return false
   value.shiftedX = shiftX
   value.shiftedY = shiftY
   // The outer layer, never the one the flight's own travel animation drives: a
@@ -100,6 +109,7 @@ function followTarget(value, snap) {
   // shift written on the mover would be ignored for the whole flight and the
   // stand-in would stop following a destination the host keeps moving.
   value.morph.wrapper.style.transform = 'translate(' + shiftX + 'px, ' + shiftY + 'px)'
+  return true
 }
 
 /** Install the flight and the growing entrance, and expose whether a message is still taking its place. */
@@ -114,6 +124,8 @@ function installMessageSend(ui) {
   const ghosts = new Set()
   const flyingRows = new Set()
   let rescue = 0
+  /** Cancels the currently queued flight frame so an overlapping send cannot stack another loop. */
+  let cancelFlightFrame = null
   let stopRowWatch = null
   let stopEchoWatch = null
 
@@ -134,6 +146,10 @@ function installMessageSend(ui) {
   const settle = () => {
     const activeFlight = flight
     flight = null
+    if (cancelFlightFrame !== null) {
+      cancelFlightFrame()
+      cancelFlightFrame = null
+    }
     unwatchRows()
     window.clearTimeout(rescue)
     rescue = 0
@@ -178,12 +194,16 @@ function installMessageSend(ui) {
       if (activeFlight.hidden !== null) showRow(activeFlight.hidden)
       hideRow(row)
       activeFlight.hidden = row
+      activeFlight.scroller = row.closest(DOM.CONVERSATION_SCROLL)
     }
     activeFlight.bubble = userBubble(row)
     // A row replaced between frames: the next frame's read is a frame away, and
     // the stand-in must not lag on the row it is handing over to.
     activeFlight.measure = measureFlight(activeFlight)
     followTarget(activeFlight)
+    // followTarget wrote the stand-in's transform after that reading; the next
+    // tick must read again before using the box for the arrival check.
+    activeFlight.measure = null
   }
 
   /**
@@ -230,17 +250,20 @@ function installMessageSend(ui) {
    * moving the row. Near-arrival and post-animation ceilings prevent indefinite
    * hiding; land() snaps before fading.
    */
-  const arrived = (value) => {
+  const arrived = (value, geometryChanged) => {
     const row = value.hidden
     const bubble = value.bubble
     if (row === null || bubble === null) return false
     const shell = value.morph.shell
     if (shell === null) return false
-    // The stand-in's own box is read here, not taken from the frame's read phase:
-    // the normalising frame changes that box between the two phases, and an
-    // arrival judged on the box before it lands early.
-    const here = shell.getBoundingClientRect()
-    const there = bubble.getBoundingClientRect()
+    // Reuse the read-phase boxes whenever compact()/followTarget() did not
+    // change the stand-in's geometry this frame; otherwise read them here only
+    // for the frame that actually moved it, never every tick.
+    const measured = value.measure
+    const reuse = geometryChanged !== true && measured !== null && measured.shell !== null
+      && measured.rect !== null && measured.bubble === bubble
+    const here = reuse ? measured.shell : shell.getBoundingClientRect()
+    const there = reuse ? measured.rect : bubble.getBoundingClientRect()
     // A row with no box yet is not somewhere to land: hold, as land() does.
     if (there.width === 0) return false
     const gap = Math.max(Math.abs(here.top - there.top), Math.abs(here.left - there.left), Math.abs(here.height - there.height))
@@ -250,8 +273,11 @@ function installMessageSend(ui) {
     // frame and hold the flight open for the whole ceiling. Read the row's own
     // place in layout space instead: the scroll offset is added back, in the
     // page's own pixels, so only a real move or rewrap breaks the stillness.
-    const scroller = row.closest(DOM.CONVERSATION_SCROLL)
-    const layoutTop = inPagePixels(there.top) + (scroller === null ? 0 : scroller.scrollTop)
+    const scroller = value.scroller !== null && value.scroller.isConnected
+      ? value.scroller
+      : (value.scroller = row.closest(DOM.CONVERSATION_SCROLL))
+    const scrollTop = reuse ? measured.scrollTop : (scroller === null ? 0 : scroller.scrollTop)
+    const layoutTop = inPagePixels(there.top) + scrollTop
     const held = value.rowTop !== null
       && Math.abs(layoutTop - value.rowTop) < CHAT_ARRIVED_PX
       && Math.abs(there.height - value.rowHeight) < CHAT_ARRIVED_PX
@@ -282,12 +308,14 @@ function installMessageSend(ui) {
    * flight is in the air would then lose its loop and leave the stand-in behind.
    */
   const requestFlightFrame = () => {
-    requestFrame({
+    if (cancelFlightFrame !== null) cancelFlightFrame()
+    cancelFlightFrame = requestFrame({
       read() {
         const activeFlight = flight
         if (activeFlight !== null) activeFlight.measure = measureFlight(activeFlight)
       },
       write() {
+        cancelFlightFrame = null
         tick()
       },
     })
@@ -304,18 +332,18 @@ function installMessageSend(ui) {
     // Every read this frame needed was taken in the read phase, before any motion
     // wrote: reading here would force a style recalculation each frame.
     const u = activeFlight.morph.progress()
-    activeFlight.morph.compact(u)
+    const compacted = activeFlight.morph.compact(u)
     if (activeFlight.endedAt === null && u >= 1) activeFlight.endedAt = performance.now()
     if (!activeFlight.landing) {
-      followTarget(activeFlight)
-      if (u >= 1 && arrived(activeFlight)) land()
+      const moved = followTarget(activeFlight)
+      if (u >= 1 && arrived(activeFlight, compacted || moved)) land()
     } else {
       // Through the fade the stand-in is pinned to the row: read and write in the
       // same task, so no frame of lag. A stand-in left a few pixels short uncovers
       // the row's own foot, which reads as a line under the message.
       followTarget(activeFlight, true)
     }
-    requestFlightFrame()
+    if (flight === activeFlight) requestFlightFrame()
   }
 
   /** Start one flight: stand-in up, real row hidden. All of it synchronously — a frame later the reader sees the real bubble flash. */
@@ -354,9 +382,10 @@ function installMessageSend(ui) {
       endedAt: null,
       landedRow: null,
       bubble,
+      scroller: echo.closest(DOM.CONVERSATION_SCROLL),
       measure: null,
     }
-    if (stopRowWatch === null) stopRowWatch = subscribeMutations(document.body, { childList: true, subtree: true }, onRowRecords)
+    if (stopRowWatch === null) stopRowWatch = subscribeMutations(document.body, { childList: true, subtree: true, skipQuiet: true }, onRowRecords)
     rescue = window.setTimeout(settle, CHAT_FLIGHT_MS + CHAT_LANDING_MS + CHAT_RESCUE_MARGIN_MS)
     requestFlightFrame()
   }
@@ -400,7 +429,7 @@ function installMessageSend(ui) {
     const snapshot = snapshotComposer(input, card)
     if (snapshot === null) return
     origin = { capturedAt: performance.now(), snapshot }
-    if (stopEchoWatch === null) stopEchoWatch = subscribeMutations(document.body, { childList: true, subtree: true }, onEchoRecords)
+    if (stopEchoWatch === null) stopEchoWatch = subscribeMutations(document.body, { childList: true, subtree: true, skipQuiet: true }, onEchoRecords)
   }
 
   /**
@@ -504,7 +533,7 @@ function watchGrowEnter() {
     previous = lastUserRow()
     hidden = echo
     echo.setAttribute(FLYING_ATTR, '')
-    if (stopRowWatch === null) stopRowWatch = subscribeMutations(document.body, { childList: true, subtree: true }, growRow)
+    if (stopRowWatch === null) stopRowWatch = subscribeMutations(document.body, { childList: true, subtree: true, skipQuiet: true }, growRow)
     rescue = window.setTimeout(unwind, motionMs('--dsh-claude-duration-enter') * 4)
   }
 
@@ -515,7 +544,7 @@ function watchGrowEnter() {
     const wanted = readPrefs().messageEnter === ENTER_MODES.GROW && !motionReduced()
     if (wanted) {
       if (stopEchoWatch === null) {
-        stopEchoWatch = subscribeMutations(document.body, { childList: true, subtree: true }, onEchoRecords)
+        stopEchoWatch = subscribeMutations(document.body, { childList: true, subtree: true, skipQuiet: true }, onEchoRecords)
       }
       return
     }
