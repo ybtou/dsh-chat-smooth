@@ -267,6 +267,11 @@ check('claudeFont = false persists', fontOff.prefs.claudeFont === false, JSON.st
 check('claudeFont = false stops the font helper after reload', !fontOff.extras.includes('claudeFont'), fontOff.extras.join(','))
 const fontOn = reloadAfter({ claudeFont: true })
 check('claudeFont = true restores the font helper after reload', fontOn.extras.includes('claudeFont'), fontOn.extras.join(','))
+const composerOff = reloadAfter({ antigravityComposer: false })
+check('antigravityComposer = false persists', composerOff.prefs.antigravityComposer === false, JSON.stringify(composerOff.prefs))
+check('antigravityComposer = false stops the composer skin after reload', !composerOff.extras.includes('antigravityComposer'), composerOff.extras.join(','))
+const composerOn = reloadAfter({ antigravityComposer: true })
+check('antigravityComposer = true restores the composer skin after reload', composerOn.extras.includes('antigravityComposer'), composerOn.extras.join(','))
 
 // 4) the reader's reduced-motion switch survives reload and stops every motion
 const reduced = reloadAfter({ reducedMotion: true })

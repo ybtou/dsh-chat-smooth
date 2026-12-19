@@ -80,6 +80,8 @@ const DEFAULT_PREFS = {
   streamTrim: true,
   /** Global Claude typeface preset: UI sans, prose serif, code mono; OFL look-alikes ship with the bundle. */
   claudeFont: true,
+  /** Antigravity-style composer skin (embedded from DawnFz/dsh-antigravity-theme): double-bezel card, tray, toolbar order, send/stop controls. */
+  antigravityComposer: true,
   /** The reader's own reduced-motion choice; the system setting is a separate floor. */
   reducedMotion: false,
 }

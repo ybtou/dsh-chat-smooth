@@ -9,7 +9,7 @@
 源自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的会话区动效，
 并借鉴 [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) 的揭示与跟随引擎。详见 [鸣谢](#鸣谢)。
 
-[![version](https://img.shields.io/badge/version-0.3.5--ci.5-D97757?style=flat&label=version)](package.json)
+[![version](https://img.shields.io/badge/version-0.3.5--ci.6-D97757?style=flat&label=version)](package.json)
 [![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1-08C?style=flat&label=dsh)](package.json)
 [![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
 [![license](https://img.shields.io/badge/license-MIT-green?style=flat&label=license)](LICENSE)
@@ -18,7 +18,7 @@
 
 ## 动效
 
-下面八项是动效，第九项是主题；另有全局 Claude 字体与两项性能助手，以及五项实验性优化（媒体按需加载、后台休眠、宿主样式失效修补、轻量护航离屏、流窗口裁剪）见「设置」。动效只作用在宿主 DOM 上，不接管 React 树；流窗口裁剪只在前端折叠过大的显示载荷，不改落盘日志与模型上下文。
+下面八项是动效，第九项是主题；另有全局 Claude 字体、Antigravity 底栏输入框外观、两项性能助手，以及五项实验性优化（媒体按需加载、后台休眠、宿主样式失效修补、轻量护航离屏、流窗口裁剪）见「设置」。动效只作用在宿主 DOM 上，不接管 React 树；流窗口裁剪只在前端折叠过大的显示载荷，不改落盘日志与模型上下文。
 
 | 动效 | 做什么 | 实现要点 |
 | --- | --- | --- |
@@ -46,9 +46,15 @@ Anthropic Sans / Serif / Mono 不随本插件分发：它们是 Anthropic 的个
 
 适配 DeepSeekRuntime **0.3.0-rc.3 / 0.3.0-rc.4**：聊天列为 `[data-chat-flow]`，其顶层行带 `[data-chat-flow-key]`（或位于 `[data-slot="conversation.chat.flow"]` 槽位锚点内）；会话列表 store 为 `sessions.list` 的 `{ ids, byId, phase, projectionsBySession }` 快照，行字段为 `SessionSummary`。rc.3 在思考摘要与运行行里加了嵌套的 `data-streaming` 与 TextShimmer 装饰副本（揭示引擎只认最外层容器、跳过 `aria-hidden`/`inert` 副本），并在「下次发送时收起」下由宿主用 `[data-chat-motion]` 管理折叠过渡（本插件的逐行钉高、成员行淡入与行离场只在宿主真正折叠/揭示的那一行让位；列上的空作用域不会关掉长对话助手）。rc.4 的 bash 执行与回放允许调用省略 `description`（模型 schema 仍要求）；等待行的精确文案此时回退到 `command` 首行并保留原大小写，有 `description` 时仍优先用它。其余本插件读取的 DOM 属性、设置/插槽契约与 `SessionEventStream` 形状与 rc.3 相同。
 
+## Antigravity 底栏输入框外观
+
+`antigravityComposer` 默认开启，只取 [DawnFz/dsh-antigravity-theme](https://github.com/DawnFz/dsh-antigravity-theme)（v1.0.10，MIT）的底栏输入框部分：18px 双线托底卡片、欢迎页底部托盘与工作区行、36px 圆角附件条与浮动删除钮、工具栏顺序（`+` → 模型 → 左插件 → Plan；右插件 → 权限 → 语音 → 发送／停止）以及黑白反色发送键与珊瑚红停止键。
+
+它不搬主题的其余界面，也不带上游自有的浅／深配色：表面、边框、阴影、焦点环、按钮对比、禁用与错误色全部映射到宿主 `--dsw-alias-*`、`--dsw-elevation-*` 与 `--dsw-focus-ring-color` 语义 token，跟随 DSH 浅色、深色及宿主主题覆盖。规则只作用在 `body[data-dsh-motion-smooth][data-dsh-motion-ag-composer]` 下，不碰嵌入式会话；关闭开关立即移除样式节点与 body 标记，回到宿主原样。它属于外观而不是动效，不受「减少动态效果」关闭；系统要求减少动态效果时只停它自己的过渡。
+
 ## 设置
 
-DSH 设置侧栏里的「对话动效」页列出全部开关：六项对话动效、逐字符淡入与等待行等分组，性能助手 `longChatRender` / `sessionListGate`，以及测试性优化组：`testPerfBoost`（`9416233`）、`testRenderPerf`（`aa84736`）、`testLazyMedia`（媒体按需加载，合并 qingzhou M6 与 perf-doctor lazyMedia）、`testBackgroundSleep`（后台休眠，合并 qingzhou deep sleep 与 perf-doctor pauseHidden）、`cssDefuse`（宿主 CSS 失效修补，dsh-perf-freeze）、`lightGuardCss`（轻量护航离屏）、`streamTrim`（流窗口裁剪）。测试组关闭时，对应的优化不会启动，即使下面的功能开关仍打开。改动先进入草稿，点「保存设置」才写入；保存后请自己刷新界面使其生效。页面也提供「恢复默认」和当前助手状态。设置页下方还有「性能维护」区：立即体检、预览/执行冷归档、查看/还原已归档会话。
+DSH 设置侧栏里的「对话动效」页列出全部开关：六项对话动效、逐字符淡入与等待行等分组，外观分组的 `claudeFont`（全局 Claude 字体）与 `antigravityComposer`（Antigravity 底栏输入框外观），性能助手 `longChatRender` / `sessionListGate`，以及测试性优化组：`testPerfBoost`（`9416233`）、`testRenderPerf`（`aa84736`）、`testLazyMedia`（媒体按需加载，合并 qingzhou M6 与 perf-doctor lazyMedia）、`testBackgroundSleep`（后台休眠，合并 qingzhou deep sleep 与 perf-doctor pauseHidden）、`cssDefuse`（宿主 CSS 失效修补，dsh-perf-freeze）、`lightGuardCss`（轻量护航离屏）、`streamTrim`（流窗口裁剪）。测试组关闭时，对应的优化不会启动，即使下面的功能开关仍打开。改动先进入草稿，点「保存设置」才写入；保存后请自己刷新界面使其生效。页面也提供「恢复默认」和当前助手状态。设置页下方还有「性能维护」区：立即体检、预览/执行冷归档、查看/还原已归档会话。
 
 也可以在页面句柄里临时切换：
 
@@ -95,6 +101,7 @@ src/                   浏览器半边：本插件自己的动效
   96-stream-trim.js     流窗口裁剪（实验）
   97-maintenance.js     性能维护面板（体检与冷归档）
   98-claude-font.js     全局 Claude 字体与可选 Anthropic 字体加载
+  99-antigravity-composer.js  Antigravity 底栏输入框外观（DSH 主题 token 适配）
 vendor/src/            从上游移植的特性（见「鸣谢」）
   features/            caret、chat-follow、chat-rise、chat-wait
   engine/              帧管线、总线、弹簧、滚动所有权
@@ -112,7 +119,7 @@ fonts/                 随包分发的 OFL 字体与许可
 
 ```bash
 npm run check     # 解析两个产物，不落盘
-npm run verify    # 揭示、尾部恢复、流式到达、密集流、性能助手与设置页、偏好重载、rc.3/rc.4 契约、宿主冷归档/体检与字体路由检查
+npm run verify    # 揭示、尾部恢复、流式到达、密集流、性能助手与设置页、底栏外观、偏好重载、rc.3/rc.4 契约、宿主冷归档/体检与字体路由检查
 npm run smoke     # 客户端装配、设置页注册与卸载冒烟
 npm run bench     # 文本索引重建 vs 复用的耗时对比
 ```
@@ -146,6 +153,10 @@ DeepSeekRuntime 的 Claude Code 风格主题插件（MIT；其中钠渲染引擎
 ### 同一上游的全局 Claude 字体
 
 `src/98-claude-font.js` 与 `fonts/` 来自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的 `theme/typography.css`、`contracts/typeface.ts` 与 `contracts/webfonts.ts`：界面无衬线、对话正文衬线、代码等宽三套字体栈，以及随包分发的 Inter / Noto Serif / JetBrains Mono 与西里尔字形（SIL OFL 1.1，许可原文见 `fonts/OFL.txt`）。Anthropic Sans / Serif / Mono 属于 Anthropic 的个人使用字体，上游不随 npm 包分发，本插件同样不打包；只有读者在 `$DSH_HOME/dsh-claude-style/fonts/`（或 `$DSH_HOME/dsh-chat-smooth/fonts/`）放入自己的副本时，宿主才报告并开放对应的 `@font-face` 路由。
+
+### [DawnFz/dsh-antigravity-theme](https://github.com/DawnFz/dsh-antigravity-theme) —— Antigravity 底栏输入框外观
+
+MIT，参考版本 v1.0.10（`d345550`）。`src/99-antigravity-composer.js` 只取上游 CSS 第 5 节「Signature Antigravity Double-Bezel Composer & Toolbar Order」与会话根 Hero 布局中与底栏相关的规则：卡片圆角与阴影、欢迎页托盘、附件条、工具栏排序、发送／停止键以及模型菜单左对齐。选择器按 DSH 0.3.0-rc.4 的槽位包装（`[data-slot-item]`）与类名前缀子串保留；颜色不沿用上游的浅／深调色板，全部改接宿主 `--dsw-alias-*`、`--dsw-elevation-*` 与 `--dsw-focus-ring-color` 语义 token。模型的三层面版（根、模型列表、推理等级）统一以触发器左缘为左边界、共用底部向上锚点；宽度仍由宿主决定（根菜单 240px，其余 240–420px），没有沿用上游的 300–420px 根菜单加宽，避免窄对话列里弹层向左伸出对话区。没有搬上游的主题切换、标题栏、侧栏、聊天正文、设置面板等其余规则。
 
 ### [AlLHHH/dsh-perf-boost](https://github.com/AlLHHH/dsh-perf-boost) —— 长对话性能助手的思路来源
 

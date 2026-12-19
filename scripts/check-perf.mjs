@@ -338,7 +338,7 @@ const requireStub = (name) => {
   throw new Error('check-perf: unexpected require ' + name)
 }
 const marker = "    return {\n      inject: ['slots'],"
-const expose = artifact.replace(marker, "    globalThis.__PERF__ = { createLongChatRender, createSessionListGate, sameSessionListVisible, createIdleScheduler, longChatFlowItems, longChatContentBoxHeight, longChatGuard, mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createLazyMedia, createBackgroundSleep, createCssDefuse, createLightGuardCss, createStreamTrim, streamTrimStats, streamTrimClampRequest, streamTrimSlimEvent, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules, createFoldGlide };\n" + marker)
+const expose = artifact.replace(marker, "    globalThis.__PERF__ = { createLongChatRender, createSessionListGate, sameSessionListVisible, createIdleScheduler, longChatFlowItems, longChatContentBoxHeight, longChatGuard, mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createLazyMedia, createBackgroundSleep, createCssDefuse, createLightGuardCss, createStreamTrim, streamTrimStats, streamTrimClampRequest, streamTrimSlimEvent, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules, createAntigravityComposer, AG_COMPOSER_CSS, createFoldGlide };\n" + marker)
 if (!expose.includes('__PERF__')) throw new Error('check-perf: the artifact shape changed')
 new Function('window', 'document', 'localStorage', 'matchMedia', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'ResizeObserver', 'MutationObserver', 'Element', 'HTMLElement', 'Text', 'Node', 'CSSAnimation', 'getComputedStyle', expose)(
   globalThis.window, document, localStorage, globalThis.matchMedia, globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame, globalThis.requestIdleCallback, globalThis.cancelIdleCallback, globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.Element, globalThis.HTMLElement, globalThis.Text, globalThis.Node, globalThis.CSSAnimation, globalThis.getComputedStyle,
@@ -755,6 +755,50 @@ check('lazy media and background sleep are gated by their own experiment switche
   stopFont()
   check('Claude font helper removes its stylesheet and body mark on teardown', document.getElementById('dsh-chat-smooth-claude-fonts') === null && !document.body.hasAttribute('data-dsh-motion-claude-font'))
   globalThis.fetch = realFetch
+}
+
+// ---------------------------------------------------------------------------
+// Antigravity composer skin: embedded geometry, DSH theme tokens and scoping
+// ---------------------------------------------------------------------------
+{
+  const css = perf.AG_COMPOSER_CSS
+  check('Antigravity composer CSS maps surfaces, borders and shadows to DSH tokens',
+    css.includes('var(--dsw-specific-input-major)') && css.includes('var(--dsw-alias-border-l2') && css.includes('var(--dsw-alias-border-l3')
+      && css.includes('var(--dsw-alias-bg-layer-1') && css.includes('var(--dsw-elevation-soft') && css.includes('var(--dsw-focus-ring-color'),
+    'surface/border/shadow tokens')
+  check('Antigravity composer CSS maps buttons and focus states to DSH semantic tokens',
+    css.includes('var(--dsw-alias-button-contrast-fill') && css.includes('var(--dsw-alias-label-primary-inverted')
+      && css.includes('var(--dsw-alias-button-floating-fill') && css.includes('var(--dsw-alias-state-error-primary')
+      && css.includes('var(--dsw-alias-interactive-bg-hover-solid'),
+    'button/error/interaction tokens')
+  check('Antigravity composer CSS does not carry the source theme palette selectors',
+    !css.includes('data-ag-theme') && !/#[0-9a-fA-F]{3,8}\b/.test(css) && !/rgba?\(/.test(css) && !css.includes('background: #'),
+    'fixed palette check')
+  check('Antigravity composer CSS targets the host composer geometry',
+    css.includes('[data-composer-card]') && css.includes("[class*='_composerHero']")
+      && css.includes("data-slot='conversation.input.attachments'") && css.includes("data-slot='conversation.input.permission'")
+      && css.includes("button[class*='_primary']"),
+    'host hooks')
+  check('Antigravity composer CSS leaves model-menu width to the host',
+    !css.includes('min-width: min(300px') && !css.includes('max-width: min(420px') && !css.includes('width: min(300px') && !css.includes('width: fit-content'),
+    'the 240px host settings menu must stay inside the conversation column')
+  const anchorRuleStart = css.lastIndexOf('body[data-dsh-motion-smooth][data-dsh-motion-ag-composer]', css.indexOf('left: max(12px, anchor(left));'))
+  const anchorSelector = anchorRuleStart < 0 ? '' : css.slice(anchorRuleStart, css.indexOf('{', anchorRuleStart))
+  check('Antigravity composer CSS anchors root, model and effort panes to one trigger edge',
+    anchorRuleStart >= 0 && anchorSelector.includes('[data-model-menu]') && !anchorSelector.includes('_settingsMenu')
+      && css.includes('justify-self: safe start;'),
+    'same left edge and bottom anchor for every pane')
+  check('Antigravity composer CSS stays scoped to the plugin body marks',
+    css.includes('body[data-dsh-motion-smooth][data-dsh-motion-ag-composer]')
+      && css.includes(":not([data-conversation-variant='embedded'] *)"),
+    'scope check')
+  const stopComposer = perf.createAntigravityComposer()
+  const style = document.getElementById('dsh-chat-smooth-ag-composer')
+  check('Antigravity composer helper mounts its stylesheet and body mark',
+    style !== null && style.textContent.includes('--ag-send-arrow-mask') && document.body.hasAttribute('data-dsh-motion-ag-composer'))
+  stopComposer()
+  check('Antigravity composer helper removes its stylesheet and body mark on teardown',
+    document.getElementById('dsh-chat-smooth-ag-composer') === null && !document.body.hasAttribute('data-dsh-motion-ag-composer'))
 }
 
 // ---------------------------------------------------------------------------

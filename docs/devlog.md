@@ -1,5 +1,19 @@
 # devlog
 
+## 2026-12-18 · 迁入 Antigravity 底栏输入框并改接 DSH 主题（`0.3.5-ci.6`）
+
+**范围。** 上游 [DawnFz/dsh-antigravity-theme](https://github.com/DawnFz/dsh-antigravity-theme) v1.0.10（`d345550`，MIT）的 `client.js` 里抽出「Signature Antigravity Double-Bezel Composer & Toolbar Order」与会话根 Hero 布局中与底栏相关的规则，放进新片段 `src/99-antigravity-composer.js`；只改底栏输入框，不带上游主题切换、标题栏、侧栏、聊天正文或设置面板。内容含卡片 18px 圆角与嵌套阴影、欢迎页底部托盘与工作区行、36px 圆角附件条及浮动删除钮、工具栏顺序（`+` → 模型 → 左插件 → Plan → 右插件 → 权限 → 语音 → 发送／停止）、黑白反色发送键与珊瑚红停止态、模型菜单左对齐；宽度交还宿主。
+
+**适配 DSH 主题。** 首版照搬了上游浅／深调色板；随后改为不保留任何上游配色，所有颜色改接宿主 `--dsw-*` 语义 token：输入卡背景用 `--dsw-specific-input-major`；附件条发丝线／卡片内圈／外圈用 `--dsw-alias-border-l2` / `l3`；阴影用 `--dsw-elevation-soft`（悬浮删除钮 hover 用 `--dsw-elevation-prominent`）；焦点环用 `--dsw-focus-ring-color`；发送键用 `--dsw-alias-button-contrast-fill` 与 `--dsw-alias-label-primary-inverted`；禁用／停止底色用 `--dsw-alias-interactive-bg-hover-solid` / `active`，停止符号用 `--dsw-alias-state-error-primary` / `secondary`；删除钮用 `--dsw-alias-button-floating-fill` / `hover`；pill 与菜名单选用交互 hover / active token。托盘底色浅色为 `color-mix(layer-1 96%, label-primary)`，深色 `body[data-ds-dark-theme]` 单独改为 `--dsw-alias-bg-layer-1`，避免把深色托盘混亮。CSS 里不再出现 `:root[data-ag-theme]` 或写死的浅／深色值，宿主浅色、深色和自定义主题覆盖都会自动跟随。
+
+**选择器与开关。** 选择器按仓库原有做法用类名前缀子串（宿主 rc.4 为 `VbV8-q_` / `sGmPkG_` / `afEmmW_` / `lJRbOW_` / `V6qHQG_` 等哈希前缀），并核对宿主 asar 的真实结构：`[data-composer-card]`、`[data-composer-dock]`、`[data-composer-seat]`、`[data-slot-item]` 槽位包装、模型选择器 `data-plugin` 与 `[data-model-menu]` 门户。全部规则限定在 `body[data-dsh-motion-smooth][data-dsh-motion-ag-composer]`，嵌入式会话与第三方模型选择器不受影响。`DEFAULT_PREFS.antigravityComposer` 默认开，设置页新增「外观」组；开关走 `extraStart` / `extraWants`，不受 `prefers-reduced-motion` 停用，只在减少动态效果时取消自身过渡。关闭（含页面句柄 `__DSH_CHAT_SMOOTH__.set({ antigravityComposer: false })`）立即移除 `<style id="dsh-chat-smooth-ag-composer">` 与 body 标记，交由宿主原样接管。
+
+**菜单越界修复。** 初版按上游把模型选择根菜单（`[data-model-menu][class*='_settingsMenu'][role='menu']`）加宽到 300–420px。宿主把弹层右侧锚到触发器右缘（`right: anchor(right)`），在较窄的对话列里 420px 的菜单会向左越过对话边界。现在 `src/99-antigravity-composer.js` 不再覆盖模型菜单的 `width` / `min-width` / `max-width`，只保留 6px 内边距与行圆角；宿主自己的 `.afEmmW_menu`（最小 240px、最大 420px）与 `.afEmmW_settingsMenu`（240px）接管尺寸。无头探针在同一弹层上加载宿主菜单宽度规则后，根菜单计算宽度从原来的 300px 回到 240px，内边距仍为 6px。
+
+**三层面版位置统一。** 根菜单宽度还原为 240px 后，它仍按宿主默认右对齐到触发器右缘，而模型列表与推理等级沿用上游的左对齐规则（`left: max(12px, anchor(left)); right: 12px; justify-self: safe start`），切换面版时左缘横向跳动：根菜单从触发器右缘向左算起，子面版从触发器左缘向右展开。现在把同一条左对齐规则应用到全部 `[data-model-menu]`，不再排除 `_settingsMenu`：根、模型列表、推理等级的左缘都等于触发器左缘，底边都锚在触发器顶部上方 8px；宽度仍由宿主计算（根与推理等级 240px，模型列表按内容到 319.25px，上限 420px）。无头 Chromium 用真实 `position-anchor` / `anchor()` 规则复测：触发器盒 left=120px、top=600px，三层面版的盒均 left=120px、bottom=592px，仅高度随内容变化（120 / 228 / 156px）。
+
+**验证。** `npm run build`（vendor 252103 字节、29 片段、client.js 647571 字节、`API_VERSION = '0.3.5-ci.6'`）→ `npm run check` → `npm run verify` 295 项全过（新增 12 项：9 项样式 token／宿主选择器／作用域／菜单宽度／统一锚点与挂载卸载，3 项偏好重载）→ `npm run smoke` 全过，`git diff --check` 通过。无头 Chromium 探针加载最终产物与模拟 DSH 宿主 DOM：用一个故意区别于上游配色的宿主 token 集验证浅色卡片 `rgb(250, 240, 200)`、发送键 `rgb(10, 80, 160)`、焦点环 `rgb(50, 120, 220)`；切到 `body[data-ds-dark-theme]` 后变为 `rgb(40, 40, 44)`、`rgb(230, 230, 240)`、托盘 `rgb(28, 28, 32)`；卡片圆角 18px、附件 36px、发送键 30px、停止符号 10px、工具栏顺序 10/20/30/35/60/70/80/90、菜单内边距 6px 均生效；关闭开关后样式节点与标记消失、卡片圆角回到 0px，重新打开恢复。**未做真机人工观察**；刷新后请在 DSH 浅色与深色主题下分别检查欢迎页托盘、已有附件、运行中停止键与模型菜单，确认没有与宿主或其他插件样式相撞。
+
 ## 2026-12-18 · 迁移上游近期性能修复（`0.3.5-ci.5`）
 
 对照上游 `Nwflower/dsh-claude-style` 至 `a0f0219` 的近期提交（主要是 #604–#607 及其后续修复），逐项核对本地 `vendor/src` 与自有实现后，只迁移与本插件有关且能落地的部分。
