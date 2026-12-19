@@ -876,12 +876,12 @@ check('lazy media and background sleep are gated by their own experiment switche
   }
   const stopFold = perf.createFoldGlide({})
   clickControl(control)
-  check('fold glide runs for a disclosure inside the host column scope', animations.length === 1 && animations[0].options.easing === 'cubic-bezier(0.4, 0, 0.2, 1)', JSON.stringify(animations.map((a) => a.options.easing)))
+  check('fold glide runs for a disclosure inside the host column scope on the pre-optimization ease-out', animations.length === 1 && animations[0].options.easing === 'ease-out', JSON.stringify(animations.map((a) => a.options.easing)))
   check('opening animates from the collapsed height to the mounted body', animations[0].keyframes[0].height === '0px' && animations[0].keyframes[animations[0].keyframes.length - 1].height === '300px', JSON.stringify(animations[0]?.keyframes))
   finishAnimation(animations[0])
   check('finished opening restores the clip and leaves no rolling mark', bodyEl !== null && !bodyEl.hasAttribute('data-dsh-motion-rolling') && bodyEl.style.overflow !== 'hidden')
   clickControl(control)
-  check('closing roll uses the smooth curve and holds its floor', animations.length === 2 && animations[1].options.easing === 'cubic-bezier(0.4, 0, 0.2, 1)' && animations[1].options.fill === 'forwards', JSON.stringify(animations[1]?.options))
+  check('closing roll uses the pre-optimization ease-out and holds its floor', animations.length === 2 && animations[1].options.easing === 'ease-out' && animations[1].options.fill === 'forwards', JSON.stringify(animations[1]?.options))
   finishAnimation(animations[1])
   check('closing replays the host press and cancels the held animation after removal', open === false && bodyEl === null && animations[1].playState === 'cancelled', 'open=' + open + ' state=' + (animations[1]?.playState))
   root.setAttribute('data-chat-motion', 'collapse')
@@ -901,7 +901,7 @@ check('lazy media and background sleep are gated by their own experiment switche
   const opening = animations[0]
   opening.currentTime = 40
   clickControl(control)
-  check('a press during opening cancels the old roll instead of stacking two animations', opening.playState === 'cancelled' && animations.length === 2 && animations[1].playState === 'running', 'states=' + animations.map((a) => a.playState).join(','))
+  check('a press during opening starts a second roll without cancelling the opening', opening.playState === 'running' && animations.length === 2 && animations[1].playState === 'running', 'states=' + animations.map((a) => a.playState).join(','))
   check('the reverse roll starts from the painted height, not the full body', animations[1].keyframes[0].height === '60px', JSON.stringify(animations[1].keyframes))
   finishAnimation(animations[1])
   check('the reversed fold removes the body and clears its rolling clip', open === false && bodyEl === null && !animations[1].target.hasAttribute('data-dsh-motion-rolling'))

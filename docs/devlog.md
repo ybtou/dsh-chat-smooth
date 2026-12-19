@@ -1,5 +1,17 @@
 # devlog
 
+## 2026-12-19 · 展开折叠动画恢复为优化前版本（`0.3.5-ci.7`）
+
+用户要求展开折叠动画恢复成 `099718c` 优化前的表现；只回退动画相关实现（`src/84-fold.js`），保留同提交里与动画无关的宿主作用域／弹层修正。
+
+**回退内容。** 缓动从 `cubic-bezier(0.4, 0, 0.2, 1)` 改回 `ease-out`；停顿补偿从记录本机帧间隔改回固定 16.7ms；移除 activeRoll 取消／从当前绘制高度反向／释放计时器重排，恢复旧的 `replay`、`rollOpen`、`rollShut` 与卸载清理。打开途中再次点击现在按旧逻辑直接开始第二段收起动画，不会取消进行中的展开动画；折叠时高度仍由 `fill: forwards` 保持至宿主移除后 cancel。
+
+**保留的修正。** `data-chat-motion="collapse"/"reveal"` 行跳过、列上空 `data-chat-motion` 作用域内普通披露仍 glide、作用域内 `[data-step-process]` 进程组让位宿主批量，以及 `[aria-haspopup]` 弹层不误触发 glide，均保留。
+
+**文档与测试。** README／DETAIL 改回 `ease-out` 描述，版本 `0.3.5-ci.7`；`check-perf.mjs` 的折叠断言改为旧行为（ease-out、第二次 roll 不取消 opening、反向从绘制高度开始）。
+
+**验证。** `npm run build`（vendor 252103 字节、29 片段、client.js 644104 字节、`API_VERSION = '0.3.5-ci.7'`）→ `npm run check` → `npm run verify` 295 项全过 → `npm run smoke` 全过，`git diff --check` 通过。未真机人工观察；刷新后请在实际对话中点开／收起思考与工具披露，确认恢复为旧版 ease-out 手感。
+
 ## 2026-12-18 · 迁入 Antigravity 底栏输入框并改接 DSH 主题（`0.3.5-ci.6`）
 
 **范围。** 上游 [DawnFz/dsh-antigravity-theme](https://github.com/DawnFz/dsh-antigravity-theme) v1.0.10（`d345550`，MIT）的 `client.js` 里抽出「Signature Antigravity Double-Bezel Composer & Toolbar Order」与会话根 Hero 布局中与底栏相关的规则，放进新片段 `src/99-antigravity-composer.js`；只改底栏输入框，不带上游主题切换、标题栏、侧栏、聊天正文或设置面板。内容含卡片 18px 圆角与嵌套阴影、欢迎页底部托盘与工作区行、36px 圆角附件条及浮动删除钮、工具栏顺序（`+` → 模型 → 左插件 → Plan → 右插件 → 权限 → 语音 → 发送／停止）、黑白反色发送键与珊瑚红停止态、模型菜单左对齐；宽度交还宿主。

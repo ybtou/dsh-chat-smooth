@@ -1,6 +1,6 @@
 {
   "name": "dsh-chat-smooth",
-  "version": "0.3.5-ci.6",
+  "version": "0.3.5-ci.7",
   "private": true,
   "type": "module",
   "description": "Chat motion for DeepSeekRuntime: message flight, smooth follow, character fade-in, waiting-line sweep, caret follow.",
