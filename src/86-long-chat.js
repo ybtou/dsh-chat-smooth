@@ -1,6 +1,6 @@
 /**
  * Long-conversation render saving, adapted from dsh-scroll-boost 0.8.8 for
- * DSH 0.3.0-rc.3 (rc.2 shape unchanged).
+ * DSH 0.3.0-rc.3 / rc.4 (rc.2 shape unchanged).
  *
  * The host keeps every transcript row in the DOM. Off-screen rows therefore
  * still take part in style, layout and paint even though nobody can see them.
@@ -122,7 +122,7 @@ function longChatRect(el) {
 }
 
 /**
- * The top-level flow rows of the 0.3.0-rc.3 chat column: direct children with a
+ * The top-level flow rows of the 0.3.0-rc.3 / rc.4 chat column: direct children with a
  * flow key, or rows inside the display:contents conversation.chat.flow anchor.
  */
 function longChatFlowItems(column) {

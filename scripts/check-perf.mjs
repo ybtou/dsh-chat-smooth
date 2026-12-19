@@ -186,6 +186,8 @@ class FakeElement {
   }
   get offsetHeight() { return this.rect.height }
   get clientWidth() { return this.rect.width }
+  get lastElementChild() { return this.children.length === 0 ? null : this.children[this.children.length - 1] }
+  get childElementCount() { return this.children.length }
   setRect(height, top, width) {
     this.rect = { left: 0, top: top || 0, width: width || 640, height, right: width || 640, bottom: (top || 0) + height }
     return this
@@ -242,7 +244,7 @@ const document = {
   documentElement: html, head, body, hidden: false,
   querySelector(sel) { return queryAll(html, sel, true)[0] || null },
   querySelectorAll(sel) { return queryAll(html, sel, false) },
-  getElementById(id) { return queryAll(html, '#' + id, true)[0] || null },
+  getElementById(id) { return queryAll(html, '#' + id, true)[0] || allDescendants(html).find((node) => node.id === id) || null },
   createElement(tag) { return new FakeElement(tag) },
   addEventListener(type, fn) {
     let set = documentListeners.get(type)
@@ -317,12 +319,26 @@ const fakeReact = {
   useRef: (v) => ({ current: v }),
   memo: (fn) => fn,
 }
+class FakeSessionEventStream {
+  async *follow(request) {
+    this.lastRequest = request
+    yield { type: 'opened', page: { records: [{ event: { type: 'request/header', header: { tools: new Array(50000).fill('x') } } }] } }
+    yield { type: 'notification', notification: { frame: { revision: 1 } } }
+    yield { type: 'entry', entry: { event: { type: 'tool/call', arguments: 'z'.repeat(20000) } } }
+  }
+  async readPage(request) {
+    this.lastRequest = request
+    return { records: [{ event: { type: 'tool/result', output: 'y'.repeat(60000) } }] }
+  }
+}
+const fakeSessionController = { SessionEventStream: FakeSessionEventStream }
 const requireStub = (name) => {
   if (name === 'react') return fakeReact
+  if (name === '@deepseek-ai/dsh-api-session-controller') return fakeSessionController
   throw new Error('check-perf: unexpected require ' + name)
 }
 const marker = "    return {\n      inject: ['slots'],"
-const expose = artifact.replace(marker, "    globalThis.__PERF__ = { createLongChatRender, createSessionListGate, sameSessionListVisible, createIdleScheduler, longChatFlowItems, longChatContentBoxHeight, longChatGuard, mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createLazyMedia, createBackgroundSleep };\n" + marker)
+const expose = artifact.replace(marker, "    globalThis.__PERF__ = { createLongChatRender, createSessionListGate, sameSessionListVisible, createIdleScheduler, longChatFlowItems, longChatContentBoxHeight, longChatGuard, mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createLazyMedia, createBackgroundSleep, createCssDefuse, createLightGuardCss, createStreamTrim, streamTrimStats, streamTrimClampRequest, streamTrimSlimEvent, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules, createFoldGlide };\n" + marker)
 if (!expose.includes('__PERF__')) throw new Error('check-perf: the artifact shape changed')
 new Function('window', 'document', 'localStorage', 'matchMedia', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'ResizeObserver', 'MutationObserver', 'Element', 'HTMLElement', 'Text', 'Node', 'CSSAnimation', 'getComputedStyle', expose)(
   globalThis.window, document, localStorage, globalThis.matchMedia, globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame, globalThis.requestIdleCallback, globalThis.cancelIdleCallback, globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.Element, globalThis.HTMLElement, globalThis.Text, globalThis.Node, globalThis.CSSAnimation, globalThis.getComputedStyle,
@@ -661,6 +677,218 @@ check('lazy media and background sleep are gated by their own experiment switche
   await sleep(300)
   check('the row is pinned again when the descendant stops moving', host.hasAttribute('data-dsh-motion-row'))
   stop()
+}
+
+// ---------------------------------------------------------------------------
+// Ported performance helpers: CSS invalidation fix, light-guard CSS, stream trim
+// ---------------------------------------------------------------------------
+{
+  const fontRule = { selectorText: '.g > :nth-child(2) > :last-child' }
+  const generalRule = { selectorText: '.card > [data-slot-item]:where(:not(:has(~ [data-slot-error], ~ [data-slot-item] > *))) > :last-child' }
+  const remoteRule = { selectorText: '.dshRemoteServiceAddress:has(form) > span' }
+  const sheet = (path, rules) => ({ ownerNode: { getAttribute: (name) => name === 'data-path' ? path : null }, cssRules: rules })
+  const oldSheets = document.styleSheets
+  document.styleSheets = [
+    sheet('src/client/FontSettingsGroup.module.css', [fontRule]),
+    sheet('src/client/GeneralSection.module.css', [generalRule]),
+    sheet('plugins/dsh-harness-remote/client.css', [remoteRule]),
+  ]
+  const stop = perf.createCssDefuse()
+  check('css defuse rewrites FontSettingsGroup nth-child selector', fontRule.selectorText === '.g > :last-child > :last-child', fontRule.selectorText)
+  check('css defuse disables GeneralSection :has rule', generalRule.selectorText === ':not(*)', generalRule.selectorText)
+  check('css defuse disables remote :has(form) rule', remoteRule.selectorText === ':not(*)', remoteRule.selectorText)
+  stop()
+  check('css defuse restores every rewritten selector', fontRule.selectorText === '.g > :nth-child(2) > :last-child' && generalRule.selectorText.includes(':has(') && remoteRule.selectorText.includes(':has(form)'))
+  document.styleSheets = oldSheets
+
+  const stopCss = perf.createLightGuardCss()
+  const style = document.getElementById('dsh-chat-smooth-light-guard-css')
+  check('light-guard CSS mounts the turn and step rules', style !== null && style.textContent.includes('[data-chat-turn]:not([hidden])') && style.textContent.includes('[data-step-process]:not([hidden])'))
+  check('light-guard CSS skips rc.3 rows hidden by an ancestor', style.textContent.includes('[data-chat-turn]:not([hidden]):not([hidden] *)') && style.textContent.includes('[data-step-process]:not([hidden]):not([hidden] *)'))
+  check('light-guard CSS excludes rows already owned by long-chat', style.textContent.includes(':not([data-dsh-motion-row] [data-chat-turn])') && style.textContent.includes(':not([data-dsh-motion-row] [data-step-process])'))
+  stopCss()
+  check('light-guard CSS is removed on teardown', document.getElementById('dsh-chat-smooth-light-guard-css') === null)
+
+  const Stream = FakeSessionEventStream
+  const originalFollow = Stream.prototype.follow
+  const originalReadPage = Stream.prototype.readPage
+  const stopStream = perf.createStreamTrim()
+  check('stream trim installs on SessionEventStream', perf.streamTrimStats().status === 'installed')
+  const stream = new Stream()
+  const frames = stream.follow({ maxMessages: 500, turnWindow: { minMessages: 5, minTurns: 3 } })
+  const first = await frames.next()
+  check('stream trim clamps maxMessages to 100', stream.lastRequest.maxMessages === 100, JSON.stringify(stream.lastRequest))
+  check('stream trim clamps turnWindow to 20 messages and 1 turn', stream.lastRequest.turnWindow.minMessages === 20 && stream.lastRequest.turnWindow.minTurns === 1, JSON.stringify(stream.lastRequest.turnWindow))
+  const header = first.value.page.records[0].event.header
+  check('stream trim drops oversized tool schema', Array.isArray(header.tools) && header.tools.length === 0 && header.toolsDropped === 50000, JSON.stringify(header.toolsDropped))
+  const notification = await frames.next()
+  check('stream trim passes rc.3 assistant-stream notification frames through unchanged', notification.value.type === 'notification' && notification.value.notification.frame.revision === 1, JSON.stringify(notification.value))
+  const entry = await frames.next()
+  check('stream trim elides oversized tool-call arguments on an rc.3 entry frame', entry.value.type === 'entry' && entry.value.entry.event.arguments.includes('已折叠'), entry.value.entry.event.arguments.slice(0, 80))
+  const page = await stream.readPage({ maxMessages: 500 })
+  check('stream trim elides oversized tool output on readPage', page.records[0].event.output.includes('已折叠'), page.records[0].event.output.slice(0, 80))
+  const stats = perf.streamTrimStats()
+  check('stream trim records opens, results, arguments and trimmed chars', stats.opens === 1 && stats.resultsTrimmed === 1 && stats.argsTrimmed === 1 && stats.trimmedChars > 0, JSON.stringify(stats))
+  stopStream()
+  check('stream trim restores prototype methods on teardown', Stream.prototype.follow === originalFollow && Stream.prototype.readPage === originalReadPage)
+}
+
+// ---------------------------------------------------------------------------
+// Global Claude typeface: shipped OFL faces, stacks and optional drop-point rules
+// ---------------------------------------------------------------------------
+{
+  check('Claude font CSS declares the Latin and Cyrillic look-alikes',
+    ['InterVariable.woff2','InterCyrillicVariable.woff2','NotoSerifVariable.woff2','NotoSerifCyrillicVariable.woff2','JetBrainsMonoVariable.woff2','JetBrainsMonoItalicVariable.woff2'].every((file) => perf.CLAUDE_FONT_CSS.includes(file)))
+  check('Claude font CSS carries the UI, prose and code stacks',
+    perf.CLAUDE_FONT_CSS.includes('--dsw-font-family:') && perf.CLAUDE_FONT_CSS.includes('Claude Style Inter') && perf.CLAUDE_FONT_CSS.includes('--dsh-claude-font-prose:') && perf.CLAUDE_FONT_CSS.includes('Claude Style Noto Serif') && perf.CLAUDE_FONT_CSS.includes('--ds-font-family-code:') && perf.CLAUDE_FONT_CSS.includes('Anthropic Mono Web'))
+  check('Claude font CSS applies the prose stack to host markdown roots',
+    perf.CLAUDE_FONT_CSS.includes('[class$="_markdown"]') && perf.CLAUDE_FONT_CSS.includes('var(--dsh-claude-font-prose)'))
+  const optionalRules = perf.claudeOptionalFontRules(['AnthropicSansWebText.ttf'])
+  check('optional Anthropic faces are declared only when the host reports them',
+    optionalRules.includes("font-family: 'Anthropic Sans Web Text'") && optionalRules.includes('AnthropicSansWebText.ttf') && !optionalRules.includes('Anthropic Serif Web Text'))
+  check('no optional face produces no font-face rule', perf.claudeOptionalFontRules([]) === '')
+  const realFetch = globalThis.fetch
+  globalThis.fetch = undefined
+  const stopFont = perf.createClaudeFonts()
+  const style = document.getElementById('dsh-chat-smooth-claude-fonts')
+  check('Claude font helper mounts the base stylesheet and body mark', style !== null && style.textContent.includes('Claude Style Inter') && document.body.hasAttribute('data-dsh-motion-claude-font'))
+  stopFont()
+  check('Claude font helper removes its stylesheet and body mark on teardown', document.getElementById('dsh-chat-smooth-claude-fonts') === null && !document.body.hasAttribute('data-dsh-motion-claude-font'))
+  globalThis.fetch = realFetch
+}
+
+// ---------------------------------------------------------------------------
+// Fold glide: host column scope vs row-level motion, easing, reverse during opening
+// ---------------------------------------------------------------------------
+{
+  clearBody()
+  const flow = new FakeElement('div')
+  flow.setAttribute('data-chat-flow', '')
+  flow.setAttribute('data-chat-motion', '')
+  body.appendChild(flow)
+  let animations = []
+  const animateOn = (element) => {
+    element.animate = (keyframes, options) => {
+      const animation = {
+        target: element, keyframes, options, currentTime: 0, playState: 'running', onfinish: null,
+        cancel() { if (this.playState !== 'cancelled') this.playState = 'cancelled' },
+      }
+      animations.push(animation)
+      return animation
+    }
+  }
+  const finishAnimation = (animation) => {
+    if (animation.playState !== 'running') return
+    animation.currentTime = animation.options.duration
+    animation.playState = 'finished'
+    if (animation.onfinish !== null) animation.onfinish()
+  }
+  const root = new FakeElement('div')
+  root.setRect(25, 0, 640)
+  const header = new FakeElement('div')
+  header.setAttribute('data-disclosure-header', '')
+  const control = new FakeElement('div')
+  control.setAttribute('data-disclosure-row', '')
+  control.setAttribute('data-expandable', 'true')
+  control.setAttribute('aria-expanded', 'false')
+  header.appendChild(control)
+  root.appendChild(header)
+  flow.appendChild(root)
+  let open = false
+  let bodyEl = null
+  const bodyHeight = 300
+  const toggle = () => {
+    open = !open
+    control.setAttribute('aria-expanded', String(open))
+    if (open) {
+      bodyEl = new FakeElement('div')
+      bodyEl.getBoundingClientRect = () => {
+        let height = bodyHeight
+        const running = animations.filter((a) => a.target === bodyEl && a.playState === 'running').pop()
+        if (running !== undefined) {
+          const from = parseFloat(running.keyframes[0].height)
+          const to = parseFloat(running.keyframes[running.keyframes.length - 1].height)
+          const progress = Math.min(1, Math.max(0, running.currentTime / running.options.duration))
+          height = from + (to - from) * progress
+        }
+        return { left: 0, top: 0, width: 640, height, right: 640, bottom: height }
+      }
+      animateOn(bodyEl)
+      root.appendChild(bodyEl)
+      fireMutation({ type: 'childList', target: root, addedNodes: [bodyEl], removedNodes: [] })
+    } else if (bodyEl !== null) {
+      const gone = bodyEl
+      root.removeChild(gone)
+      bodyEl = null
+      fireMutation({ type: 'childList', target: root, addedNodes: [], removedNodes: [gone] })
+    }
+  }
+  control.click = toggle
+  const clickControl = (target) => {
+    const event = { target, defaultPrevented: false, stopped: false, preventDefault() { this.defaultPrevented = true }, stopPropagation() { this.stopped = true } }
+    for (const listener of Array.from(documentListeners.get('click') ?? [])) listener(event)
+    if (!event.defaultPrevented) target.click()
+    return event
+  }
+  const stopFold = perf.createFoldGlide({})
+  clickControl(control)
+  check('fold glide runs for a disclosure inside the host column scope', animations.length === 1 && animations[0].options.easing === 'cubic-bezier(0.4, 0, 0.2, 1)', JSON.stringify(animations.map((a) => a.options.easing)))
+  check('opening animates from the collapsed height to the mounted body', animations[0].keyframes[0].height === '0px' && animations[0].keyframes[animations[0].keyframes.length - 1].height === '300px', JSON.stringify(animations[0]?.keyframes))
+  finishAnimation(animations[0])
+  check('finished opening restores the clip and leaves no rolling mark', bodyEl !== null && !bodyEl.hasAttribute('data-dsh-motion-rolling') && bodyEl.style.overflow !== 'hidden')
+  clickControl(control)
+  check('closing roll uses the smooth curve and holds its floor', animations.length === 2 && animations[1].options.easing === 'cubic-bezier(0.4, 0, 0.2, 1)' && animations[1].options.fill === 'forwards', JSON.stringify(animations[1]?.options))
+  finishAnimation(animations[1])
+  check('closing replays the host press and cancels the held animation after removal', open === false && bodyEl === null && animations[1].playState === 'cancelled', 'open=' + open + ' state=' + (animations[1]?.playState))
+  root.setAttribute('data-chat-motion', 'collapse')
+  const beforeHost = animations.length
+  clickControl(control)
+  check('a row the host is collapsing is left to the host', animations.length === beforeHost && open === true, 'anims=' + animations.length)
+  clickControl(control)
+  root.removeAttribute('data-chat-motion')
+  control.setAttribute('aria-haspopup', 'menu')
+  const beforePopup = animations.length
+  clickControl(control)
+  check('a popup control opens no fold glide', animations.length === beforePopup && open === true, 'anims=' + animations.length)
+  clickControl(control)
+  control.removeAttribute('aria-haspopup')
+  animations = []
+  clickControl(control)
+  const opening = animations[0]
+  opening.currentTime = 40
+  clickControl(control)
+  check('a press during opening cancels the old roll instead of stacking two animations', opening.playState === 'cancelled' && animations.length === 2 && animations[1].playState === 'running', 'states=' + animations.map((a) => a.playState).join(','))
+  check('the reverse roll starts from the painted height, not the full body', animations[1].keyframes[0].height === '60px', JSON.stringify(animations[1].keyframes))
+  finishAnimation(animations[1])
+  check('the reversed fold removes the body and clears its rolling clip', open === false && bodyEl === null && !animations[1].target.hasAttribute('data-dsh-motion-rolling'))
+
+  const group = new FakeElement('div')
+  group.setAttribute('data-step-process', '')
+  const groupHeader = new FakeElement('div')
+  const groupControl = new FakeElement('div')
+  groupControl.setAttribute('data-disclosure-row', '')
+  groupControl.setAttribute('data-expandable', 'true')
+  groupControl.setAttribute('aria-expanded', 'false')
+  groupControl.setAttribute('aria-controls', 'fold-group-body')
+  const groupBody = new FakeElement('div')
+  groupBody.id = 'fold-group-body'
+  groupBody.setAttribute('data-step-process-body', '')
+  groupBody.setAttribute('hidden', '')
+  groupHeader.appendChild(groupControl)
+  group.appendChild(groupHeader)
+  group.appendChild(groupBody)
+  flow.appendChild(group)
+  let groupOpen = false
+  groupControl.click = () => {
+    groupOpen = !groupOpen
+    groupControl.setAttribute('aria-expanded', String(groupOpen))
+    if (groupOpen) groupBody.removeAttribute('hidden')
+    else groupBody.setAttribute('hidden', '')
+  }
+  const beforeGroup = animations.length
+  clickControl(groupControl)
+  check('a process group inside the host column scope is left to the host batch', animations.length === beforeGroup && groupOpen === true && !groupBody.hasAttribute('hidden'), 'anims=' + animations.length)
+  stopFold()
 }
 
 console.log(failures === 0 ? 'performance helper checks passed' : failures + ' check(s) failed')

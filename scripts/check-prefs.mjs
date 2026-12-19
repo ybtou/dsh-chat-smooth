@@ -262,6 +262,11 @@ for (const [key, extra] of [['testLazyMedia', 'lazyMedia'], ['testBackgroundSlee
   const on = reloadAfter({ [key]: true })
   check(key + ' = true restores its helper after reload', on.extras.includes(extra), on.extras.join(','))
 }
+const fontOff = reloadAfter({ claudeFont: false })
+check('claudeFont = false persists', fontOff.prefs.claudeFont === false, JSON.stringify(fontOff.prefs))
+check('claudeFont = false stops the font helper after reload', !fontOff.extras.includes('claudeFont'), fontOff.extras.join(','))
+const fontOn = reloadAfter({ claudeFont: true })
+check('claudeFont = true restores the font helper after reload', fontOn.extras.includes('claudeFont'), fontOn.extras.join(','))
 
 // 4) the reader's reduced-motion switch survives reload and stops every motion
 const reduced = reloadAfter({ reducedMotion: true })

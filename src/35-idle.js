@@ -12,7 +12,7 @@ const IDLE_BUSY_RETRIES = 8
 const IDLE_STREAM_RETRY_MS = 1500
 const IDLE_STREAM_RETRIES = 6
 
-/** Whether a turn is writing right now (0.3.0-rc.3 marks: data-streaming, data-chat-running). */
+/** Whether a turn is writing right now (0.3.0-rc.3 / rc.4 marks: data-streaming, data-chat-running). */
 function idleStreaming() {
   return document.querySelector(DOM.STREAMING + ', [data-chat-running]') !== null
 }

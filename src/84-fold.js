@@ -32,6 +32,11 @@ const FOLD_BUSY_GRACE_MS = 50
 const FOLD_STALL_GAP_MS = 25
 /** Nominal frame length, the time a stall is measured against. */
 const FOLD_FRAME_MS = 16.7
+/** The curve upstream keeps for a door's roll (`--dsh-claude-ease-roll`). */
+const FOLD_EASING = 'cubic-bezier(0.4, 0, 0.2, 1)'
+/** A row the host is itself collapsing/revealing, and controls that open popups rather than folds. */
+const FOLD_HOST_MOTION = '[data-chat-motion="collapse"], [data-chat-motion="reveal"]'
+const FOLD_POPUP = '[aria-haspopup]'
 /** An intent older than this is no longer trustworthy: no layout change followed it. */
 const FOLD_INTENT_TTL_MS = 500
 /** Frames to wait at most for the host to take the collapse before the hold is withdrawn. */
@@ -105,6 +110,10 @@ function createFoldGlide(ui) {
   /** The waiting frame loops, so a new fold or teardown can stop them. */
   let stopStall = null
   let stopConfirm = null
+  /** The roll on screen: a height animation and the clip it borrowed. */
+  let activeRoll = null
+  /** Backstop that unlocks the click if a fold's finish never arrives. */
+  let releaseTimer = 0
 
   const isBusy = () => performance.now() < busyUntil
   const markBusy = () => {
@@ -116,6 +125,33 @@ function createFoldGlide(ui) {
   const replace = (current, next) => {
     if (current !== null) current()
     return next
+  }
+
+  const clearRelease = () => {
+    if (releaseTimer === 0) return
+    window.clearTimeout(releaseTimer)
+    releaseTimer = 0
+  }
+
+  /**
+   * End the roll on screen without letting its finish callback run: a new press or teardown
+   * replaces it. The clip and overflow come back at once; the next roll measures from there.
+   */
+  const clearActive = () => {
+    if (stopStall !== null) {
+      stopStall()
+      stopStall = null
+    }
+    if (stopConfirm !== null) {
+      stopConfirm()
+      stopConfirm = null
+    }
+    const roll = activeRoll
+    activeRoll = null
+    if (roll === null) return
+    roll.animation.onfinish = null
+    try { roll.animation.cancel() } catch { /* already gone */ }
+    roll.restore()
   }
 
   /** How much of this element the reader can see, cropped to the viewport and clipping ancestors. */
@@ -156,6 +192,8 @@ function createFoldGlide(ui) {
   const holdThroughStalls = (animation) => {
     let lastFrameAt = 0
     let lastTime = 0
+    /** This display's current frame length; a 120 Hz panel keeps 8.3 ms, not a nominal 60 Hz frame. */
+    let frameInterval = FOLD_FRAME_MS
     let stopped = false
     let cancel = null
     const timeOf = () => {
@@ -167,12 +205,16 @@ function createFoldGlide(ui) {
       if (stopped || animation.playState !== 'running') return
       const gap = lastFrameAt === 0 ? 0 : now - lastFrameAt
       if (gap > FOLD_STALL_GAP_MS) {
-        const resumeAt = lastTime + FOLD_FRAME_MS
+        // Pay one frame's worth of motion for this callback and hand the rest of
+        // the stall back as time: the curve resumes at the pace it was drawn.
+        const resumeAt = lastTime + frameInterval
         const skipped = timeOf() - resumeAt
         if (skipped > 0) {
           animation.currentTime = resumeAt
           busyUntil += skipped
         }
+      } else if (gap > 0) {
+        frameInterval = gap
       }
       lastFrameAt = now
       lastTime = timeOf()
@@ -213,11 +255,9 @@ function createFoldGlide(ui) {
   }
 
   /** Hand a press back to the host, through this module's own capture listener. */
-  const replay = (control) => {
-    shutting = false
+  const pressControl = (control) => {
     replaying = true
     try { control.click() } finally { replaying = false }
-    flushQueued()
   }
 
   /** Press the click held during a roll, once that roll has let go. */
@@ -235,24 +275,41 @@ function createFoldGlide(ui) {
   /** Open: the body is mounted at its natural height, so pull it out from `from`. */
   const rollOpen = (target, from) => {
     markBusy()
+    clearActive()
     const height = heightOf(target)
     if (height <= from) return
     const travel = Math.max(from, visibleReach(target))
     const restore = beginClip(target)
-    const growing = target.animate(
-      travel >= height
-        ? [{ height: from + 'px' }, { height: height + 'px' }]
-        : [
-          { height: from + 'px', offset: 0 },
-          { height: travel + 'px', offset: FOLD_VISIBLE_SHARE },
-          { height: height + 'px', offset: 1 },
-        ],
-      { duration: FOLD_ROLL_MS, easing: 'ease-out' },
-    )
+    let growing
+    try {
+      growing = target.animate(
+        travel >= height
+          ? [{ height: from + 'px' }, { height: height + 'px' }]
+          : [
+            { height: from + 'px', offset: 0 },
+            { height: travel + 'px', offset: FOLD_VISIBLE_SHARE },
+            { height: height + 'px', offset: 1 },
+          ],
+        { duration: FOLD_ROLL_MS, easing: FOLD_EASING },
+      )
+    } catch {
+      restore()
+      return
+    }
+    const roll = { target, animation: growing, restore }
+    activeRoll = roll
     stopStall = replace(stopStall, holdThroughStalls(growing))
     // No fill: the body's own height is the end state, so cancelling cannot move it.
     growing.onfinish = () => {
-      growing.cancel()
+      if (activeRoll !== roll) return
+      activeRoll = null
+      clearRelease()
+      if (stopStall !== null) {
+        stopStall()
+        stopStall = null
+      }
+      growing.onfinish = null
+      try { growing.cancel() } catch { /* already gone */ }
       restore()
     }
   }
@@ -261,37 +318,71 @@ function createFoldGlide(ui) {
    * Fold: shrink the still-mounted element, hold the end, then replay the press so the host
    * removes the body under a row that has already reached its shut height.
    */
-  const rollShut = (target, floor, collapsed, control) => {
+  const rollShut = (target, floor, collapsed, control, height) => {
     markBusy()
-    const height = heightOf(target)
-    const release = window.setTimeout(() => {
+    clearActive()
+    clearRelease()
+    const armRelease = () => {
+      clearRelease()
+      releaseTimer = window.setTimeout(() => {
+        releaseTimer = 0
+        if (!shutting) return
+        // A stalled main thread stretches the roll past the fixed backstop. Wait for the
+        // animation's own finish; only a finish that never arrives unlocks the press here.
+        if (activeRoll !== null && activeRoll.animation.playState === 'running') {
+          armRelease()
+          return
+        }
+        clearActive()
+        shutting = false
+        flushQueued()
+      }, FOLD_ROLL_MS + FOLD_ROLL_BACKSTOP_MS)
+    }
+    armRelease()
+    if (height <= floor) {
+      clearRelease()
+      pressControl(control)
       shutting = false
       flushQueued()
-    }, FOLD_ROLL_MS + FOLD_ROLL_BACKSTOP_MS)
-    if (height <= floor) {
-      window.clearTimeout(release)
-      replay(control)
       return
     }
     const travel = Math.max(floor, visibleReach(target))
     const restore = beginClip(target)
-    const shrinking = target.animate(
-      travel >= height
-        ? [{ height: height + 'px' }, { height: floor + 'px' }]
-        : [
-          { height: height + 'px', offset: 0 },
-          { height: travel + 'px', offset: 1 - FOLD_VISIBLE_SHARE },
-          { height: floor + 'px', offset: 1 },
-        ],
-      { duration: FOLD_ROLL_MS, easing: 'ease-out', fill: 'forwards' },
-    )
+    let shrinking
+    try {
+      shrinking = target.animate(
+        travel >= height
+          ? [{ height: height + 'px' }, { height: floor + 'px' }]
+          : [
+            { height: height + 'px', offset: 0 },
+            { height: travel + 'px', offset: 1 - FOLD_VISIBLE_SHARE },
+            { height: floor + 'px', offset: 1 },
+          ],
+        { duration: FOLD_ROLL_MS, easing: FOLD_EASING, fill: 'forwards' },
+      )
+    } catch {
+      restore()
+      clearRelease()
+      pressControl(control)
+      shutting = false
+      flushQueued()
+      return
+    }
+    const roll = { target, animation: shrinking, restore }
+    activeRoll = roll
     stopStall = replace(stopStall, holdThroughStalls(shrinking))
     shrinking.onfinish = () => {
-      window.clearTimeout(release)
-      replay(control)
+      if (activeRoll !== roll) return
+      clearRelease()
+      // The press replays while the hold still stands: the host removes the body under the
+      // filled floor, and a user press queued meanwhile is released only after that lands.
+      pressControl(control)
+      if (activeRoll !== roll) return
       stopConfirm = replace(stopConfirm, confirmCollapsed(collapsed, () => {
-        shrinking.cancel()
-        restore()
+        if (activeRoll !== roll) return
+        clearActive()
+        shutting = false
+        flushQueued()
       }))
     }
   }
@@ -304,8 +395,12 @@ function createFoldGlide(ui) {
     // The host's turn-process header runs its own collapse; a height written here would replace
     // its transition and its `transitionend` would never fire.
     if (target.closest(DOM.TURN_PROCESS) !== null) return
-    // Inside its motion scope the host rolls rows shut on its own clock.
-    if (target.closest('[data-chat-motion]') !== null) return
+    // A menu or dialog opens no folding body; moving the chat column under it reads as a glitch.
+    if (target.closest(FOLD_POPUP) !== null) return
+    // A row the host is itself collapsing or revealing carries the non-empty mark. The chat
+    // column's empty scope mark is only where the host's own rows animate, not one row:
+    // treating it as motion here would disable every fold in the column for a whole turn.
+    if (target.closest(FOLD_HOST_MOTION) !== null) return
     if (shutting) {
       queued = target
       event.stopPropagation()
@@ -319,6 +414,9 @@ function createFoldGlide(ui) {
     const groupBody = foldProcessBody(control)
     const groupParent = groupBody === null ? null : groupBody.parentElement
     const groupRoot = groupParent === null ? null : groupParent.closest(DOM.PROCESS_GROUP)
+    // A process group inside the host's column scope is rolled by the host's own batch clock.
+    // Other disclosures in that same scope still use this glide.
+    if (groupBody !== null && target.closest('[data-chat-motion]') !== null) return
     const body = groupBody !== null ? groupBody : foldExpandedBody(control)
     // Nothing mounted yet: this is an opening. The body arrives on the host's next commit, and
     // the height it will be pulled out of is measured here.
@@ -339,14 +437,21 @@ function createFoldGlide(ui) {
     const collapsed = groupBody !== null
       ? () => groupBody.hasAttribute('hidden')
       : () => !body.isConnected
-    rollShut(
-      groupRoot !== null ? groupRoot : body,
-      groupRoot === null
-        ? 0
-        : Math.max(0, heightOf(groupRoot) - heightOf(body) - parseFloat(getComputedStyle(body).marginTop)),
-      collapsed,
-      control,
-    )
+    const targetElement = groupRoot !== null ? groupRoot : body
+    // A press that reverses an opening still on screen starts where the eye last saw it:
+    // capture the painted height first, then cancel the opening and measure the natural one.
+    const inFlight = activeRoll !== null && activeRoll.target === targetElement
+      && activeRoll.animation.playState === 'running'
+    const paintedHeight = inFlight ? heightOf(targetElement) : null
+    if (activeRoll !== null) clearActive()
+    const naturalHeight = heightOf(targetElement)
+    const floor = groupRoot === null
+      ? 0
+      : Math.max(0, naturalHeight - heightOf(body) - (parseFloat(getComputedStyle(body).marginTop) || 0))
+    const startHeight = paintedHeight !== null && paintedHeight > floor
+      ? Math.min(naturalHeight, paintedHeight)
+      : naturalHeight
+    rollShut(targetElement, floor, collapsed, control, startHeight)
   }
 
   /** The host committed: if an opening was waiting for this body, roll it out now. */
@@ -381,10 +486,8 @@ function createFoldGlide(ui) {
     delete ui.chatFold
     document.removeEventListener('click', onClick, true)
     stopWatch()
-    if (stopStall !== null) stopStall()
-    stopStall = null
-    if (stopConfirm !== null) stopConfirm()
-    stopConfirm = null
+    clearRelease()
+    clearActive()
     intent = null
     queued = null
     shutting = false

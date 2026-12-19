@@ -24,12 +24,13 @@ const CHAT_REVEAL_MS = motionMs('--dsh-claude-duration-stream-fade')
  * A fixed curve cannot do both — tuned slow enough for a careful answer, it leaves a
  * fast one queued for seconds.
  *
- * The rate is `base * 1.08 + catchup`: a little faster than the answer arrives, so
- * the queue empties rather than grows, plus a term that closes any backlog past the
- * live lag ceiling within `CATCHUP_SECONDS`. Every frame draws at least one
- * character, so the fade never stalls on a fractional remainder.
+ * The queue is a small jitter buffer: the reveal keeps a cushion of waiting
+ * characters, follows the arrival rate through it, and drains the cushion rather
+ * than sprinting through it the moment a chunk arrives. A frame's fractional
+ * remainder carries in `queueDebt`, so a rate below one character a frame still
+ * advances evenly instead of pausing until a whole character has been earned.
  */
-const CHAT_REVEAL_MIN_CPS = 20
+const CHAT_REVEAL_MIN_CPS = 8
 /**
  * The shortest a character's fade is ever compressed to.
  *
@@ -76,19 +77,76 @@ const CHAT_REVEAL_MAX_IN_FLIGHT_CHARS = 22
  */
 const CHAT_REVEAL_MAX_FLUSH_CPS = 400
 /** The pace the reveal starts at, before any arrival has been measured. */
-const CHAT_REVEAL_SEED_CPS = 64
-/** How much of each new arrival sample the two averages take. */
-const CHAT_REVEAL_EMA_ALPHA = 0.28
-const CHAT_REVEAL_ARRIVAL_ALPHA = 0.45
-/** The backlog, in characters, the reveal is allowed to sit behind without catching up. */
+const CHAT_REVEAL_SEED_CPS = 28
+/**
+ * How much recent output the arrival pace is averaged over. A single emissive
+ * sample (one chunk's characters divided by the gap before it) is too noisy to
+ * pace a fade: one late chunk reads as a very slow model, one early chunk as a
+ * burst. A sliding window keeps the average through both a slow stream and
+ * periodic pauses, so the service rate does not swing with the last gap.
+ */
+const CHAT_REVEAL_RATE_WINDOW_MS = 1500
+/** A gap past this begins a new writing stretch; the learned pace is kept. */
+const CHAT_REVEAL_RATE_RESET_MS = 1500
+/** Past this the previous answer has finished; the next arrival starts fresh. */
+const CHAT_REVEAL_STREAM_RESET_MS = 2000
+/** The minimum backlog the reveal sits behind without catching up. */
 const CHAT_REVEAL_LIVE_LAG_CHARS = 32
 /** How quickly a backlog past that ceiling is closed. */
 const CHAT_REVEAL_CATCHUP_SECONDS = 0.15
 /** How long after the last arrival the answer still counts as being written. */
 const CHAT_REVEAL_ACTIVE_WINDOW_MS = 280
+/**
+ * The cushion of queued characters the fade keeps in hand, measured in time at the
+ * current arrival pace. Without it every chunk is drained before the next arrives
+ * and the reader sees the text stop and start with the network. With it the reveal
+ * keeps a steady pace across short pauses; the cushion is gradually rebuilt while
+ * the model writes and is released after the answer stops.
+ */
+const CHAT_REVEAL_BUFFER_MS = 550
+const CHAT_REVEAL_BUFFER_MAX_MS = 1200
+const CHAT_REVEAL_BUFFER_MIN_CHARS = 6
+const CHAT_REVEAL_BUFFER_MAX_CHARS = 160
+/** How strongly the cushion error steers the pace. */
+const CHAT_REVEAL_BUFFER_GAIN = 0.2
+/** When the cushion is badly short, the fade slows further to refill it quickly. */
+const CHAT_REVEAL_BUFFER_REFILL_GAIN = 0.4
+const CHAT_REVEAL_BUFFER_REFILL_DEPTH = 0.25
+/** Backlog past the cushion by this much starts the emergency catch-up. */
+const CHAT_REVEAL_BUFFER_MARGIN_CHARS = 16
+/** The observed gap raises the cushion to this factor plus margin, up to the cap. */
+const CHAT_REVEAL_JITTER_FACTOR = 1.15
+const CHAT_REVEAL_JITTER_MARGIN_MS = 100
+const CHAT_REVEAL_JITTER_DECAY_MS = 3000
+/** Gaps past the longest cushion are stalls: record them no further as jitter. */
+const CHAT_REVEAL_JITTER_MAX_GAP_MS = CHAT_REVEAL_BUFFER_MAX_MS
+/** Once quiet this long the remaining tail drains faster instead of trailing. */
+const CHAT_REVEAL_IDLE_DRAIN_MS = 900
 /** The pace an idle queue drains at, as a floor and as a multiple of the arrival rate. */
 const CHAT_REVEAL_IDLE_CPS = 140
 const CHAT_REVEAL_IDLE_MULTIPLE = 1.8
+
+/** The jitter cushion in milliseconds: at least the base, enlarged by a recent gap. */
+function revealBufferMs(jitterPeakMs) {
+  return Math.max(
+    CHAT_REVEAL_BUFFER_MS,
+    Math.min(
+      CHAT_REVEAL_BUFFER_MAX_MS,
+      jitterPeakMs * CHAT_REVEAL_JITTER_FACTOR + CHAT_REVEAL_JITTER_MARGIN_MS,
+    ),
+  )
+}
+
+/** The queued characters the fade aims to keep in hand at a given arrival pace. */
+function revealTargetBacklog(baseCps, jitterPeakMs) {
+  return Math.min(
+    CHAT_REVEAL_BUFFER_MAX_CHARS,
+    Math.max(
+      CHAT_REVEAL_BUFFER_MIN_CHARS,
+      Math.round((baseCps * revealBufferMs(jitterPeakMs)) / 1000),
+    ),
+  )
+}
 /** Folding rewrites a still-streaming container; skip it until the host's mutations settle. */
 const CHAT_REVEAL_FOLD_QUIET_MS = 400
 /** Oversized batches are cut to what the queue can hold, not shown whole. */
@@ -294,14 +352,13 @@ function createRevealState() {
      * holding the queue, and rebuilds it when it is not.
      */
     pendingCovered: 0,
-    /**
-     * How fast the answer is arriving, in characters a second, tracked as two moving
-     * averages. The reveal follows these rather than a fixed curve: a model writing
-     * slowly is drawn slowly, one writing quickly is drawn quickly, and the pace the
-     * reader sees is the pace the answer is actually being written at.
-     */
-    arrivalCpsEma: CHAT_REVEAL_SEED_CPS,
-    emaCps: CHAT_REVEAL_SEED_CPS,
+    /** Recent arrivals used to average the writing pace without chasing one gap. */
+    arrivalSamples: [],
+    arrivalChars: 0,
+    /** How fast the answer is arriving, in characters a second. */
+    arrivalCps: CHAT_REVEAL_SEED_CPS,
+    /** Largest recent inter-arrival gap; raises the cushion when output is bursty. */
+    jitterPeakMs: 0,
     /** When the last character arrived. */
     lastArrivalAt: 0,
     cancelPaintFrame: null,
@@ -462,6 +519,59 @@ function revealSnapshotText(snapshot) {
 }
 
 /**
+ * Account for one batch of newly arrived characters: update the sliding arrival
+ * pace and remember the largest recent gap so the fade can keep a cushion for it.
+ *
+ * The window average is taken from the boundary sample, not from its characters:
+ * what arrived before the window opened is not part of the interval the window
+ * spans. A gap longer than the window ends the sample history but keeps the pace
+ * learned before it, so a resumed answer does not start at the slow floor.
+ */
+function noteRevealArrival(state, chars, arrivedAt) {
+  if (chars <= 0) return
+  const previousAt = state.lastArrivalAt
+  if (previousAt > 0) {
+    const gapMs = Math.max(0, arrivedAt - previousAt)
+    if (gapMs > CHAT_REVEAL_STREAM_RESET_MS) {
+      state.arrivalSamples = [{ at: arrivedAt, chars }]
+      state.arrivalChars = chars
+      state.jitterPeakMs = 0
+      state.lastArrivalAt = arrivedAt
+      return
+    }
+    const decayed = state.jitterPeakMs * Math.exp(-gapMs / CHAT_REVEAL_JITTER_DECAY_MS)
+    state.jitterPeakMs = gapMs <= CHAT_REVEAL_JITTER_MAX_GAP_MS ? Math.max(decayed, gapMs) : decayed
+    if (gapMs > CHAT_REVEAL_RATE_RESET_MS) {
+      state.arrivalSamples = [{ at: arrivedAt, chars }]
+      state.arrivalChars = chars
+    } else {
+      state.arrivalSamples.push({ at: arrivedAt, chars })
+      state.arrivalChars += chars
+      const cutoff = arrivedAt - CHAT_REVEAL_RATE_WINDOW_MS
+      while (state.arrivalSamples.length > 2 && state.arrivalSamples[1].at < cutoff) {
+        const dropped = state.arrivalSamples.shift()
+        state.arrivalChars -= dropped.chars
+      }
+      const oldest = state.arrivalSamples[0]
+      if (oldest !== undefined) {
+        const span = arrivedAt - oldest.at
+        if (span > 0) {
+          const measured = ((state.arrivalChars - oldest.chars) * 1000) / span
+          state.arrivalCps = Math.max(
+            CHAT_REVEAL_MIN_CPS,
+            Math.min(CHAT_REVEAL_MAX_FLUSH_CPS * 3, measured),
+          )
+        }
+      }
+    }
+  } else {
+    state.arrivalSamples = [{ at: arrivedAt, chars }]
+    state.arrivalChars = chars
+  }
+  state.lastArrivalAt = arrivedAt
+}
+
+/**
  * The scan's entry point: compare the streaming containers against their last
  * snapshots and queue the characters that just appeared.
  */
@@ -486,6 +596,11 @@ function createRevealScanner(state, hooks) {
       state.pendingRuns.length = 0
       state.queueDebt = 0
       state.pendingCovered = 0
+      state.arrivalSamples = []
+      state.arrivalChars = 0
+      state.arrivalCps = CHAT_REVEAL_SEED_CPS
+      state.jitterPeakMs = 0
+      state.lastArrivalAt = 0
       state.textSnapshots = new WeakMap()
       state.foldQuietUntil = new WeakMap()
       state.liveContainers = []
@@ -810,23 +925,13 @@ function createRevealScanner(state, hooks) {
         container.setAttribute(REVEAL_RUN_ATTR, '')
       }
       // Measure how fast this answer is arriving, so the reveal can follow it. The
-      // first sample is skipped: the interval would be measured from page load and
-      // would poison both averages for the rest of the turn.
+      // first sample only anchors the window: an interval from page load would be
+      // meaningless. Every later arrival slides the window and averages the pace.
       const arrivedAt = performance.now()
       // Characters, not runs: a run is a stretch of characters inside one text node.
       let deltaChars = 0
       for (const run of createdRuns) deltaChars += run.length
-      const deltaMs = Math.max(1, arrivedAt - state.lastArrivalAt)
-      if (state.lastArrivalAt > 0) {
-        const instantCps = (deltaChars * 1000) / deltaMs
-        const sample = Math.max(
-          CHAT_REVEAL_MIN_CPS,
-          Math.min(CHAT_REVEAL_MAX_FLUSH_CPS * 3, instantCps),
-        )
-        state.arrivalCpsEma = state.arrivalCpsEma * (1 - CHAT_REVEAL_ARRIVAL_ALPHA) + sample * CHAT_REVEAL_ARRIVAL_ALPHA
-        state.emaCps = state.emaCps * (1 - CHAT_REVEAL_EMA_ALPHA) + sample * CHAT_REVEAL_EMA_ALPHA
-      }
-      state.lastArrivalAt = arrivedAt
+      noteRevealArrival(state, deltaChars, arrivedAt)
     }
     // Nothing is stamped here. A character joins the queue and the frame loop
     // takes it from the head when the queue has earned it — one place decides the
