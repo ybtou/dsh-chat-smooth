@@ -1,0 +1,33 @@
+/* Ripple glyph background on the main conversation surface (home-ripple.ts).
+   The canvas is a child of the surface and sits above the host root's own
+   background, below the page's content. The surface's own positioning is the
+   host's; isolation gives the negative-z canvas its own stacking context. */
+body[data-dsh-motion-smooth] [data-dsh-motion-ripple] {
+  --dsh-motion-ripple-ink: var(--dsw-alias-label-secondary);
+  --dsh-motion-ripple-wave: var(--dsw-alias-link, var(--dsw-alias-state-business-primary));
+  --dsh-motion-ripple-font: var(--dsh-claude-font-code, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  position: relative;
+  isolation: isolate;
+}
+
+body[data-dsh-motion-smooth] [data-dsh-motion-ripple] > .dsh-motion-ripple-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -2;
+  display: block;
+  pointer-events: none;
+}
+
+/* Frosted glass between the glyphs and the content: the page text stays crisp
+   while the ripple field behind it is blurred and slightly tinted by the host
+   background token. The layer never takes pointer events. */
+body[data-dsh-motion-smooth] [data-dsh-motion-ripple] > .dsh-motion-ripple-veil {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 20%, transparent);
+}

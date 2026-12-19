@@ -73,6 +73,8 @@ DeepSeekRuntime `>=0.3.0-alpha.1 <0.4.0-0`，已在 **0.3.0-rc.3 与 0.3.0-rc.4*
 
 **Antigravity 底栏输入框外观** `antigravityComposer`（默认开启，来自 DawnFz/dsh-antigravity-theme v1.0.10）：只搬上游底栏输入框的几何与控件——18px 双线托底卡片、欢迎页底部托盘与工作区行、36px 圆角附件条与浮动删除钮、工具栏顺序、黑白反色发送键和珊瑚红停止键，并适配 rc.4 的模型选择器与模型菜单；模型菜单的根、模型列表与推理等级三层面版统一以触发器左缘对齐并共用底部向上锚点，宽度交给宿主（根 240px）。它不带主题其余界面，也不锁死浅／深配色：表面、边框、阴影、焦点环、按钮对比、禁用与错误色全部使用宿主 `--dsw-alias-*`、`--dsw-elevation-*`、`--dsw-focus-ring-color` token，随 DSH 主题变化。规则限定在带 `data-dsh-motion-ag-composer` 标记的页面，不作用嵌入式会话，关闭即移除 `<style id="dsh-chat-smooth-ag-composer">` 与 body 标记。它是外观而非动效，不受「减少动态效果」停用，仅在该系统偏好下取消自身过渡。
 
+**水波纹字符背景** `rippleBackground`（默认开启，来自 nwflower/dsh-claude-style v0.23.4 的 `home-ripple`）：把代码字体的数字与字母铺成字符网格，在漂移云层下每半秒换一批字符；在页面上按下鼠标或触摸，从落点向外荡开阻尼波动方程驱动的波纹，波前把字符染成链接蓝、波后留灰色余辉。上游只挂在新会话页，本插件挂到可见的主对话内容容器，因此新会话页与正在对话的页面都会生效，嵌入式会话不挂载。画布在内容之下且不拦截指针，颜色用 `--dsw-alias-label-secondary` / `--dsw-alias-link`，字体优先 `--dsh-claude-font-code`。画布与内容之间有一层磨砂模糊层：`backdrop-filter: blur(3px)` 加 20% `--dsw-alias-bg-base` 底色，保护正文可读性；减少动态效果时背景静止、不响应点击水波，页面隐藏时暂停计时，关闭开关会移除画布、模糊层与标记。
+
 设置页下方新增「性能维护」区，全部按需执行、无后台轮询：
 
 - **立即体检**：GET `/api/dsh-chat-smooth/scan`，只读扫描 `$DSH_HOME/sessions`、`storages`、大附件目录、当前 profile 的重型 bundle 与 SQLite 信号，返回会话数/体积、存储文件数/体积、Top 大文件与告警，并附带 Host RSS/堆与运行时长。

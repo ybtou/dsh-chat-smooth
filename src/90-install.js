@@ -179,6 +179,7 @@ function installMotion(ctx) {
     streamTrim: () => createStreamTrim(),
     claudeFont: () => createClaudeFonts(),
     antigravityComposer: () => createAntigravityComposer(),
+    rippleBackground: () => __DSH_CHAT_SMOOTH_VENDOR__.installRipple(),
   }
   const extraWants = {
     longChatRender: () => readPrefs().testRenderPerf && readPrefs().longChatRender && !deepAsleep,
@@ -190,6 +191,7 @@ function installMotion(ctx) {
     streamTrim: () => readPrefs().streamTrim,
     claudeFont: () => readPrefs().claudeFont,
     antigravityComposer: () => readPrefs().antigravityComposer,
+    rippleBackground: () => readPrefs().rippleBackground,
   }
   const reconcileExtras = () => {
     for (const [name, stop] of Array.from(extras)) {

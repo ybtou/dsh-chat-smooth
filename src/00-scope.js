@@ -82,6 +82,8 @@ const DEFAULT_PREFS = {
   claudeFont: true,
   /** Antigravity-style composer skin (embedded from DawnFz/dsh-antigravity-theme): double-bezel card, tray, toolbar order, send/stop controls. */
   antigravityComposer: true,
+  /** Ripple glyph background (ported from nwflower/dsh-claude-style home-ripple): live on the hero and active conversation pages. */
+  rippleBackground: true,
   /** The reader's own reduced-motion choice; the system setting is a separate floor. */
   reducedMotion: false,
 }

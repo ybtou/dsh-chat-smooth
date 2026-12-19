@@ -9,7 +9,7 @@
 源自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的会话区动效，
 并借鉴 [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) 的揭示与跟随引擎。详见 [鸣谢](#鸣谢)。
 
-[![version](https://img.shields.io/badge/version-0.3.5--ci.7-D97757?style=flat&label=version)](package.json)
+[![version](https://img.shields.io/badge/version-0.3.5--ci.8-D97757?style=flat&label=version)](package.json)
 [![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1-08C?style=flat&label=dsh)](package.json)
 [![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
 [![license](https://img.shields.io/badge/license-MIT-green?style=flat&label=license)](LICENSE)
@@ -18,7 +18,7 @@
 
 ## 动效
 
-下面八项是动效，第九项是主题；另有全局 Claude 字体、Antigravity 底栏输入框外观、两项性能助手，以及五项实验性优化（媒体按需加载、后台休眠、宿主样式失效修补、轻量护航离屏、流窗口裁剪）见「设置」。动效只作用在宿主 DOM 上，不接管 React 树；流窗口裁剪只在前端折叠过大的显示载荷，不改落盘日志与模型上下文。
+下面八项是动效，第九项是主题；另有全局 Claude 字体、Antigravity 底栏输入框外观、水波纹字符背景、两项性能助手，以及五项实验性优化（媒体按需加载、后台休眠、宿主样式失效修补、轻量护航离屏、流窗口裁剪）见「设置」。动效只作用在宿主 DOM 上，不接管 React 树；流窗口裁剪只在前端折叠过大的显示载荷，不改落盘日志与模型上下文。
 
 | 动效 | 做什么 | 实现要点 |
 | --- | --- | --- |
@@ -52,9 +52,17 @@ Anthropic Sans / Serif / Mono 不随本插件分发：它们是 Anthropic 的个
 
 它不搬主题的其余界面，也不带上游自有的浅／深配色：表面、边框、阴影、焦点环、按钮对比、禁用与错误色全部映射到宿主 `--dsw-alias-*`、`--dsw-elevation-*` 与 `--dsw-focus-ring-color` 语义 token，跟随 DSH 浅色、深色及宿主主题覆盖。规则只作用在 `body[data-dsh-motion-smooth][data-dsh-motion-ag-composer]` 下，不碰嵌入式会话；关闭开关立即移除样式节点与 body 标记，回到宿主原样。它属于外观而不是动效，不受「减少动态效果」关闭；系统要求减少动态效果时只停它自己的过渡。
 
+## 水波纹字符背景
+
+`rippleBackground` 默认开启，从 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的 `home-ripple` 功能迁入：代码字体的数字与字母铺成 7×15px 的字符网格，在缓慢漂移的云层下每半秒换一批字符，只在云层较薄处隐约可见。在页面按下鼠标或触摸，从落点向外荡开由阻尼波动方程驱动的波纹，波前把字符染成链接蓝，波后留下灰色余辉并逐渐消退。
+
+上游只在 hero 新会话页挂载；本插件把画布挂到可见的主对话内容容器 `[data-conversation-content][data-conversation-variant="main"]`，因此**新会话页与正在对话的页面都会生效**，嵌入式会话不受影响。画布在内容之下、不拦截指针，字符与云层用 WebGL2 绘制，优先使用 `--dsh-claude-font-code`（Claude 字体关闭时回落到等宽字体）。字符色与波前色映射到宿主 `--dsw-alias-label-secondary` 与 `--dsw-alias-link`，随浅／深主题切换。
+
+为保护正文可读性，画布与内容之间多了一层磨砂玻璃：`backdrop-filter: blur(3px)` 柔化后面的字符，再叠 20% 的 `--dsw-alias-bg-base` 底色；这层由脚本随画布一起挂载与移除，不接收指针事件。系统或设置要求减少动态效果时，背景仍保留但波纹静止、不再触发点击水波；页面隐藏时暂停帧与字符计时，关闭 `rippleBackground` 立即移除画布、模糊层与标记。
+
 ## 设置
 
-DSH 设置侧栏里的「对话动效」页列出全部开关：六项对话动效、逐字符淡入与等待行等分组，外观分组的 `claudeFont`（全局 Claude 字体）与 `antigravityComposer`（Antigravity 底栏输入框外观），性能助手 `longChatRender` / `sessionListGate`，以及测试性优化组：`testPerfBoost`（`9416233`）、`testRenderPerf`（`aa84736`）、`testLazyMedia`（媒体按需加载，合并 qingzhou M6 与 perf-doctor lazyMedia）、`testBackgroundSleep`（后台休眠，合并 qingzhou deep sleep 与 perf-doctor pauseHidden）、`cssDefuse`（宿主 CSS 失效修补，dsh-perf-freeze）、`lightGuardCss`（轻量护航离屏）、`streamTrim`（流窗口裁剪）。测试组关闭时，对应的优化不会启动，即使下面的功能开关仍打开。改动先进入草稿，点「保存设置」才写入；保存后请自己刷新界面使其生效。页面也提供「恢复默认」和当前助手状态。设置页下方还有「性能维护」区：立即体检、预览/执行冷归档、查看/还原已归档会话。
+DSH 设置侧栏里的「对话动效」页列出全部开关：六项对话动效、逐字符淡入与等待行等分组，外观分组的 `claudeFont`（全局 Claude 字体）、`antigravityComposer`（Antigravity 底栏输入框外观）与 `rippleBackground`（水波纹字符背景），性能助手 `longChatRender` / `sessionListGate`，以及测试性优化组：`testPerfBoost`（`9416233`）、`testRenderPerf`（`aa84736`）、`testLazyMedia`（媒体按需加载，合并 qingzhou M6 与 perf-doctor lazyMedia）、`testBackgroundSleep`（后台休眠，合并 qingzhou deep sleep 与 perf-doctor pauseHidden）、`cssDefuse`（宿主 CSS 失效修补，dsh-perf-freeze）、`lightGuardCss`（轻量护航离屏）、`streamTrim`（流窗口裁剪）。测试组关闭时，对应的优化不会启动，即使下面的功能开关仍打开。改动先进入草稿，点「保存设置」才写入；保存后请自己刷新界面使其生效。页面也提供「恢复默认」和当前助手状态。设置页下方还有「性能维护」区：立即体检、预览/执行冷归档、查看/还原已归档会话。
 
 也可以在页面句柄里临时切换：
 
@@ -103,7 +111,7 @@ src/                   浏览器半边：本插件自己的动效
   98-claude-font.js     全局 Claude 字体与可选 Anthropic 字体加载
   99-antigravity-composer.js  Antigravity 底栏输入框外观（DSH 主题 token 适配）
 vendor/src/            从上游移植的特性（见「鸣谢」）
-  features/            caret、chat-follow、chat-rise、chat-wait
+  features/            caret、chat-follow、chat-rise、chat-wait、home-ripple
   engine/              帧管线、总线、弹簧、滚动所有权
 scripts/               构建与校验
 index.js               宿主半边入口：转发到 lib/host.js
@@ -119,7 +127,7 @@ fonts/                 随包分发的 OFL 字体与许可
 
 ```bash
 npm run check     # 解析两个产物，不落盘
-npm run verify    # 揭示、尾部恢复、流式到达、密集流、性能助手与设置页、底栏外观、偏好重载、rc.3/rc.4 契约、宿主冷归档/体检与字体路由检查
+npm run verify    # 揭示、尾部恢复、流式到达、密集流、性能助手与设置页、底栏外观、水波纹样式、偏好重载、rc.3/rc.4 契约、宿主冷归档/体检与字体路由检查
 npm run smoke     # 客户端装配、设置页注册与卸载冒烟
 npm run bench     # 文本索引重建 vs 复用的耗时对比
 ```
@@ -153,6 +161,10 @@ DeepSeekRuntime 的 Claude Code 风格主题插件（MIT；其中钠渲染引擎
 ### 同一上游的全局 Claude 字体
 
 `src/98-claude-font.js` 与 `fonts/` 来自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的 `theme/typography.css`、`contracts/typeface.ts` 与 `contracts/webfonts.ts`：界面无衬线、对话正文衬线、代码等宽三套字体栈，以及随包分发的 Inter / Noto Serif / JetBrains Mono 与西里尔字形（SIL OFL 1.1，许可原文见 `fonts/OFL.txt`）。Anthropic Sans / Serif / Mono 属于 Anthropic 的个人使用字体，上游不随 npm 包分发，本插件同样不打包；只有读者在 `$DSH_HOME/dsh-claude-style/fonts/`（或 `$DSH_HOME/dsh-chat-smooth/fonts/`）放入自己的副本时，宿主才报告并开放对应的 `@font-face` 路由。
+
+### 同一上游的水波纹字符背景
+
+`vendor/src/features/home-ripple/` 来自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) v0.23.4（`a0f0219`，MIT）的 `home-ripple`：`ripple-field.ts`（WebGL2 字形图集、字符与云层数据纹理、片元着色）、`ripple-wave.ts`（阻尼波动方程与多点击波速场）、`ripple-noise.ts`（值噪声）、`ripple-params.ts`（节奏与波参数）保留上游实现；`home-ripple.ts` 改为挂载到主对话内容容器，使新会话页与对话页都生效，并按本插件生命周期接入偏好与可见性；`home-ripple.css` 新增磨砂模糊层（`backdrop-filter: blur(3px)` + 20% 背景底色）保护正文可读性，颜色 token 改用 `--dsh-motion-ripple-*` 并映射到宿主 `--dsw-alias-label-secondary` / `--dsw-alias-link`，避免与上游主题的 `--dsh-claude-ripple-*` 令牌相撞。
 
 ### [DawnFz/dsh-antigravity-theme](https://github.com/DawnFz/dsh-antigravity-theme) —— Antigravity 底栏输入框外观
 

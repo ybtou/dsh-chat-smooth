@@ -802,6 +802,28 @@ check('lazy media and background sleep are gated by their own experiment switche
 }
 
 // ---------------------------------------------------------------------------
+// Ripple glyph background: vendored field, theme tokens and frosted veil
+// ---------------------------------------------------------------------------
+{
+  const vendorBundle = await readFile(resolve(here, '..', 'vendor', 'bundle.js'), 'utf8')
+  check('Ripple stylesheet maps ink, wave and code face onto host theme tokens',
+    vendorBundle.includes('--dsh-motion-ripple-ink: var(--dsw-alias-label-secondary)')
+      && vendorBundle.includes('--dsh-motion-ripple-wave: var(--dsw-alias-link')
+      && vendorBundle.includes('--dsh-motion-ripple-font: var(--dsh-claude-font-code'),
+    'theme token mapping')
+  check('Ripple stylesheet keeps the frosted veil between glyphs and content',
+    vendorBundle.includes('backdrop-filter: blur(3px)') && vendorBundle.includes('-webkit-backdrop-filter: blur(3px)')
+      && vendorBundle.includes('color-mix(in srgb, var(--dsw-alias-bg-base) 20%, transparent)')
+      && vendorBundle.includes('z-index: -2') && vendorBundle.includes('z-index: -1')
+      && vendorBundle.includes('pointer-events: none'),
+    'blur layer layering')
+  check('Ripple surface is scoped to the plugin body mark and the vendor exports its installer',
+    vendorBundle.includes('body[data-dsh-motion-smooth] [data-dsh-motion-ripple]')
+      && vendorBundle.includes('installRipple'),
+    'scope and export')
+}
+
+// ---------------------------------------------------------------------------
 // Fold glide: host column scope vs row-level motion, easing, reverse during opening
 // ---------------------------------------------------------------------------
 {

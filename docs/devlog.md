@@ -1,5 +1,17 @@
 # devlog
 
+## 2026-12-19 · 移植上游水波纹字符背景并覆盖对话页（`0.3.5-ci.8`）
+
+**来源与范围。** 从 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) v0.23.4（`a0f0219`，MIT）的 `packages/client/src/features/home-ripple/` 迁入水波纹字符背景：`ripple-params.ts`（10px 代码字、7×15px 网格、云层与波参数）、`ripple-noise.ts`（值噪声）、`ripple-wave.ts`（阻尼波动方程、多点击波速场与 1/600s 固定步长）、`ripple-field.ts`（WebGL2 单三角形着色器、字形图集、字符/云层/余辉数据纹理）保留上游实现，仅把 `resolveColour` 的导入改到本插件 vendor 的 `@dsh-smooth-chat/engine/colour`。`home-ripple.ts` 按本插件生命周期改写，`home-ripple.css` 重新适配主题与可读性。
+
+**对话页也生效。** 上游 `findHeroRoot()` 只找 `[data-phase="hero"]`；本插件改为 `findRippleSurface()`，选择可见的主对话内容容器 `[data-conversation-content][data-conversation-variant="main"]`（排除 `[data-sidebar-chat]` 与嵌入的 `embedded` 变体），把画布挂到该容器内部。因此新会话 hero 页与 `data-content-phase="active"` 的对话页都会挂载；切换页面时跟随当前可见容器卸载旧画布、挂载新画布。画布绝对定位在内容之下（`z-index:-2`）、`pointer-events:none`，对话内容的 `isolation:isolate` 提供层叠上下文；`pointerdown` 监听挂在内容容器上，点击正文、消息或空白处都会从落点荡开波纹。
+
+**磨砂模糊层。** 直接显示字符会干扰正文阅读；在画布与内容之间新增随画布挂载的 `.dsh-motion-ripple-veil` 层（`z-index:-1`、`inset:0`、`pointer-events:none`）：`backdrop-filter: blur(3px)`（同时写 `-webkit-backdrop-filter`）柔化后面的字符，再叠 `color-mix(in srgb, var(--dsw-alias-bg-base) 20%, transparent)` 的背景底色。正文与输入框保持清晰，波纹仍作为柔和背景可见；关闭开关或卸载时画布、模糊层与 `data-dsh-motion-ripple` 标记一起移除。
+
+**主题与生命周期。** 新增独立 token：`--dsh-motion-ripple-ink: var(--dsw-alias-label-secondary)`、`--dsh-motion-ripple-wave: var(--dsw-alias-link, var(--dsw-alias-state-business-primary))`、`--dsh-motion-ripple-font: var(--dsh-claude-font-code, ui-monospace, …)`，不占用上游主题的 `--dsh-claude-ripple-*` 名字；浅/深主题切换通过 body 属性观察重新读取调色板。新增默认开启的 `rippleBackground` 偏好，接入 `DEFAULT_PREFS`、`extraStart`/`extraWants`、设置页「外观」组的中英文文案；`vendor/entry.ts` 导出 `installRipple`，`build-vendor.mjs` 把 `home-ripple` 的样式并入 vendor 样式表。页面隐藏时暂停帧与字符计时，回到前台从当前时间继续；系统或设置要求减少动态效果时保留静态字符背景并停止点击水波；WebGL2 不可用时报错并暂停重试。
+
+**验证。** `npm run build`（vendor 283944 字节、29 片段、client.js 676763 字节、`API_VERSION = '0.3.5-ci.8'`）→ `npm run check` → `npm run verify` 301 项全过（新增 6 项：3 项 vendor 样式 token／模糊层层叠／作用域与导出检查，3 项 `rippleBackground` 偏好重载）→ `npm run smoke` 全过，`git diff --check` 通过。无头 Chromium 探针加载最终产物：对话页内容容器挂上画布（903×615，WebGL2 上下文正常）与模糊层（`backdrop-filter: blur(3px)`、底色 `color(srgb 1 1 1 / 0.2)`、z-index 分别为 -2/-1、不接收指针），点击正文后无页面错误；切到 hero 页时旧容器移除画布与标记、hero 容器挂载；深色主题下字符色/波前色由 `rgb(90, 100, 110)`/`rgb(30, 100, 220)` 变为 `rgb(170, 180, 190)`/`rgb(127, 166, 255)`；关闭 `rippleBackground` 移除助手与画布，重新开启恢复；`reducedMotion` 开启时画布与标记保留。浅色/深色截图确认文字清晰、背景字符呈柔化磨砂效果。**未做真机人工观察**；刷新后需在真实对话页与新会话页确认模糊强度与正文可读性，WebGL2 不可用的环境会停用该背景。
+
 ## 2026-12-19 · 展开折叠动画恢复为优化前版本（`0.3.5-ci.7`）
 
 用户要求展开折叠动画恢复成 `099718c` 优化前的表现；只回退动画相关实现（`src/84-fold.js`），保留同提交里与动画无关的宿主作用域／弹层修正。

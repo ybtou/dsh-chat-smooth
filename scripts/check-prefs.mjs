@@ -272,6 +272,11 @@ check('antigravityComposer = false persists', composerOff.prefs.antigravityCompo
 check('antigravityComposer = false stops the composer skin after reload', !composerOff.extras.includes('antigravityComposer'), composerOff.extras.join(','))
 const composerOn = reloadAfter({ antigravityComposer: true })
 check('antigravityComposer = true restores the composer skin after reload', composerOn.extras.includes('antigravityComposer'), composerOn.extras.join(','))
+const rippleOff = reloadAfter({ rippleBackground: false })
+check('rippleBackground = false persists', rippleOff.prefs.rippleBackground === false, JSON.stringify(rippleOff.prefs))
+check('rippleBackground = false stops the ripple helper after reload', !rippleOff.extras.includes('rippleBackground'), rippleOff.extras.join(','))
+const rippleOn = reloadAfter({ rippleBackground: true })
+check('rippleBackground = true restores the ripple helper after reload', rippleOn.extras.includes('rippleBackground'), rippleOn.extras.join(','))
 
 // 4) the reader's reduced-motion switch survives reload and stops every motion
 const reduced = reloadAfter({ reducedMotion: true })
