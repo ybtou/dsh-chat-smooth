@@ -9,6 +9,7 @@ import { previewArchive, runArchive, listArchive, restoreArchive, ARCHIVE_DIRNAM
 import { runFullScan, readSessionMeta } from '../lib/scanner.js'
 import { resolveDshHome, readConfig } from '../lib/config-store.js'
 import { registerRoutes, ROUTE_PREFIX, FONT_FILES, OPTIONAL_WEBFONTS } from '../lib/host.js'
+import { patchMathRenderer, wrapClientModules, MATH_CACHE_MARKER } from '../lib/render-perf.js'
 
 let failures = 0
 const check = (label, ok, detail = '') => {
@@ -98,6 +99,52 @@ try {
   const optionalRoute = routes.find((route) => route.path === ROUTE_PREFIX + '/fonts/' + optionalFile)
   const optionalResponse = await optionalRoute.fetch(new Request('http://127.0.0.1/api/dsh-chat-smooth/fonts/' + optionalFile))
   check('font route serves the user-dropped Anthropic face', optionalResponse.status === 200 && optionalResponse.headers.get('content-type') === 'font/ttf' && (await optionalResponse.arrayBuffer()).byteLength === 4)
+
+  const mathFixture = [
+    'function helper(){return 1}',
+    'function renderTexToReact(value,displayMode){let html;try{html=katex.renderToString(value,{displayMode,throwOnError:true})}catch(error){try{html=katex.renderToString(value,{displayMode,strict:`ignore`,throwOnError:false})}catch{return(0,jsx.jsx)(`span`,{className:`katex-error`,children:value})}}return[...new DOMParser().parseFromString(html,`text/html`).body.childNodes].map(domToReact)}',
+  ].join('\n')
+  const patchedMath = patchMathRenderer(mathFixture)
+  check('formula cache patch hits the rc3/rc4 KaTeX React renderer', patchedMath.applied && patchedMath.functionName === 'renderTexToReact' && patchedMath.code.includes(MATH_CACHE_MARKER), patchedMath.reason)
+  check('formula cache patch keeps valid JavaScript and is idempotent', (() => { try { new Function(patchedMath.code); return true } catch { return false } })() && patchMathRenderer(patchedMath.code).reason === 'already-patched')
+  check('formula cache patch falls back untouched when the anchor is missing', patchMathRenderer('function x(){}').applied === false && patchMathRenderer('function x(){}').code === 'function x(){}')
+  let renders = 0
+  const mathGlobal = {}
+  const mathFn = new Function('katex', 'DOMParser', 'domToReact', 'jsx', 'globalThis', patchedMath.code + '\nreturn renderTexToReact;')(
+    { renderToString: () => { renders += 1; return '<span>formula</span>' } },
+    class Parser { constructor() { this.body = { childNodes: [{ nodeType: 3, textContent: 'math' }] } } parseFromString() { return this } },
+    (node) => ({ node }),
+    { jsx: (type, props) => ({ type, props }) },
+    mathGlobal,
+  )
+  const firstMath = mathFn('x^2', false)
+  const secondMath = mathFn('x^2', false)
+  check('formula cache returns the same rendered tree and skips KaTeX on a hit', renders === 1 && firstMath === secondMath && mathGlobal.__DSH_MOTION_MATH_CACHE__.hits === 1 && mathGlobal.__DSH_MOTION_MATH_CACHE__.misses === 1, JSON.stringify(mathGlobal.__DSH_MOTION_MATH_CACHE__))
+  const displayMath = mathFn('x^2', true)
+  check('formula cache keys display and inline formulas separately', renders === 2 && displayMath !== firstMath && mathGlobal.__DSH_MOTION_MATH_CACHE__.misses === 2)
+
+  const comboUrl = 'http://dsh.local/plugins/??@deepseek-ai/dsh-client-ui-primitives/client.js,dsh-chat-smooth/client.js&rev=abc'
+  const rawBundle = mathFixture + '\nconst tail = 1;'
+  const cm = {
+    async fetchBundle(request) {
+      const url = new URL(request.url)
+      const map = url.pathname.endsWith('.map')
+      return new Response(map ? '{}' : rawBundle, { status: 200, headers: { 'content-type': map ? 'application/json' : 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' } })
+    },
+  }
+  const originalFetch = cm.fetchBundle
+  const stopMath = wrapClientModules(cm, () => {})
+  const comboResponse = await cm.fetchBundle(new Request(comboUrl))
+  const comboBody = await comboResponse.text()
+  check('formula cache wrapper patches the primitives combo response', comboResponse.status === 200 && comboBody.includes(MATH_CACHE_MARKER) && comboResponse.headers.get('cache-control') === 'no-store' && comboResponse.headers.get('etag') === null, comboResponse.headers.get('cache-control'))
+  const otherUrl = 'http://dsh.local/plugins/??dsh-chat-smooth/client.js&rev=abc'
+  const otherResponse = await cm.fetchBundle(new Request(otherUrl))
+  check('formula cache wrapper leaves unrelated client bundles alone', (await otherResponse.text()) === rawBundle && otherResponse.headers.get('cache-control').includes('immutable'))
+  const mapRequest = new Request('http://dsh.local/plugins/@deepseek-ai/dsh-client-ui-primitives/client.js.map?rev=abc')
+  const mapResponse = await cm.fetchBundle(mapRequest)
+  check('formula cache wrapper leaves source maps and non-JS untouched', mapResponse.headers.get('content-type') === 'application/json' && mapResponse.headers.get('cache-control').includes('immutable'))
+  stopMath()
+  check('formula cache wrapper restores the original fetchBundle on teardown', cm.fetchBundle === originalFetch)
   dispose()
 } finally {
   await rm(home, { recursive: true, force: true })

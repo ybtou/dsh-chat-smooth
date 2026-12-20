@@ -277,6 +277,11 @@ check('rippleBackground = false persists', rippleOff.prefs.rippleBackground === 
 check('rippleBackground = false stops the ripple helper after reload', !rippleOff.extras.includes('rippleBackground'), rippleOff.extras.join(','))
 const rippleOn = reloadAfter({ rippleBackground: true })
 check('rippleBackground = true restores the ripple helper after reload', rippleOn.extras.includes('rippleBackground'), rippleOn.extras.join(','))
+const hoverOff = reloadAfter({ hoverPreviewGuard: false })
+check('hoverPreviewGuard = false persists', hoverOff.prefs.hoverPreviewGuard === false, JSON.stringify(hoverOff.prefs))
+check('hoverPreviewGuard = false stops the hover guard after reload', !hoverOff.extras.includes('hoverPreviewGuard'), hoverOff.extras.join(','))
+const hoverOn = reloadAfter({ hoverPreviewGuard: true })
+check('hoverPreviewGuard = true restores the hover guard after reload', hoverOn.extras.includes('hoverPreviewGuard'), hoverOn.extras.join(','))
 
 // 4) the reader's reduced-motion switch survives reload and stops every motion
 const reduced = reloadAfter({ reducedMotion: true })

@@ -338,7 +338,7 @@ const requireStub = (name) => {
   throw new Error('check-perf: unexpected require ' + name)
 }
 const marker = "    return {\n      inject: ['slots'],"
-const expose = artifact.replace(marker, "    globalThis.__PERF__ = { createLongChatRender, createSessionListGate, sameSessionListVisible, createIdleScheduler, longChatFlowItems, longChatContentBoxHeight, longChatGuard, mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createLazyMedia, createBackgroundSleep, createCssDefuse, createLightGuardCss, createStreamTrim, streamTrimStats, streamTrimClampRequest, streamTrimSlimEvent, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules, createAntigravityComposer, AG_COMPOSER_CSS, createFoldGlide };\n" + marker)
+const expose = artifact.replace(marker, "    globalThis.__PERF__ = { createLongChatRender, createSessionListGate, sameSessionListVisible, createIdleScheduler, longChatFlowItems, longChatContentBoxHeight, longChatGuard, mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createLazyMedia, createBackgroundSleep, createCssDefuse, createLightGuardCss, createStreamTrim, streamTrimStats, streamTrimClampRequest, streamTrimSlimEvent, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules, createAntigravityComposer, AG_COMPOSER_CSS, createHoverPreviewGuard, createFoldGlide };\n" + marker)
 if (!expose.includes('__PERF__')) throw new Error('check-perf: the artifact shape changed')
 new Function('window', 'document', 'localStorage', 'matchMedia', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'ResizeObserver', 'MutationObserver', 'Element', 'HTMLElement', 'Text', 'Node', 'CSSAnimation', 'getComputedStyle', expose)(
   globalThis.window, document, localStorage, globalThis.matchMedia, globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame, globalThis.requestIdleCallback, globalThis.cancelIdleCallback, globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.Element, globalThis.HTMLElement, globalThis.Text, globalThis.Node, globalThis.CSSAnimation, globalThis.getComputedStyle,
@@ -955,6 +955,52 @@ check('lazy media and background sleep are gated by their own experiment switche
   clickControl(groupControl)
   check('a process group inside the host column scope is left to the host batch', animations.length === beforeGroup && groupOpen === true && !groupBody.hasAttribute('hidden'), 'anims=' + animations.length)
   stopFold()
+}
+
+// ---------------------------------------------------------------------------
+// Sidebar hover preview guard: only sidebar rows, only mouse/pen, removable
+// ---------------------------------------------------------------------------
+{
+  clearBody()
+  const sidebar = new FakeElement('div')
+  sidebar.setAttribute('data-slot', 'sidebar')
+  const row = new FakeElement('div')
+  row.setAttribute('data-row-key', 'session:s1')
+  const child = new FakeElement('span')
+  row.appendChild(child)
+  sidebar.appendChild(row)
+  const input = new FakeElement('input')
+  row.appendChild(input)
+  body.appendChild(sidebar)
+  const outside = new FakeElement('div')
+  outside.setAttribute('data-row-key', 'session:s2')
+  body.appendChild(outside)
+  let reached = 0
+  const sentinel = () => { reached += 1 }
+  const stopGuard = perf.createHoverPreviewGuard()
+  document.addEventListener('pointerover', sentinel)
+  const fireOver = (target, pointerType = 'mouse') => {
+    let stopped = false
+    let immediate = false
+    const event = { target, pointerType, stopPropagation() { stopped = true }, stopImmediatePropagation() { immediate = true } }
+    for (const listener of Array.from(documentListeners.get('pointerover') ?? [])) {
+      listener(event)
+      if (immediate) break
+    }
+    return { stopped, immediate }
+  }
+  const blocked = fireOver(child)
+  check('hover guard stops pointerover on a sidebar row child', blocked.stopped && blocked.immediate && reached === 0 && globalThis.__DSH_CHAT_SMOOTH_HOVER_GUARD__.blocked() === 1, JSON.stringify({ blocked, reached }))
+  const outsideEvent = fireOver(outside)
+  check('hover guard leaves rows outside the sidebar alone', !outsideEvent.stopped && reached === 1, JSON.stringify({ outsideEvent, reached }))
+  const touchEvent = fireOver(child, 'touch')
+  check('hover guard ignores touch pointerover', !touchEvent.stopped && reached === 2, JSON.stringify({ touchEvent, reached }))
+  const inputEvent = fireOver(input)
+  check('hover guard leaves editable fields inside a row alone', !inputEvent.stopped && reached === 3, JSON.stringify({ inputEvent, reached }))
+  stopGuard()
+  const afterStop = fireOver(child)
+  check('hover guard removes its listener and handle on teardown', !afterStop.stopped && reached === 4 && globalThis.__DSH_CHAT_SMOOTH_HOVER_GUARD__ === undefined, JSON.stringify({ afterStop, reached }))
+  document.removeEventListener('pointerover', sentinel)
 }
 
 console.log(failures === 0 ? 'performance helper checks passed' : failures + ' check(s) failed')

@@ -1,5 +1,17 @@
 # devlog
 
+## 2026-12-19 · 迁入公式渲染缓存与侧栏悬停预览拦截（`0.3.5-ci.9`）
+
+**目的与来源。** 从 GitHub 性能插件中选取两个现有实现里没有的减负点并适配 DSH 0.3.0-rc.3 / rc.4：公式渲染缓存来自 [wendou-chen/dsh-render-perf](https://github.com/wendou-chen/dsh-render-perf) v0.1.0（MIT，`9b5bdee`），侧栏悬停预览拦截来自 [liyolin/dsh-we-scroll-guard](https://github.com/liyolin/dsh-we-scroll-guard) v0.2.0（MIT，`57a1f0a`）。其余候选多为已有 `content-visibility` 能力的重复、依赖旧版宿主或仅诊断/资源限制，未迁入。
+
+**公式渲染缓存（适配 rc.3 / rc.4）。** 上游 v0.1.0 通过 exact 路由改写旧版 `assets/index-*.js` 的 KaTeX 函数；rc.3 / rc.4 的 React 渲染器已移到 `@deepseek-ai/dsh-client-ui-primitives/lib/client.js` 的 `renderTexToReact(value, displayMode)`，由 `dsh-client-modules` 以 `/plugins/??<ids>&rev=…` 组合包响应发送，旧路由无法命中。新增 `lib/render-perf.js`：包装 `clientModules.fetchBundle`（Web 路由与 shell carrier 都走该方法），只对 URL/查询串含该包且 content-type 为 JavaScript 的响应读取正文，按 `function name(a,b){let html;try{html=katex.renderToString(` 与 `return[...new DOMParser().parseFromString(html,` 加反引号/引号 `text/html…].map(domToReact)}` 定位函数；在函数前声明 `__dshMotionMathCache` 等局部变量，入口按 `(displayMode, value)` 查 20000 条 LRU，命中直接返回已建好的 React 元素数组并跳过 KaTeX 编译、DOMParser 解析与逐节点映射，末尾写入缓存；原错误分支保持不变。改写只在内存响应中进行，不改磁盘；成功响应移除 content-length/etag 并设 `cache-control: no-store`，统计写到 `globalThis.__DSH_MOTION_MATH_CACHE__`（hits/misses/evictions）；锚点缺失不写入，卸载恢复原 `fetchBundle`。`lib/host.js` 通过 `ctx.inject(["clientModules"])` 接入，rc.3/rc.4 的 `clientModules` 服务名与 `fetchBundle` 均已核对。
+
+**侧栏悬停预览拦截（适配 rc.3 / rc.4）。** 上游 guard 在旧版用六种 hover 事件并在左 280px 内全拦；rc.3 / rc.4 的 `HoverCard` 源码仍由 React `onPointerEnter` 触发，而 `onPointerEnter` 合成自 `pointerover`。新增 `src/100-hover-guard.js`：仅在 document 捕获阶段拦截 `pointerover`，条件为目标位于侧栏 `[data-slot="sidebar"]`（兼容 `[data-sidebar]` / `[class*="_sidebarCol"]`）内、可 `closest("[data-row-key]")`，并跳过 `pointerType === "touch"` 与输入框/可编辑区；`stopPropagation` 与 `stopImmediatePropagation` 阻止 React 根委托收到事件，因此会话／工作区行的 HoverCard 不打开，不再触发卡片出现后的反复 `getBoundingClientRect` 与重排。点击、键盘聚焦、原生 `:hover` 均未拦截；`hoverPreviewGuard` 默认开，关闭/卸载移除监听与统计句柄，不搬 wallpaper-engine 专项降级、全局 DOM 查询缓存或诊断浮层。
+
+**设置与文档。** `DEFAULT_PREFS` 新增 `hoverPreviewGuard: true`，接入 `extraStart`/`extraWants`，设置页性能组增加开关与中英文说明；公式缓存属宿主半边，始终启用，无客户端开关。README、DETAIL、版本号（`0.3.5-ci.9`）与安装提示同步；README 鸣谢补上两个上游及迁移边界。
+
+**验证。** `npm run build`（vendor 283944 字节、30 片段、client.js 679584 字节、API_VERSION 为 `0.3.5-ci.9`）→ `npm run check` → `npm run verify` 318 项全过（新增 17 项：9 项公式缓存补丁/缓存命中/wrapper，5 项悬停守卫，3 项偏好重载）→ `npm run smoke` 全过，`git diff --check` 通过。对 rc.3 与 rc.4 实际 primitives 客户端包运行补丁：rc.3 1,650,367→1,651,140 字节、rc.4 1,650,708→1,651,481 字节，均 `new Function` 语法通过且幂等；模拟 KaTeX/DOMParser 的运行时检查确认第二次同式命中返回同一数组且不再调用 renderToString，display/inline 分键，缺失锚点原样返回；mock `clientModules` 验证组合包被改写且 `no-store`、无关包和 source map 不变、卸载恢复方法。无头 Chromium 加载最终 client.js：开启时侧栏行子节点 `pointerover` 被拦截（行监听 0 次、blocked=1），侧栏外和输入框放行，点击正常；关闭后侧栏行恢复收到 pointerover、全局句柄消失、extras 去掉守卫，重新开启恢复。**未重启真实 DSH 进程做人工观察**；升级后需重启 DSH 并做一次硬刷新（Ctrl+Shift+R，避开浏览器已缓存的不可变组合包），在公式密集会话切换确认公式显示一致与缓存命中，在侧栏行悬停确认预览不再弹出、点击与键盘预览正常。
+
 ## 2026-12-19 · 移植上游水波纹字符背景并覆盖对话页（`0.3.5-ci.8`）
 
 **来源与范围。** 从 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) v0.23.4（`a0f0219`，MIT）的 `packages/client/src/features/home-ripple/` 迁入水波纹字符背景：`ripple-params.ts`（10px 代码字、7×15px 网格、云层与波参数）、`ripple-noise.ts`（值噪声）、`ripple-wave.ts`（阻尼波动方程、多点击波速场与 1/600s 固定步长）、`ripple-field.ts`（WebGL2 单三角形着色器、字形图集、字符/云层/余辉数据纹理）保留上游实现，仅把 `resolveColour` 的导入改到本插件 vendor 的 `@dsh-smooth-chat/engine/colour`。`home-ripple.ts` 按本插件生命周期改写，`home-ripple.css` 重新适配主题与可读性。

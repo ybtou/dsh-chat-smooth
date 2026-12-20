@@ -75,6 +75,10 @@ DeepSeekRuntime `>=0.3.0-alpha.1 <0.4.0-0`，已在 **0.3.0-rc.3 与 0.3.0-rc.4*
 
 **水波纹字符背景** `rippleBackground`（默认开启，来自 nwflower/dsh-claude-style v0.23.4 的 `home-ripple`）：把代码字体的数字与字母铺成字符网格，在漂移云层下每半秒换一批字符；在页面上按下鼠标或触摸，从落点向外荡开阻尼波动方程驱动的波纹，波前把字符染成链接蓝、波后留灰色余辉。上游只挂在新会话页，本插件挂到可见的主对话内容容器，因此新会话页与正在对话的页面都会生效，嵌入式会话不挂载。画布在内容之下且不拦截指针，颜色用 `--dsw-alias-label-secondary` / `--dsw-alias-link`，字体优先 `--dsh-claude-font-code`。画布与内容之间有一层磨砂模糊层：`backdrop-filter: blur(3px)` 加 20% `--dsw-alias-bg-base` 底色，保护正文可读性；减少动态效果时背景静止、不响应点击水波，页面隐藏时暂停计时，关闭开关会移除画布、模糊层与标记。
 
+**公式渲染缓存**（宿主侧，始终启用，来自 wendou-chen/dsh-render-perf v0.1.0）：在 `clientModules.fetchBundle` 的内存响应中为 rc.3 / rc.4 的 `renderTexToReact` 加缓存，键为 `(displayMode, LaTeX)`，命中时复用已构建的 React 元素数组，跳过 KaTeX 编译、`DOMParser` 解析和节点映射，LRU 上限 20000。补丁只改送往浏览器的响应，不改磁盘；锚点不匹配时原样返回，卸载时恢复原方法；统计见 `globalThis.__DSH_MOTION_MATH_CACHE__`。更新后需硬刷新一次，避免浏览器继续使用旧的不可变组合包缓存。
+
+**侧栏悬停预览拦截** `hoverPreviewGuard`（默认开启，来自 liyolin/dsh-we-scroll-guard v0.2.0）：在捕获阶段拦截侧栏 `[data-row-key]` 行的 `pointerover`，阻止 rc.3 / rc.4 的 HoverCard 预览打开及后续反复几何测量；触摸、输入框与可编辑区放行，点击、键盘聚焦与 CSS `:hover` 保留。关闭开关或卸载即恢复预览。
+
 设置页下方新增「性能维护」区，全部按需执行、无后台轮询：
 
 - **立即体检**：GET `/api/dsh-chat-smooth/scan`，只读扫描 `$DSH_HOME/sessions`、`storages`、大附件目录、当前 profile 的重型 bundle 与 SQLite 信号，返回会话数/体积、存储文件数/体积、Top 大文件与告警，并附带 Host RSS/堆与运行时长。
@@ -82,7 +86,7 @@ DeepSeekRuntime `>=0.3.0-alpha.1 <0.4.0-0`，已在 **0.3.0-rc.3 与 0.3.0-rc.4*
 - **已归档与还原**：GET `/api/dsh-chat-smooth/archive/list` 按标题搜索；POST `/api/dsh-chat-smooth/archive/restore` 原位移回并恢复投影缓存。宿主注册 `workspaceRegistry` 时同步 detach/attach，客户端在成功后调用 `sessions.refresh()` 刷新侧栏。
 - 路由前缀 `/api/dsh-chat-smooth/`，沿用宿主 `connection.fetch.register` 的鉴权与 disposer；宿主代码在 `lib/`，客户端面板在 `src/97-maintenance.js`。
 
-七个实验开关（`testPerfBoost`、`testRenderPerf`、`testLazyMedia`、`testBackgroundSleep`、`cssDefuse`、`lightGuardCss`、`streamTrim`）默认开启；关闭任一项后对应优化完全停住，便于单独 A/B 和回退。外观组 `claudeFont` 与 `antigravityComposer` 默认开启，不属于实验组；`antigravityComposer` 关闭后立即移除样式与 body 标记，`claudeFont` 关闭后立即移除字体样式与标记。设置页位于「对话动效」，改动先进入草稿，点「保存设置」后请刷新界面生效。
+七个实验开关（`testPerfBoost`、`testRenderPerf`、`testLazyMedia`、`testBackgroundSleep`、`cssDefuse`、`lightGuardCss`、`streamTrim`）默认开启；关闭任一项后对应优化完全停住，便于单独 A/B 和回退。外观组 `claudeFont`、`antigravityComposer`、`rippleBackground` 与性能组的 `hoverPreviewGuard` 默认开启，不属于实验组；`antigravityComposer` 关闭后立即移除样式与 body 标记，`claudeFont` 关闭后移除字体样式与标记，`rippleBackground` 关闭后移除画布、模糊层与标记，`hoverPreviewGuard` 关闭后摘除悬停监听。公式渲染缓存由宿主半边接管，无客户端开关，宿主卸载时恢复资源方法。设置页位于「对话动效」，改动先进入草稿，点「保存设置」后请刷新界面生效。
 
 **rc.3 适配要点。** ① rc.3 的思考摘要（ReasoningRow 的 `.summary`）也带 `data-streaming`，且运行行/摘要里的 TextShimmer 会在真实文字旁渲染一份 `inert`、`aria-hidden` 的装饰副本；逐字符淡入只以最外层 `data-streaming` 容器建索引并跳过隐藏/惰性副本，否则同一段文字会被索引两次。② rc.3 在「下次发送时收起」下由宿主用 `[data-chat-motion]` 自行驱动折叠过渡：列上整段运行期带空 `data-chat-motion` 作用域，正在折叠/揭示的行自己带 `data-chat-motion="collapse"|"reveal"`。逐行钉高与成员行淡入/行离场只对后者让位，属性移出后再重新钉高；空作用域不会关掉助手。③ rc.3 的运行行结构是 `row > span.runningContent > (span.runningIcon 鲸尾, TextShimmer)`，不再产出上游等待行样式读取的 `data-dsh-claude-part` 词元；等待行由脚本在该容器与鲸尾上临时补 `running-content` / `running-icon` 并在释放时精确还原原值。
 
