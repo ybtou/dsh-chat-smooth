@@ -207,9 +207,9 @@ function startMorph(snapshot, bubble, end, capped) {
    * rasterise at the grown size, leaving the words soft.
    */
   const compact = (u) => {
-    if (normalized || u < CHAT_MORPH_END) return
+    if (normalized || u < CHAT_MORPH_END) return false
     const final = samples.find((sample) => sample.u >= CHAT_MORPH_END) ?? samples[samples.length - 1]
-    if (final === undefined) return
+    if (final === undefined) return false
     normalized = true
     shape.cancel()
     inverse.cancel()
@@ -221,6 +221,7 @@ function startMorph(snapshot, bubble, end, capped) {
     scaler.style.transform = 'none'
     halo.style.opacity = '0'
     for (const animation of sealed) animation.cancel()
+    return true
   }
 
   // The halo hangs outside the shell so the shell's `overflow: hidden` cannot
