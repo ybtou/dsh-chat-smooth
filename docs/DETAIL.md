@@ -16,7 +16,7 @@
 | 行淡入淡出 | 进程块、工具行到达时淡入；宿主卸载的行先淡出再让出高度，下面的行不跳 | 行进入或离开一个已存在的进程组 |
 | 跟随光标 | 输入光标自绘，移动时带过渡；测量失败退回原生光标 | 输入框获得焦点并处于折叠选区 |
 
-折叠行（思考摘要、工具组等 DisclosureRow）的展开与收起同样走 200ms 高度 glide：缓动为 `cubic-bezier(0.4, 0, 0.2, 1)`。宿主放在聊天列上的空 `data-chat-motion` 只是它自己的作用域，不阻止普通披露行做 glide；只跳过宿主真正以 `collapse`/`reveal` 驱动的行、该作用域内由宿主批次驱动的进程组，以及带 `aria-haspopup` 的弹层。打开途中再次点击会取消旧动画并从当前绘制高度反向。
+折叠行（思考摘要、工具组等 DisclosureRow）的展开与收起同样走 200ms 高度 glide：缓动为 `ease-out`，停顿补偿固定按 16.7ms 一帧。宿主放在聊天列上的空 `data-chat-motion` 只是它自己的作用域，不阻止普通披露行做 glide；只跳过宿主真正以 `collapse`/`reveal` 驱动的行、该作用域内由宿主批次驱动的进程组，以及带 `aria-haspopup` 的弹层。打开途中再次点击按原逻辑直接起收起动画，不取消仍在播放的展开动画。
 
 ## 怎么用
 
@@ -71,6 +71,14 @@ DeepSeekRuntime `>=0.3.0-alpha.1 <0.4.0-0`，已在 **0.3.0-rc.3 与 0.3.0-rc.4*
 
 **全局 Claude 字体** `claudeFont`（默认开启，来自 nwflower/dsh-claude-style）：界面用 Claude 无衬线栈（`--dsw-font-family`），对话正文用衬线栈（`--dsh-claude-font-prose`），代码用等宽栈（`--ds-font-family-code` / `--dsh-claude-font-code`），全局标题用衬线栈。随包分发 Inter、Noto Serif（含西里尔字形）与 JetBrains Mono 的 OFL 近似字体，经宿主 `/api/dsh-chat-smooth/fonts/<file>` 提供；Anthropic Sans / Serif / Mono 不随包分发，只有读者把文件放进 `$DSH_HOME/dsh-claude-style/fonts/`（或 `$DSH_HOME/dsh-chat-smooth/fonts/`）时，`/api/dsh-chat-smooth/webfonts` 才报告，浏览器再声明对应 `@font-face`。
 
+**Antigravity 底栏输入框外观** `antigravityComposer`（默认开启，来自 DawnFz/dsh-antigravity-theme v1.0.10）：只搬上游底栏输入框的几何与控件——18px 双线托底卡片、欢迎页底部托盘与工作区行、36px 圆角附件条与浮动删除钮、工具栏顺序、黑白反色发送键和珊瑚红停止键，并适配 rc.4 的模型选择器与模型菜单；模型菜单的根、模型列表与推理等级三层面版统一以触发器左缘对齐并共用底部向上锚点，宽度交给宿主（根 240px）。它不带主题其余界面，也不锁死浅／深配色：表面、边框、阴影、焦点环、按钮对比、禁用与错误色全部使用宿主 `--dsw-alias-*`、`--dsw-elevation-*`、`--dsw-focus-ring-color` token，随 DSH 主题变化。规则限定在带 `data-dsh-motion-ag-composer` 标记的页面，不作用嵌入式会话，关闭即移除 `<style id="dsh-chat-smooth-ag-composer">` 与 body 标记。它是外观而非动效，不受「减少动态效果」停用，仅在该系统偏好下取消自身过渡。
+
+**水波纹字符背景** `rippleBackground`（默认开启，来自 nwflower/dsh-claude-style v0.23.4 的 `home-ripple`）：把代码字体的数字与字母铺成字符网格，在漂移云层下每半秒换一批字符；在页面上按下鼠标或触摸，从落点向外荡开阻尼波动方程驱动的波纹，波前把字符染成链接蓝、波后留灰色余辉。上游只挂在新会话页，本插件挂到可见的主对话内容容器，因此新会话页与正在对话的页面都会生效，嵌入式会话不挂载。画布在内容之下且不拦截指针，颜色用 `--dsw-alias-label-secondary` / `--dsw-alias-link`，字体优先 `--dsh-claude-font-code`。画布与内容之间有一层磨砂模糊层：`backdrop-filter: blur(3px)` 加 20% `--dsw-alias-bg-base` 底色，保护正文可读性；减少动态效果时背景静止、不响应点击水波，页面隐藏时暂停计时，关闭开关会移除画布、模糊层与标记。
+
+**公式渲染缓存**（宿主侧，始终启用，来自 wendou-chen/dsh-render-perf v0.1.0）：在 `clientModules.fetchBundle` 的内存响应中为 rc.3 / rc.4 的 `renderTexToReact` 加缓存，键为 `(displayMode, LaTeX)`，命中时复用已构建的 React 元素数组，跳过 KaTeX 编译、`DOMParser` 解析和节点映射，LRU 上限 20000。补丁只改送往浏览器的响应，不改磁盘；锚点不匹配时原样返回，卸载时恢复原方法；统计见 `globalThis.__DSH_MOTION_MATH_CACHE__`。更新后需硬刷新一次，避免浏览器继续使用旧的不可变组合包缓存。
+
+**侧栏悬停预览拦截** `hoverPreviewGuard`（默认开启，来自 liyolin/dsh-we-scroll-guard v0.2.0）：在捕获阶段拦截侧栏 `[data-row-key]` 行的 `pointerover`，阻止 rc.3 / rc.4 的 HoverCard 预览打开及后续反复几何测量；触摸、输入框与可编辑区放行，点击、键盘聚焦与 CSS `:hover` 保留。关闭开关或卸载即恢复预览。
+
 设置页下方新增「性能维护」区，全部按需执行、无后台轮询：
 
 - **立即体检**：GET `/api/dsh-chat-smooth/scan`，只读扫描 `$DSH_HOME/sessions`、`storages`、大附件目录、当前 profile 的重型 bundle 与 SQLite 信号，返回会话数/体积、存储文件数/体积、Top 大文件与告警，并附带 Host RSS/堆与运行时长。
@@ -78,7 +86,7 @@ DeepSeekRuntime `>=0.3.0-alpha.1 <0.4.0-0`，已在 **0.3.0-rc.3 与 0.3.0-rc.4*
 - **已归档与还原**：GET `/api/dsh-chat-smooth/archive/list` 按标题搜索；POST `/api/dsh-chat-smooth/archive/restore` 原位移回并恢复投影缓存。宿主注册 `workspaceRegistry` 时同步 detach/attach，客户端在成功后调用 `sessions.refresh()` 刷新侧栏。
 - 路由前缀 `/api/dsh-chat-smooth/`，沿用宿主 `connection.fetch.register` 的鉴权与 disposer；宿主代码在 `lib/`，客户端面板在 `src/97-maintenance.js`。
 
-七个实验开关（`testPerfBoost`、`testRenderPerf`、`testLazyMedia`、`testBackgroundSleep`、`cssDefuse`、`lightGuardCss`、`streamTrim`）默认开启；关闭任一项后对应优化完全停住，便于单独 A/B 和回退。`claudeFont` 默认开启，不属于实验组。设置页位于「对话动效」，改动先进入草稿，点「保存设置」后请刷新界面生效。
+七个实验开关（`testPerfBoost`、`testRenderPerf`、`testLazyMedia`、`testBackgroundSleep`、`cssDefuse`、`lightGuardCss`、`streamTrim`）默认开启；关闭任一项后对应优化完全停住，便于单独 A/B 和回退。外观组 `claudeFont`、`antigravityComposer`、`rippleBackground` 与性能组的 `hoverPreviewGuard` 默认开启，不属于实验组；`antigravityComposer` 关闭后立即移除样式与 body 标记，`claudeFont` 关闭后移除字体样式与标记，`rippleBackground` 关闭后移除画布、模糊层与标记，`hoverPreviewGuard` 关闭后摘除悬停监听。公式渲染缓存由宿主半边接管，无客户端开关，宿主卸载时恢复资源方法。设置页位于「对话动效」，改动先进入草稿，点「保存设置」后请刷新界面生效。
 
 **rc.3 适配要点。** ① rc.3 的思考摘要（ReasoningRow 的 `.summary`）也带 `data-streaming`，且运行行/摘要里的 TextShimmer 会在真实文字旁渲染一份 `inert`、`aria-hidden` 的装饰副本；逐字符淡入只以最外层 `data-streaming` 容器建索引并跳过隐藏/惰性副本，否则同一段文字会被索引两次。② rc.3 在「下次发送时收起」下由宿主用 `[data-chat-motion]` 自行驱动折叠过渡：列上整段运行期带空 `data-chat-motion` 作用域，正在折叠/揭示的行自己带 `data-chat-motion="collapse"|"reveal"`。逐行钉高与成员行淡入/行离场只对后者让位，属性移出后再重新钉高；空作用域不会关掉助手。③ rc.3 的运行行结构是 `row > span.runningContent > (span.runningIcon 鲸尾, TextShimmer)`，不再产出上游等待行样式读取的 `data-dsh-claude-part` 词元；等待行由脚本在该容器与鲸尾上临时补 `running-content` / `running-icon` 并在释放时精确还原原值。
 

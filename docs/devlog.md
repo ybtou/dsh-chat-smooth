@@ -1,5 +1,68 @@
 # devlog
 
+## 2026-12-21 · 合并 `ci` 进 `dev`：Antigravity 底栏、水波纹背景、折叠回退、公式缓存与悬停拦截（`0.3.8-dev.1`）
+
+**合并**：`ci` 上 4 个提交（`8a0be02` → `aaf86ca`）合入 `dev`，基数 `24dcee9`，`--no-ff`。各提交自身的记录见下面 `ci` 的 4 条；本条只记合并本身。
+
+- `8a0be02`：迁入 Antigravity 底栏输入框外观（`99-antigravity-composer.js`，+596 行），颜色全接宿主 `--dsw-*` token，不带上游主题；默认开 `antigravityComposer`。
+- `530e9f7`：展开折叠动画恢复为优化前版本（`84-fold.js`，ease-out + 固定 16.7ms 停顿补偿），保留宿主作用域与弹层修正。
+- `ce29f8e`：移植上游水波纹字符背景并覆盖对话页（`home-ripple` 6 个文件 + `home-ripple.css`，磨砂模糊层、深浅主题 token、默认开 `rippleBackground`）。
+- `aaf86ca`：迁入公式渲染缓存（`lib/render-perf.js` 包装 `clientModules.fetchBundle`，20000 条 LRU）与侧栏悬停预览拦截（`100-hover-guard.js`，捕获阶段拦 `pointerover`）；默认开 `hoverPreviewGuard`。
+- 版本 `0.3.8-dev.1`：冲突处原为 `0.3.6-dev.1` 与 `0.3.5-ci.9`，按用户指定的 `0.3.8` 基数定；lockfile 用 `npm install --package-lock-only` 同步，README 徽章用基版本 `0.3.8`。
+- 冲突只在 `README.md`、`package.json`、`package-lock.json` 与本文件，源码 24 个文件自动合入。
+
+**验证**：check / build / verify / smoke 全绿；真机表现以用户实测为准。
+
+## 2026-12-19 · 迁入公式渲染缓存与侧栏悬停预览拦截（`0.3.5-ci.9`）
+
+**目的与来源。** 从 GitHub 性能插件中选取两个现有实现里没有的减负点并适配 DSH 0.3.0-rc.3 / rc.4：公式渲染缓存来自 [wendou-chen/dsh-render-perf](https://github.com/wendou-chen/dsh-render-perf) v0.1.0（MIT，`9b5bdee`），侧栏悬停预览拦截来自 [liyolin/dsh-we-scroll-guard](https://github.com/liyolin/dsh-we-scroll-guard) v0.2.0（MIT，`57a1f0a`）。其余候选多为已有 `content-visibility` 能力的重复、依赖旧版宿主或仅诊断/资源限制，未迁入。
+
+**公式渲染缓存（适配 rc.3 / rc.4）。** 上游 v0.1.0 通过 exact 路由改写旧版 `assets/index-*.js` 的 KaTeX 函数；rc.3 / rc.4 的 React 渲染器已移到 `@deepseek-ai/dsh-client-ui-primitives/lib/client.js` 的 `renderTexToReact(value, displayMode)`，由 `dsh-client-modules` 以 `/plugins/??<ids>&rev=…` 组合包响应发送，旧路由无法命中。新增 `lib/render-perf.js`：包装 `clientModules.fetchBundle`（Web 路由与 shell carrier 都走该方法），只对 URL/查询串含该包且 content-type 为 JavaScript 的响应读取正文，按 `function name(a,b){let html;try{html=katex.renderToString(` 与 `return[...new DOMParser().parseFromString(html,` 加反引号/引号 `text/html…].map(domToReact)}` 定位函数；在函数前声明 `__dshMotionMathCache` 等局部变量，入口按 `(displayMode, value)` 查 20000 条 LRU，命中直接返回已建好的 React 元素数组并跳过 KaTeX 编译、DOMParser 解析与逐节点映射，末尾写入缓存；原错误分支保持不变。改写只在内存响应中进行，不改磁盘；成功响应移除 content-length/etag 并设 `cache-control: no-store`，统计写到 `globalThis.__DSH_MOTION_MATH_CACHE__`（hits/misses/evictions）；锚点缺失不写入，卸载恢复原 `fetchBundle`。`lib/host.js` 通过 `ctx.inject(["clientModules"])` 接入，rc.3/rc.4 的 `clientModules` 服务名与 `fetchBundle` 均已核对。
+
+**侧栏悬停预览拦截（适配 rc.3 / rc.4）。** 上游 guard 在旧版用六种 hover 事件并在左 280px 内全拦；rc.3 / rc.4 的 `HoverCard` 源码仍由 React `onPointerEnter` 触发，而 `onPointerEnter` 合成自 `pointerover`。新增 `src/100-hover-guard.js`：仅在 document 捕获阶段拦截 `pointerover`，条件为目标位于侧栏 `[data-slot="sidebar"]`（兼容 `[data-sidebar]` / `[class*="_sidebarCol"]`）内、可 `closest("[data-row-key]")`，并跳过 `pointerType === "touch"` 与输入框/可编辑区；`stopPropagation` 与 `stopImmediatePropagation` 阻止 React 根委托收到事件，因此会话／工作区行的 HoverCard 不打开，不再触发卡片出现后的反复 `getBoundingClientRect` 与重排。点击、键盘聚焦、原生 `:hover` 均未拦截；`hoverPreviewGuard` 默认开，关闭/卸载移除监听与统计句柄，不搬 wallpaper-engine 专项降级、全局 DOM 查询缓存或诊断浮层。
+
+**设置与文档。** `DEFAULT_PREFS` 新增 `hoverPreviewGuard: true`，接入 `extraStart`/`extraWants`，设置页性能组增加开关与中英文说明；公式缓存属宿主半边，始终启用，无客户端开关。README、DETAIL、版本号（`0.3.5-ci.9`）与安装提示同步；README 鸣谢补上两个上游及迁移边界。
+
+**验证。** `npm run build`（vendor 283944 字节、30 片段、client.js 679584 字节、API_VERSION 为 `0.3.5-ci.9`）→ `npm run check` → `npm run verify` 318 项全过（新增 17 项：9 项公式缓存补丁/缓存命中/wrapper，5 项悬停守卫，3 项偏好重载）→ `npm run smoke` 全过，`git diff --check` 通过。对 rc.3 与 rc.4 实际 primitives 客户端包运行补丁：rc.3 1,650,367→1,651,140 字节、rc.4 1,650,708→1,651,481 字节，均 `new Function` 语法通过且幂等；模拟 KaTeX/DOMParser 的运行时检查确认第二次同式命中返回同一数组且不再调用 renderToString，display/inline 分键，缺失锚点原样返回；mock `clientModules` 验证组合包被改写且 `no-store`、无关包和 source map 不变、卸载恢复方法。无头 Chromium 加载最终 client.js：开启时侧栏行子节点 `pointerover` 被拦截（行监听 0 次、blocked=1），侧栏外和输入框放行，点击正常；关闭后侧栏行恢复收到 pointerover、全局句柄消失、extras 去掉守卫，重新开启恢复。**未重启真实 DSH 进程做人工观察**；升级后需重启 DSH 并做一次硬刷新（Ctrl+Shift+R，避开浏览器已缓存的不可变组合包），在公式密集会话切换确认公式显示一致与缓存命中，在侧栏行悬停确认预览不再弹出、点击与键盘预览正常。
+
+## 2026-12-19 · 移植上游水波纹字符背景并覆盖对话页（`0.3.5-ci.8`）
+
+**来源与范围。** 从 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) v0.23.4（`a0f0219`，MIT）的 `packages/client/src/features/home-ripple/` 迁入水波纹字符背景：`ripple-params.ts`（10px 代码字、7×15px 网格、云层与波参数）、`ripple-noise.ts`（值噪声）、`ripple-wave.ts`（阻尼波动方程、多点击波速场与 1/600s 固定步长）、`ripple-field.ts`（WebGL2 单三角形着色器、字形图集、字符/云层/余辉数据纹理）保留上游实现，仅把 `resolveColour` 的导入改到本插件 vendor 的 `@dsh-smooth-chat/engine/colour`。`home-ripple.ts` 按本插件生命周期改写，`home-ripple.css` 重新适配主题与可读性。
+
+**对话页也生效。** 上游 `findHeroRoot()` 只找 `[data-phase="hero"]`；本插件改为 `findRippleSurface()`，选择可见的主对话内容容器 `[data-conversation-content][data-conversation-variant="main"]`（排除 `[data-sidebar-chat]` 与嵌入的 `embedded` 变体），把画布挂到该容器内部。因此新会话 hero 页与 `data-content-phase="active"` 的对话页都会挂载；切换页面时跟随当前可见容器卸载旧画布、挂载新画布。画布绝对定位在内容之下（`z-index:-2`）、`pointer-events:none`，对话内容的 `isolation:isolate` 提供层叠上下文；`pointerdown` 监听挂在内容容器上，点击正文、消息或空白处都会从落点荡开波纹。
+
+**磨砂模糊层。** 直接显示字符会干扰正文阅读；在画布与内容之间新增随画布挂载的 `.dsh-motion-ripple-veil` 层（`z-index:-1`、`inset:0`、`pointer-events:none`）：`backdrop-filter: blur(3px)`（同时写 `-webkit-backdrop-filter`）柔化后面的字符，再叠 `color-mix(in srgb, var(--dsw-alias-bg-base) 20%, transparent)` 的背景底色。正文与输入框保持清晰，波纹仍作为柔和背景可见；关闭开关或卸载时画布、模糊层与 `data-dsh-motion-ripple` 标记一起移除。
+
+**主题与生命周期。** 新增独立 token：`--dsh-motion-ripple-ink: var(--dsw-alias-label-secondary)`、`--dsh-motion-ripple-wave: var(--dsw-alias-link, var(--dsw-alias-state-business-primary))`、`--dsh-motion-ripple-font: var(--dsh-claude-font-code, ui-monospace, …)`，不占用上游主题的 `--dsh-claude-ripple-*` 名字；浅/深主题切换通过 body 属性观察重新读取调色板。新增默认开启的 `rippleBackground` 偏好，接入 `DEFAULT_PREFS`、`extraStart`/`extraWants`、设置页「外观」组的中英文文案；`vendor/entry.ts` 导出 `installRipple`，`build-vendor.mjs` 把 `home-ripple` 的样式并入 vendor 样式表。页面隐藏时暂停帧与字符计时，回到前台从当前时间继续；系统或设置要求减少动态效果时保留静态字符背景并停止点击水波；WebGL2 不可用时报错并暂停重试。
+
+**验证。** `npm run build`（vendor 283944 字节、29 片段、client.js 676763 字节、`API_VERSION = '0.3.5-ci.8'`）→ `npm run check` → `npm run verify` 301 项全过（新增 6 项：3 项 vendor 样式 token／模糊层层叠／作用域与导出检查，3 项 `rippleBackground` 偏好重载）→ `npm run smoke` 全过，`git diff --check` 通过。无头 Chromium 探针加载最终产物：对话页内容容器挂上画布（903×615，WebGL2 上下文正常）与模糊层（`backdrop-filter: blur(3px)`、底色 `color(srgb 1 1 1 / 0.2)`、z-index 分别为 -2/-1、不接收指针），点击正文后无页面错误；切到 hero 页时旧容器移除画布与标记、hero 容器挂载；深色主题下字符色/波前色由 `rgb(90, 100, 110)`/`rgb(30, 100, 220)` 变为 `rgb(170, 180, 190)`/`rgb(127, 166, 255)`；关闭 `rippleBackground` 移除助手与画布，重新开启恢复；`reducedMotion` 开启时画布与标记保留。浅色/深色截图确认文字清晰、背景字符呈柔化磨砂效果。**未做真机人工观察**；刷新后需在真实对话页与新会话页确认模糊强度与正文可读性，WebGL2 不可用的环境会停用该背景。
+
+## 2026-12-19 · 展开折叠动画恢复为优化前版本（`0.3.5-ci.7`）
+
+用户要求展开折叠动画恢复成 `099718c` 优化前的表现；只回退动画相关实现（`src/84-fold.js`），保留同提交里与动画无关的宿主作用域／弹层修正。
+
+**回退内容。** 缓动从 `cubic-bezier(0.4, 0, 0.2, 1)` 改回 `ease-out`；停顿补偿从记录本机帧间隔改回固定 16.7ms；移除 activeRoll 取消／从当前绘制高度反向／释放计时器重排，恢复旧的 `replay`、`rollOpen`、`rollShut` 与卸载清理。打开途中再次点击现在按旧逻辑直接开始第二段收起动画，不会取消进行中的展开动画；折叠时高度仍由 `fill: forwards` 保持至宿主移除后 cancel。
+
+**保留的修正。** `data-chat-motion="collapse"/"reveal"` 行跳过、列上空 `data-chat-motion` 作用域内普通披露仍 glide、作用域内 `[data-step-process]` 进程组让位宿主批量，以及 `[aria-haspopup]` 弹层不误触发 glide，均保留。
+
+**文档与测试。** README／DETAIL 改回 `ease-out` 描述，版本 `0.3.5-ci.7`；`check-perf.mjs` 的折叠断言改为旧行为（ease-out、第二次 roll 不取消 opening、反向从绘制高度开始）。
+
+**验证。** `npm run build`（vendor 252103 字节、29 片段、client.js 644104 字节、`API_VERSION = '0.3.5-ci.7'`）→ `npm run check` → `npm run verify` 295 项全过 → `npm run smoke` 全过，`git diff --check` 通过。未真机人工观察；刷新后请在实际对话中点开／收起思考与工具披露，确认恢复为旧版 ease-out 手感。
+
+## 2026-12-18 · 迁入 Antigravity 底栏输入框并改接 DSH 主题（`0.3.5-ci.6`）
+
+**范围。** 上游 [DawnFz/dsh-antigravity-theme](https://github.com/DawnFz/dsh-antigravity-theme) v1.0.10（`d345550`，MIT）的 `client.js` 里抽出「Signature Antigravity Double-Bezel Composer & Toolbar Order」与会话根 Hero 布局中与底栏相关的规则，放进新片段 `src/99-antigravity-composer.js`；只改底栏输入框，不带上游主题切换、标题栏、侧栏、聊天正文或设置面板。内容含卡片 18px 圆角与嵌套阴影、欢迎页底部托盘与工作区行、36px 圆角附件条及浮动删除钮、工具栏顺序（`+` → 模型 → 左插件 → Plan → 右插件 → 权限 → 语音 → 发送／停止）、黑白反色发送键与珊瑚红停止态、模型菜单左对齐；宽度交还宿主。
+
+**适配 DSH 主题。** 首版照搬了上游浅／深调色板；随后改为不保留任何上游配色，所有颜色改接宿主 `--dsw-*` 语义 token：输入卡背景用 `--dsw-specific-input-major`；附件条发丝线／卡片内圈／外圈用 `--dsw-alias-border-l2` / `l3`；阴影用 `--dsw-elevation-soft`（悬浮删除钮 hover 用 `--dsw-elevation-prominent`）；焦点环用 `--dsw-focus-ring-color`；发送键用 `--dsw-alias-button-contrast-fill` 与 `--dsw-alias-label-primary-inverted`；禁用／停止底色用 `--dsw-alias-interactive-bg-hover-solid` / `active`，停止符号用 `--dsw-alias-state-error-primary` / `secondary`；删除钮用 `--dsw-alias-button-floating-fill` / `hover`；pill 与菜名单选用交互 hover / active token。托盘底色浅色为 `color-mix(layer-1 96%, label-primary)`，深色 `body[data-ds-dark-theme]` 单独改为 `--dsw-alias-bg-layer-1`，避免把深色托盘混亮。CSS 里不再出现 `:root[data-ag-theme]` 或写死的浅／深色值，宿主浅色、深色和自定义主题覆盖都会自动跟随。
+
+**选择器与开关。** 选择器按仓库原有做法用类名前缀子串（宿主 rc.4 为 `VbV8-q_` / `sGmPkG_` / `afEmmW_` / `lJRbOW_` / `V6qHQG_` 等哈希前缀），并核对宿主 asar 的真实结构：`[data-composer-card]`、`[data-composer-dock]`、`[data-composer-seat]`、`[data-slot-item]` 槽位包装、模型选择器 `data-plugin` 与 `[data-model-menu]` 门户。全部规则限定在 `body[data-dsh-motion-smooth][data-dsh-motion-ag-composer]`，嵌入式会话与第三方模型选择器不受影响。`DEFAULT_PREFS.antigravityComposer` 默认开，设置页新增「外观」组；开关走 `extraStart` / `extraWants`，不受 `prefers-reduced-motion` 停用，只在减少动态效果时取消自身过渡。关闭（含页面句柄 `__DSH_CHAT_SMOOTH__.set({ antigravityComposer: false })`）立即移除 `<style id="dsh-chat-smooth-ag-composer">` 与 body 标记，交由宿主原样接管。
+
+**菜单越界修复。** 初版按上游把模型选择根菜单（`[data-model-menu][class*='_settingsMenu'][role='menu']`）加宽到 300–420px。宿主把弹层右侧锚到触发器右缘（`right: anchor(right)`），在较窄的对话列里 420px 的菜单会向左越过对话边界。现在 `src/99-antigravity-composer.js` 不再覆盖模型菜单的 `width` / `min-width` / `max-width`，只保留 6px 内边距与行圆角；宿主自己的 `.afEmmW_menu`（最小 240px、最大 420px）与 `.afEmmW_settingsMenu`（240px）接管尺寸。无头探针在同一弹层上加载宿主菜单宽度规则后，根菜单计算宽度从原来的 300px 回到 240px，内边距仍为 6px。
+
+**三层面版位置统一。** 根菜单宽度还原为 240px 后，它仍按宿主默认右对齐到触发器右缘，而模型列表与推理等级沿用上游的左对齐规则（`left: max(12px, anchor(left)); right: 12px; justify-self: safe start`），切换面版时左缘横向跳动：根菜单从触发器右缘向左算起，子面版从触发器左缘向右展开。现在把同一条左对齐规则应用到全部 `[data-model-menu]`，不再排除 `_settingsMenu`：根、模型列表、推理等级的左缘都等于触发器左缘，底边都锚在触发器顶部上方 8px；宽度仍由宿主计算（根与推理等级 240px，模型列表按内容到 319.25px，上限 420px）。无头 Chromium 用真实 `position-anchor` / `anchor()` 规则复测：触发器盒 left=120px、top=600px，三层面版的盒均 left=120px、bottom=592px，仅高度随内容变化（120 / 228 / 156px）。
+
+**验证。** `npm run build`（vendor 252103 字节、29 片段、client.js 647571 字节、`API_VERSION = '0.3.5-ci.6'`）→ `npm run check` → `npm run verify` 295 项全过（新增 12 项：9 项样式 token／宿主选择器／作用域／菜单宽度／统一锚点与挂载卸载，3 项偏好重载）→ `npm run smoke` 全过，`git diff --check` 通过。无头 Chromium 探针加载最终产物与模拟 DSH 宿主 DOM：用一个故意区别于上游配色的宿主 token 集验证浅色卡片 `rgb(250, 240, 200)`、发送键 `rgb(10, 80, 160)`、焦点环 `rgb(50, 120, 220)`；切到 `body[data-ds-dark-theme]` 后变为 `rgb(40, 40, 44)`、`rgb(230, 230, 240)`、托盘 `rgb(28, 28, 32)`；卡片圆角 18px、附件 36px、发送键 30px、停止符号 10px、工具栏顺序 10/20/30/35/60/70/80/90、菜单内边距 6px 均生效；关闭开关后样式节点与标记消失、卡片圆角回到 0px，重新打开恢复。**未做真机人工观察**；刷新后请在 DSH 浅色与深色主题下分别检查欢迎页托盘、已有附件、运行中停止键与模型菜单，确认没有与宿主或其他插件样式相撞。
+
 ## 2026-12-19 · 合并 `ci` 进 `dev`：等待动画与发送飞行读阶段优化（版本仍 `0.3.6-dev.1`）
 
 - 迁移上游等待动画：`wait-loader.ts` 按读阶段驱动，等待行扫光与状态更贴合模型输出。
