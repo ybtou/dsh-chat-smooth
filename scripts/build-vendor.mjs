@@ -83,7 +83,7 @@ function motionTable() {
 function featureSheets() {
   const parts = []
   for (const name of ['motion.css', 'swapping-text.css']) parts.push(sheet(join('shared', name)))
-  for (const dir of ['chat-wait', 'caret', 'chat-follow']) {
+  for (const dir of ['chat-wait', 'caret', 'chat-follow', 'home-ripple']) {
     const featureDir = join(srcDir, 'features', dir)
     for (const name of readdirSync(featureDir).sort()) {
       if (name.endsWith('.css')) parts.push(sheet(join('features', dir, name)))

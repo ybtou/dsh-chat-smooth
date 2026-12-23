@@ -338,7 +338,7 @@ const requireStub = (name) => {
   throw new Error('check-perf: unexpected require ' + name)
 }
 const marker = "    return {\n      inject: ['slots'],"
-const expose = artifact.replace(marker, "    globalThis.__PERF__ = { createLongChatRender, createSessionListGate, sameSessionListVisible, createIdleScheduler, longChatFlowItems, longChatContentBoxHeight, longChatGuard, mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createLazyMedia, createBackgroundSleep, createCssDefuse, createLightGuardCss, createStreamTrim, streamTrimStats, streamTrimClampRequest, streamTrimSlimEvent, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules, createFoldGlide };\n" + marker)
+const expose = artifact.replace(marker, "    globalThis.__PERF__ = { createLongChatRender, createSessionListGate, sameSessionListVisible, createIdleScheduler, longChatFlowItems, longChatContentBoxHeight, longChatGuard, mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createLazyMedia, createBackgroundSleep, createCssDefuse, createLightGuardCss, createStreamTrim, streamTrimStats, streamTrimClampRequest, streamTrimSlimEvent, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules, createAntigravityComposer, AG_COMPOSER_CSS, createHoverPreviewGuard, createFoldGlide };\n" + marker)
 if (!expose.includes('__PERF__')) throw new Error('check-perf: the artifact shape changed')
 new Function('window', 'document', 'localStorage', 'matchMedia', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'ResizeObserver', 'MutationObserver', 'Element', 'HTMLElement', 'Text', 'Node', 'CSSAnimation', 'getComputedStyle', expose)(
   globalThis.window, document, localStorage, globalThis.matchMedia, globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame, globalThis.requestIdleCallback, globalThis.cancelIdleCallback, globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.Element, globalThis.HTMLElement, globalThis.Text, globalThis.Node, globalThis.CSSAnimation, globalThis.getComputedStyle,
@@ -758,6 +758,72 @@ check('lazy media and background sleep are gated by their own experiment switche
 }
 
 // ---------------------------------------------------------------------------
+// Antigravity composer skin: embedded geometry, DSH theme tokens and scoping
+// ---------------------------------------------------------------------------
+{
+  const css = perf.AG_COMPOSER_CSS
+  check('Antigravity composer CSS maps surfaces, borders and shadows to DSH tokens',
+    css.includes('var(--dsw-specific-input-major)') && css.includes('var(--dsw-alias-border-l2') && css.includes('var(--dsw-alias-border-l3')
+      && css.includes('var(--dsw-alias-bg-layer-1') && css.includes('var(--dsw-elevation-soft') && css.includes('var(--dsw-focus-ring-color'),
+    'surface/border/shadow tokens')
+  check('Antigravity composer CSS maps buttons and focus states to DSH semantic tokens',
+    css.includes('var(--dsw-alias-button-contrast-fill') && css.includes('var(--dsw-alias-label-primary-inverted')
+      && css.includes('var(--dsw-alias-button-floating-fill') && css.includes('var(--dsw-alias-state-error-primary')
+      && css.includes('var(--dsw-alias-interactive-bg-hover-solid'),
+    'button/error/interaction tokens')
+  check('Antigravity composer CSS does not carry the source theme palette selectors',
+    !css.includes('data-ag-theme') && !/#[0-9a-fA-F]{3,8}\b/.test(css) && !/rgba?\(/.test(css) && !css.includes('background: #'),
+    'fixed palette check')
+  check('Antigravity composer CSS targets the host composer geometry',
+    css.includes('[data-composer-card]') && css.includes("[class*='_composerHero']")
+      && css.includes("data-slot='conversation.input.attachments'") && css.includes("data-slot='conversation.input.permission'")
+      && css.includes("button[class*='_primary']"),
+    'host hooks')
+  check('Antigravity composer CSS leaves model-menu width to the host',
+    !css.includes('min-width: min(300px') && !css.includes('max-width: min(420px') && !css.includes('width: min(300px') && !css.includes('width: fit-content'),
+    'the 240px host settings menu must stay inside the conversation column')
+  const anchorRuleStart = css.lastIndexOf('body[data-dsh-motion-smooth][data-dsh-motion-ag-composer]', css.indexOf('left: max(12px, anchor(left));'))
+  const anchorSelector = anchorRuleStart < 0 ? '' : css.slice(anchorRuleStart, css.indexOf('{', anchorRuleStart))
+  check('Antigravity composer CSS anchors root, model and effort panes to one trigger edge',
+    anchorRuleStart >= 0 && anchorSelector.includes('[data-model-menu]') && !anchorSelector.includes('_settingsMenu')
+      && css.includes('justify-self: safe start;'),
+    'same left edge and bottom anchor for every pane')
+  check('Antigravity composer CSS stays scoped to the plugin body marks',
+    css.includes('body[data-dsh-motion-smooth][data-dsh-motion-ag-composer]')
+      && css.includes(":not([data-conversation-variant='embedded'] *)"),
+    'scope check')
+  const stopComposer = perf.createAntigravityComposer()
+  const style = document.getElementById('dsh-chat-smooth-ag-composer')
+  check('Antigravity composer helper mounts its stylesheet and body mark',
+    style !== null && style.textContent.includes('--ag-send-arrow-mask') && document.body.hasAttribute('data-dsh-motion-ag-composer'))
+  stopComposer()
+  check('Antigravity composer helper removes its stylesheet and body mark on teardown',
+    document.getElementById('dsh-chat-smooth-ag-composer') === null && !document.body.hasAttribute('data-dsh-motion-ag-composer'))
+}
+
+// ---------------------------------------------------------------------------
+// Ripple glyph background: vendored field, theme tokens and frosted veil
+// ---------------------------------------------------------------------------
+{
+  const vendorBundle = await readFile(resolve(here, '..', 'vendor', 'bundle.js'), 'utf8')
+  check('Ripple stylesheet maps ink, wave and code face onto host theme tokens',
+    vendorBundle.includes('--dsh-motion-ripple-ink: var(--dsw-alias-label-secondary)')
+      && vendorBundle.includes('--dsh-motion-ripple-wave: var(--dsw-alias-link')
+      && vendorBundle.includes('--dsh-motion-ripple-font: var(--dsh-claude-font-code'),
+    'theme token mapping')
+  check('Ripple stylesheet keeps the frosted veil between glyphs and content',
+    vendorBundle.includes('backdrop-filter: blur(3px)') && vendorBundle.includes('-webkit-backdrop-filter: blur(3px)')
+      && vendorBundle.includes('color-mix(in srgb, var(--dsw-alias-bg-base) 20%, transparent)')
+      && vendorBundle.includes('z-index: -2') && vendorBundle.includes('z-index: -1')
+      && vendorBundle.includes('pointer-events: none'),
+    'blur layer layering')
+  check('Ripple surface is scoped to the plugin body mark and the vendor exports its installer',
+    vendorBundle.includes('body[data-dsh-motion-smooth] [data-dsh-motion-ripple]')
+      && vendorBundle.includes('installRipple'),
+    'scope and export')
+}
+
+// ---------------------------------------------------------------------------
 // Fold glide: host column scope vs row-level motion, easing, reverse during opening
 // ---------------------------------------------------------------------------
 {
@@ -832,12 +898,12 @@ check('lazy media and background sleep are gated by their own experiment switche
   }
   const stopFold = perf.createFoldGlide({})
   clickControl(control)
-  check('fold glide runs for a disclosure inside the host column scope', animations.length === 1 && animations[0].options.easing === 'cubic-bezier(0.4, 0, 0.2, 1)', JSON.stringify(animations.map((a) => a.options.easing)))
+  check('fold glide runs for a disclosure inside the host column scope on the pre-optimization ease-out', animations.length === 1 && animations[0].options.easing === 'ease-out', JSON.stringify(animations.map((a) => a.options.easing)))
   check('opening animates from the collapsed height to the mounted body', animations[0].keyframes[0].height === '0px' && animations[0].keyframes[animations[0].keyframes.length - 1].height === '300px', JSON.stringify(animations[0]?.keyframes))
   finishAnimation(animations[0])
   check('finished opening restores the clip and leaves no rolling mark', bodyEl !== null && !bodyEl.hasAttribute('data-dsh-motion-rolling') && bodyEl.style.overflow !== 'hidden')
   clickControl(control)
-  check('closing roll uses the smooth curve and holds its floor', animations.length === 2 && animations[1].options.easing === 'cubic-bezier(0.4, 0, 0.2, 1)' && animations[1].options.fill === 'forwards', JSON.stringify(animations[1]?.options))
+  check('closing roll uses the pre-optimization ease-out and holds its floor', animations.length === 2 && animations[1].options.easing === 'ease-out' && animations[1].options.fill === 'forwards', JSON.stringify(animations[1]?.options))
   finishAnimation(animations[1])
   check('closing replays the host press and cancels the held animation after removal', open === false && bodyEl === null && animations[1].playState === 'cancelled', 'open=' + open + ' state=' + (animations[1]?.playState))
   root.setAttribute('data-chat-motion', 'collapse')
@@ -857,7 +923,7 @@ check('lazy media and background sleep are gated by their own experiment switche
   const opening = animations[0]
   opening.currentTime = 40
   clickControl(control)
-  check('a press during opening cancels the old roll instead of stacking two animations', opening.playState === 'cancelled' && animations.length === 2 && animations[1].playState === 'running', 'states=' + animations.map((a) => a.playState).join(','))
+  check('a press during opening starts a second roll without cancelling the opening', opening.playState === 'running' && animations.length === 2 && animations[1].playState === 'running', 'states=' + animations.map((a) => a.playState).join(','))
   check('the reverse roll starts from the painted height, not the full body', animations[1].keyframes[0].height === '60px', JSON.stringify(animations[1].keyframes))
   finishAnimation(animations[1])
   check('the reversed fold removes the body and clears its rolling clip', open === false && bodyEl === null && !animations[1].target.hasAttribute('data-dsh-motion-rolling'))
@@ -889,6 +955,52 @@ check('lazy media and background sleep are gated by their own experiment switche
   clickControl(groupControl)
   check('a process group inside the host column scope is left to the host batch', animations.length === beforeGroup && groupOpen === true && !groupBody.hasAttribute('hidden'), 'anims=' + animations.length)
   stopFold()
+}
+
+// ---------------------------------------------------------------------------
+// Sidebar hover preview guard: only sidebar rows, only mouse/pen, removable
+// ---------------------------------------------------------------------------
+{
+  clearBody()
+  const sidebar = new FakeElement('div')
+  sidebar.setAttribute('data-slot', 'sidebar')
+  const row = new FakeElement('div')
+  row.setAttribute('data-row-key', 'session:s1')
+  const child = new FakeElement('span')
+  row.appendChild(child)
+  sidebar.appendChild(row)
+  const input = new FakeElement('input')
+  row.appendChild(input)
+  body.appendChild(sidebar)
+  const outside = new FakeElement('div')
+  outside.setAttribute('data-row-key', 'session:s2')
+  body.appendChild(outside)
+  let reached = 0
+  const sentinel = () => { reached += 1 }
+  const stopGuard = perf.createHoverPreviewGuard()
+  document.addEventListener('pointerover', sentinel)
+  const fireOver = (target, pointerType = 'mouse') => {
+    let stopped = false
+    let immediate = false
+    const event = { target, pointerType, stopPropagation() { stopped = true }, stopImmediatePropagation() { immediate = true } }
+    for (const listener of Array.from(documentListeners.get('pointerover') ?? [])) {
+      listener(event)
+      if (immediate) break
+    }
+    return { stopped, immediate }
+  }
+  const blocked = fireOver(child)
+  check('hover guard stops pointerover on a sidebar row child', blocked.stopped && blocked.immediate && reached === 0 && globalThis.__DSH_CHAT_SMOOTH_HOVER_GUARD__.blocked() === 1, JSON.stringify({ blocked, reached }))
+  const outsideEvent = fireOver(outside)
+  check('hover guard leaves rows outside the sidebar alone', !outsideEvent.stopped && reached === 1, JSON.stringify({ outsideEvent, reached }))
+  const touchEvent = fireOver(child, 'touch')
+  check('hover guard ignores touch pointerover', !touchEvent.stopped && reached === 2, JSON.stringify({ touchEvent, reached }))
+  const inputEvent = fireOver(input)
+  check('hover guard leaves editable fields inside a row alone', !inputEvent.stopped && reached === 3, JSON.stringify({ inputEvent, reached }))
+  stopGuard()
+  const afterStop = fireOver(child)
+  check('hover guard removes its listener and handle on teardown', !afterStop.stopped && reached === 4 && globalThis.__DSH_CHAT_SMOOTH_HOVER_GUARD__ === undefined, JSON.stringify({ afterStop, reached }))
+  document.removeEventListener('pointerover', sentinel)
 }
 
 console.log(failures === 0 ? 'performance helper checks passed' : failures + ' check(s) failed')

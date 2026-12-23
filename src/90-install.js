@@ -178,6 +178,9 @@ function installMotion(ctx) {
     lightGuardCss: () => createLightGuardCss(),
     streamTrim: () => createStreamTrim(),
     claudeFont: () => createClaudeFonts(),
+    antigravityComposer: () => createAntigravityComposer(),
+    rippleBackground: () => __DSH_CHAT_SMOOTH_VENDOR__.installRipple(),
+    hoverPreviewGuard: () => createHoverPreviewGuard(),
   }
   const extraWants = {
     longChatRender: () => readPrefs().testRenderPerf && readPrefs().longChatRender && !deepAsleep,
@@ -188,6 +191,9 @@ function installMotion(ctx) {
     lightGuardCss: () => readPrefs().lightGuardCss,
     streamTrim: () => readPrefs().streamTrim,
     claudeFont: () => readPrefs().claudeFont,
+    antigravityComposer: () => readPrefs().antigravityComposer,
+    rippleBackground: () => readPrefs().rippleBackground,
+    hoverPreviewGuard: () => readPrefs().hoverPreviewGuard,
   }
   const reconcileExtras = () => {
     for (const [name, stop] of Array.from(extras)) {
