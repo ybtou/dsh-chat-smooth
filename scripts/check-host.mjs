@@ -105,7 +105,7 @@ try {
     'function renderTexToReact(value,displayMode){let html;try{html=katex.renderToString(value,{displayMode,throwOnError:true})}catch(error){try{html=katex.renderToString(value,{displayMode,strict:`ignore`,throwOnError:false})}catch{return(0,jsx.jsx)(`span`,{className:`katex-error`,children:value})}}return[...new DOMParser().parseFromString(html,`text/html`).body.childNodes].map(domToReact)}',
   ].join('\n')
   const patchedMath = patchMathRenderer(mathFixture)
-  check('formula cache patch hits the rc3/rc4 KaTeX React renderer', patchedMath.applied && patchedMath.functionName === 'renderTexToReact' && patchedMath.code.includes(MATH_CACHE_MARKER), patchedMath.reason)
+  check('formula cache patch hits the rc3/rc4/rc5 KaTeX React renderer', patchedMath.applied && patchedMath.functionName === 'renderTexToReact' && patchedMath.code.includes(MATH_CACHE_MARKER), patchedMath.reason)
   check('formula cache patch keeps valid JavaScript and is idempotent', (() => { try { new Function(patchedMath.code); return true } catch { return false } })() && patchMathRenderer(patchedMath.code).reason === 'already-patched')
   check('formula cache patch falls back untouched when the anchor is missing', patchMathRenderer('function x(){}').applied === false && patchMathRenderer('function x(){}').code === 'function x(){}')
   let renders = 0

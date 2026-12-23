@@ -9,7 +9,7 @@
 源自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的会话区动效，
 并借鉴 [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) 的揭示与跟随引擎。详见 [鸣谢](#鸣谢)。
 
-[![version](https://img.shields.io/badge/version-0.3.5--ci.9-D97757?style=flat&label=version)](package.json)
+[![version](https://img.shields.io/badge/version-0.3.5--ci.10-D97757?style=flat&label=version)](package.json)
 [![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1-08C?style=flat&label=dsh)](package.json)
 [![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
 [![license](https://img.shields.io/badge/license-MIT-green?style=flat&label=license)](LICENSE)
@@ -24,9 +24,9 @@
 | --- | --- | --- |
 | 逐字符淡入 `chat-reveal` | 新到的字符从无色渐显到自己的颜色 | CSS `::highlight()` + `StaticRange`，16 档；档位与字符颜色都由样式表给出，脚本只换 range。到达节奏取 1.5s 滑动窗口平均并保留约 0.55s 的队列缓冲（观察到更长间隔时自适应升到最多 1.2s）；低于一字符／帧时按小数额度均匀推进，短停顿按原节奏消耗缓冲，队列排空重置帧预算 |
 | 平滑跟随 `chat-follow` | 内容增长时列不硬跳，而是滑过去 | WAAPI 在合成层给整列做 `translateY` 滑动（replace 模式，时长取到达间隔、上限 240ms），同帧给等待行与吸顶思考标题做反向动画抵消；滑动路径不写滚动位置。高吞吐密集增长（平滑间隔 ≤40ms 连续两次）时停用整列动画、由宿主直接跟随，单次停顿 ≥100ms 或连续两次慢增长后恢复 |
-| 折叠 `fold` | 运行命令／编辑／上下文注入／思考 四类行展开与收起 | 展开与折叠各用 200ms `ease-out` 高度动画；动画对象是 body 而非被 `contain:size` 钉死的外层 root；播完即 `cancel`，不常驻 `fill`；打开途中再次点击按原逻辑直接起一段收起动画，不取消仍在进行的展开动画 |
+| 折叠 `fold` | 运行命令／编辑／上下文注入／思考 四类行展开与收起 | 展开与折叠按可见位移的平方根缩放 120–200ms `ease-out` 高度动画（至少露出 400px 的正文保持 200ms 上限）；动画对象是 body 而非被 `contain:size` 钉死的外层 root，期间在对话滚动容器上挂起原生 `overflow-anchor`；播完即 `cancel`，不常驻 `fill`；打开途中再次点击从已绘制高度直接起一段收起动画，不取消仍在进行的展开动画 |
 | 消息飞入 `chat-send` | 发送时输入卡的一份副本飞入对话区 | 快照 → 形变 → 飞行三段，落点是宿主行的真实盒子 |
-| 等待行扫光 `chat-wait` | 运行中的状态行：loader、文案、时钟、扫光带 | 扫光是一道渐变遮罩，随状态行吸顶 |
+| 等待行扫光 `chat-wait` | 运行中的状态行：loader、文案、时钟、扫光带 | loader 为六态 corner-dots 合成动画，按活动在 search/write/read/code/think/default 间以 hub 过渡切换；每态循环关键帧只预计算并缓存一次，交给 WAAPI 在合成器播放，没有每帧重算；扫光是一道渐变遮罩，随状态行吸顶 |
 | 跟随光标 `caret` | 输入框里绘制一个跟随插入点的光标 | 由内容镜像测量位置，输入法组合期间不动 |
 | 行淡入 `chat-rise` | 过程组、调用里新到的行淡入 | 行被宿主卸载时补一段离场，避免下方的行跳一格 |
 | 成员行入场 `member-enter` | 运行命令／编辑／上下文注入／思考 出现时淡入 | 只动 `opacity`：运行中的状态行本身是跟随引擎写 `transform` 的那一行，两者不能抢同一属性 |
@@ -36,7 +36,7 @@
 
 跟随系统 `prefers-reduced-motion`：开启后所有动效停止，主题保留。
 
-两项性能助手各自独立开关（`longChatRender`、`sessionListGate`，默认开），不受 `prefers-reduced-motion` 影响，可用 `__DSH_CHAT_SMOOTH__.set({ longChatRender: false })` 关闭；`__DSH_CHAT_SMOOTH__.extras()` 返回当前生效的助手。另有从社区插件移植并按 0.3.0-rc.3 / rc.4 适配的五个实验性助手：`lazyMedia`（媒体按需加载）、`backgroundSleep`（后台休眠）、`cssDefuse`（宿主样式失效修补）、`lightGuardCss`（轻量护航离屏）与 `streamTrim`（流窗口裁剪），各自由同名开关或对应测试开关门控。
+两项性能助手各自独立开关（`longChatRender`、`sessionListGate`，默认开），不受 `prefers-reduced-motion` 影响，可用 `__DSH_CHAT_SMOOTH__.set({ longChatRender: false })` 关闭；`__DSH_CHAT_SMOOTH__.extras()` 返回当前生效的助手。另有从社区插件移植并按 0.3.0-rc.3 / rc.4 / rc.5 适配的五个实验性助手：`lazyMedia`（媒体按需加载）、`backgroundSleep`（后台休眠）、`cssDefuse`（宿主样式失效修补）、`lightGuardCss`（轻量护航离屏）与 `streamTrim`（流窗口裁剪），各自由同名开关或对应测试开关门控。
 
 ## 全局 Claude 字体
 
@@ -44,7 +44,7 @@
 
 Anthropic Sans / Serif / Mono 不随本插件分发：它们是 Anthropic 的个人使用字体，不在 MIT 范围内。若你自己有这些字体文件，把 `AnthropicSansWebText.ttf`、`AnthropicSerifWebText.ttf`、`AnthropicMonoWeb.ttf` 放进 `$DSH_HOME/dsh-claude-style/fonts/`（或 `$DSH_HOME/dsh-chat-smooth/fonts/`），宿主只报告实际存在的文件，浏览器再声明对应 `@font-face`；没有时自动回落到随包的近似字体与系统中文字体。
 
-适配 DeepSeekRuntime **0.3.0-rc.3 / 0.3.0-rc.4**：聊天列为 `[data-chat-flow]`，其顶层行带 `[data-chat-flow-key]`（或位于 `[data-slot="conversation.chat.flow"]` 槽位锚点内）；会话列表 store 为 `sessions.list` 的 `{ ids, byId, phase, projectionsBySession }` 快照，行字段为 `SessionSummary`。rc.3 在思考摘要与运行行里加了嵌套的 `data-streaming` 与 TextShimmer 装饰副本（揭示引擎只认最外层容器、跳过 `aria-hidden`/`inert` 副本），并在「下次发送时收起」下由宿主用 `[data-chat-motion]` 管理折叠过渡（本插件的逐行钉高、成员行淡入与行离场只在宿主真正折叠/揭示的那一行让位；列上的空作用域不会关掉长对话助手）。rc.4 的 bash 执行与回放允许调用省略 `description`（模型 schema 仍要求）；等待行的精确文案此时回退到 `command` 首行并保留原大小写，有 `description` 时仍优先用它。其余本插件读取的 DOM 属性、设置/插槽契约与 `SessionEventStream` 形状与 rc.3 相同。
+适配 DeepSeekRuntime **0.3.0-rc.3 / 0.3.0-rc.4 / 0.3.0-rc.5**：聊天列为 `[data-chat-flow]`，其顶层行带 `[data-chat-flow-key]`（或位于 `[data-slot="conversation.chat.flow"]` 槽位锚点内）；会话列表 store 为 `sessions.list` 的 `{ ids, byId, phase, projectionsBySession }` 快照，行字段为 `SessionSummary`。rc.3 在思考摘要与运行行里加了嵌套的 `data-streaming` 与 TextShimmer 装饰副本（揭示引擎只认最外层容器、跳过 `aria-hidden`/`inert` 副本），并在「下次发送时收起」下由宿主用 `[data-chat-motion]` 管理折叠过渡（本插件的逐行钉高、成员行淡入与行离场只在宿主真正折叠/揭示的那一行让位；列上的空作用域不会关掉长对话助手）。rc.4 的 bash 执行与回放允许调用省略 `description`（模型 schema 仍要求），rc.5 对 `pwsh` 同样接受执行期省略、模型 schema 仍要求；等待行的精确文案此时回退到 `command` 首行并保留原大小写，有 `description` 时仍优先用它。rc.5 同时让超时后转入后台任务的前台 shell 结果保持通用展示，本插件只读工具调用参数与运行状态，不受该终端卡片展示变化影响。rc.3/rc.4/rc.5 其余本插件读取的 DOM 属性、设置/插槽契约与 `SessionEventStream` 形状一致；rc.5 源码核对以 GitHub 标签 `dsh-v0.3.0-rc.5`（`42235f12`）为准。
 
 ## Antigravity 底栏输入框外观
 
@@ -62,13 +62,13 @@ Anthropic Sans / Serif / Mono 不随本插件分发：它们是 Anthropic 的个
 
 ## 公式渲染缓存
 
-`lib/render-perf.js` 从 [wendou-chen/dsh-render-perf](https://github.com/wendou-chen/dsh-render-perf)（v0.1.0，MIT）移植公式渲染缓存思路，并适配 rc.3 / rc.4：公式 React 渲染器现在位于 `@deepseek-ai/dsh-client-ui-primitives/lib/client.js`，经 client-modules 的 `/plugins/` 组合包响应发送。宿主半边包装 `clientModules.fetchBundle`，只在涉及该包的 JavaScript 响应里为 `renderTexToReact` 加缓存：键为 `displayMode` 与 LaTeX 源码，命中时直接复用已建好的 React 元素数组，跳过 KaTeX 编译、`DOMParser` 解析与逐节点映射；LRU 上限 20000 条。
+`lib/render-perf.js` 从 [wendou-chen/dsh-render-perf](https://github.com/wendou-chen/dsh-render-perf)（v0.1.0，MIT）移植公式渲染缓存思路，并适配 rc.3 / rc.4 / rc.5：公式 React 渲染器现在位于 `@deepseek-ai/dsh-client-ui-primitives/lib/client.js`，经 client-modules 的 `/plugins/` 组合包响应发送（rc.3 / rc.4 / rc.5 同一路径）。宿主半边包装 `clientModules.fetchBundle`，只在涉及该包的 JavaScript 响应里为 `renderTexToReact` 加缓存：键为 `displayMode` 与 LaTeX 源码，命中时直接复用已建好的 React 元素数组，跳过 KaTeX 编译、`DOMParser` 解析与逐节点映射；LRU 上限 20000 条。
 
 补丁只在内存中改写响应，不修改磁盘文件；收到的组合包响应改成 `cache-control: no-store`，并把可读取的统计写到 `globalThis.__DSH_MOTION_MATH_CACHE__`（`hits` / `misses` / `evictions`）。锚点不匹配或补丁失败就原样返回原字节，卸载时恢复原来的 `fetchBundle`。更新后浏览器可能还缓存着旧的不可变组合包，请做一次硬刷新（Ctrl+Shift+R）或重启 DSH。
 
 ## 侧栏悬停预览拦截
 
-`hoverPreviewGuard` 默认开启，从 [liyolin/dsh-we-scroll-guard](https://github.com/liyolin/dsh-we-scroll-guard)（v0.2.0，MIT）迁入悬停卡片防护：rc.3 / rc.4 的 `HoverCard` 在侧栏行上由 React `onPointerEnter` 打开，卡片出现后会反复测量几何。本插件在 document 捕获阶段拦截侧栏 `[data-row-key]` 行内的 `pointerover`，不再让 `HoverCard` 打开；触摸、输入框／可编辑区、点击、键盘聚焦与 CSS `:hover` 均不受影响。关闭 `hoverPreviewGuard` 或卸载会摘掉监听并恢复预览，`__DSH_CHAT_SMOOTH_HOVER_GUARD__.blocked()` 可查看拦截次数。
+`hoverPreviewGuard` 默认开启，从 [liyolin/dsh-we-scroll-guard](https://github.com/liyolin/dsh-we-scroll-guard)（v0.2.0，MIT）迁入悬停卡片防护：rc.3 / rc.4 / rc.5 的 `HoverCard` 在侧栏行上由 React `onPointerEnter` 打开，卡片出现后会反复测量几何。本插件在 document 捕获阶段拦截侧栏 `[data-row-key]` 行内的 `pointerover`，不再让 `HoverCard` 打开；触摸、输入框／可编辑区、点击、键盘聚焦与 CSS `:hover` 均不受影响。关闭 `hoverPreviewGuard` 或卸载会摘掉监听并恢复预览，`__DSH_CHAT_SMOOTH_HOVER_GUARD__.blocked()` 可查看拦截次数。
 
 ## 设置
 
@@ -141,7 +141,7 @@ fonts/                 随包分发的 OFL 字体与许可
 
 ```bash
 npm run check     # 解析两个产物，不落盘
-npm run verify    # 揭示、尾部恢复、流式到达、密集流、性能助手与设置页、底栏外观、水波纹样式、悬停预览拦截、公式缓存、偏好重载、rc.3/rc.4 契约、宿主冷归档/体检与字体路由检查
+npm run verify    # 揭示、尾部恢复、流式到达、密集流、性能助手与设置页、底栏外观、水波纹样式、悬停预览拦截、公式缓存、偏好重载、rc.3/rc.4/rc.5 契约（含 corner-dots 与 chat-follow 栈测量）、宿主冷归档/体检与字体路由检查
 npm run smoke     # 客户端装配、设置页注册与卸载冒烟
 npm run bench     # 文本索引重建 vs 复用的耗时对比
 ```
@@ -180,13 +180,21 @@ DeepSeekRuntime 的 Claude Code 风格主题插件（MIT；其中钠渲染引擎
 
 `vendor/src/features/home-ripple/` 来自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) v0.23.4（`a0f0219`，MIT）的 `home-ripple`：`ripple-field.ts`（WebGL2 字形图集、字符与云层数据纹理、片元着色）、`ripple-wave.ts`（阻尼波动方程与多点击波速场）、`ripple-noise.ts`（值噪声）、`ripple-params.ts`（节奏与波参数）保留上游实现；`home-ripple.ts` 改为挂载到主对话内容容器，使新会话页与对话页都生效，并按本插件生命周期接入偏好与可见性；`home-ripple.css` 新增磨砂模糊层（`backdrop-filter: blur(3px)` + 20% 背景底色）保护正文可读性，颜色 token 改用 `--dsh-motion-ripple-*` 并映射到宿主 `--dsw-alias-label-secondary` / `--dsw-alias-link`，避免与上游主题的 `--dsh-claude-ripple-*` 令牌相撞。
 
+### 同一上游近期同步的等待动画与跟随修复
+
+`nwflower/dsh-claude-style` master `092f0e6`（2026-12-23）的近期改动也已同步到本插件：
+
+- 等待行 `chat-wait` 采用上游 `94ddf8f` 的 corner-dots 合成器动画：六种活动状态（default/search/write/read/code/think）的循环关键帧只预计算并缓存一次，由 Web Animations 在合成器播放；状态切换在循环接缝处经 hub 收拢/绽放过渡。公式与关键帧实现上游取自 [sentacraft/corner-dots](https://github.com/sentacraft/corner-dots)（MIT，Copyright (c) 2026 SentaCraft），许可原文见 `vendor/src/features/chat-wait/LICENSE-corner-dots`。
+- 折叠 `fold` 采用上游 `cd27ba8` 的按可见位移平方根缩放时长（最短 120ms、最长 200ms）并保留本插件此前的 `ease-out` 手感；高度动画期间在对话滚动容器上挂 `overflow-anchor: none`，避免 Chrome 滚动锚定拽动滚动位置。
+- 跟随 `chat-follow` 采用上游 `d81a38f` 的回到底部按钮避让：测量整个输入区栈（含任务列表/待办等 dock 卡片）的顶部，并在栈尺寸变化时重新测量；本插件按 DSH 宿主的 `[data-composer-seat]` 结构适配，不依赖主题自写部件标记。
+
 ### [wendou-chen/dsh-render-perf](https://github.com/wendou-chen/dsh-render-perf) —— 公式渲染缓存
 
-MIT，参考版本 v0.1.0（Copyright (c) 2026 wendou-chen）。上游把缓存注入旧版 `assets/index-*.js` 的 KaTeX 渲染函数；rc.3 / rc.4 的 `renderTexToReact` 已位于 `@deepseek-ai/dsh-client-ui-primitives/lib/client.js`，由 client-modules 以组合包响应交付。`lib/render-perf.js` 改为包装 `clientModules.fetchBundle`，只改写含该包的 JavaScript 响应：保持 `(displayMode, LaTeX) → React 元素数组` 缓存与 20000 条 LRU，并适配 rc.3 / rc.4 的 `renderTexToReact` 新函数形状与反引号字符串；不改磁盘、锚点不匹配时原样返回，卸载恢复方法。
+MIT，参考版本 v0.1.0（Copyright (c) 2026 wendou-chen）。上游把缓存注入旧版 `assets/index-*.js` 的 KaTeX 渲染函数；rc.3 / rc.4 / rc.5 的 `renderTexToReact` 已位于 `@deepseek-ai/dsh-client-ui-primitives/lib/client.js`，由 client-modules 以组合包响应交付。`lib/render-perf.js` 改为包装 `clientModules.fetchBundle`，只改写含该包的 JavaScript 响应：保持 `(displayMode, LaTeX) → React 元素数组` 缓存与 20000 条 LRU，并适配 rc.3 / rc.4 / rc.5 的 `renderTexToReact` 新函数形状与反引号字符串；不改磁盘、锚点不匹配时原样返回，卸载恢复方法。
 
 ### [liyolin/dsh-we-scroll-guard](https://github.com/liyolin/dsh-we-scroll-guard) —— 侧栏悬停预览拦截
 
-MIT，参考版本 v0.2.0（Copyright (c) 2026 liyulin）。迁入其核心的悬停卡片防护：rc.3 / rc.4 的 `HoverCard` 由 React `onPointerEnter`（合成自 `pointerover`）打开，`src/100-hover-guard.js` 在 document 捕获阶段停掉侧栏 `[data-row-key]` 行的 `pointerover`，避免预览卡出现后反复几何测量；触摸与输入框／可编辑区放行，点击、键盘聚焦和原生 `:hover` 不受影响，关闭开关即摘除监听。没有搬 wallpaper-engine 毛玻璃滚动降级、全局 `querySelectorAll` / `elementsFromPoint` 缓存、帧采样与诊断浮层；这些依赖 wallpaper-engine 或属于侵入式全局拦截。
+MIT，参考版本 v0.2.0（Copyright (c) 2026 liyulin）。迁入其核心的悬停卡片防护：rc.3 / rc.4 / rc.5 的 `HoverCard` 由 React `onPointerEnter`（合成自 `pointerover`）打开，`src/100-hover-guard.js` 在 document 捕获阶段停掉侧栏 `[data-row-key]` 行的 `pointerover`，避免预览卡出现后反复几何测量；触摸与输入框／可编辑区放行，点击、键盘聚焦和原生 `:hover` 不受影响，关闭开关即摘除监听。没有搬 wallpaper-engine 毛玻璃滚动降级、全局 `querySelectorAll` / `elementsFromPoint` 缓存、帧采样与诊断浮层；这些依赖 wallpaper-engine 或属于侵入式全局拦截。
 
 ### [DawnFz/dsh-antigravity-theme](https://github.com/DawnFz/dsh-antigravity-theme) —— Antigravity 底栏输入框外观
 

@@ -1,5 +1,17 @@
 # devlog
 
+## 2026-12-23 · 同步上游近期改动并适配 DSH 0.3.0-rc.5（`0.3.5-ci.10`）
+
+**来源与核对基线。** 同步 [Nwflower/dsh-claude-style](https://github.com/Nwflower/dsh-claude-style) 自基线 `a0f0219`（v0.23.4）至 master `092f0e6`（v0.23.5 后，2026-12-23）的 42 个提交中与本插件有关的改动；按用户要求，DSH 兼容核对取自 GitHub 标签 `dsh-v0.3.0-rc.5`（`42235f12`，[deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)）。rc.4→rc.5 只有 7 个提交，除版本号外涉及 `pwsh` 执行期可选 `description`（模型 schema 仍要求）与超时转后台的 shell 结果保持通用终端展示；`SessionEventStream`、client-modules、插槽与对话 DOM 未变。
+
+**等待行 corner-dots（上游 `94ddf8f`）。** `vendor/src/features/chat-wait/` 删除了旧的 `wait-loader-sampler.ts`，新增 `corner-dots.ts`（六态解析式动画）、`corner-dots-player.ts`（每态循环关键帧预计算缓存、WAAPI 合成器循环/接缝 hub 转场、可见性暂停）与 `LICENSE-corner-dots`（MIT，SentaCraft），保留上游导入结构仅将别名改为 `@dsh-smooth-chat/*`。`wait-loader.ts` 改为挂载/播放 `CornerDotsPlayer`，`chat-wait.ts` 通过 `activityChoice()` 同步活动状态（default/search/write/read/code/think）。`tokens.ts` 删除旧四车道令牌，加入 `--dsh-claude-period-dot-{default,search,write,read,code,think}`、`--dsh-claude-duration-dot-hub-{out,in}` 与 `--dsh-claude-ease-dot-hub-{out,in}`；`chat-wait.css` 删除旧车道与关键帧，换成 dots/dot 样式。本地适配：`IntersectionObserver` 在首个 loader 挂载时懒创建、全部释放时断开，避免离线测试加载 bundle 就依赖浏览器全局；由于本插件不携带上游品牌主题，loader 可见性与鲸尾隐藏改按插件 body 印章控制，不再要求 `data-dsh-claude-brand="claude"`。`turn-activity.ts` 同步六态判定，并保留本插件对 rc.4/rc.5 `description` 缺失时回退到 shell 命令首行的处理；`activityWords()` 仍保留给既有测试。
+
+**折叠时长与滚动锚定（上游 `cd27ba8`）。** `src/84-fold.js` 不再固定 200ms，而是按可见位移平方根计算 `foldRollMs`：最低 `duration-reveal` 120ms，400px 及以上保持 200ms，并保留 `ease-out`；移除停顿回卷逻辑，忙期直接取实际时长。高度动画期间给对话滚动容器写入 `data-dsh-motion-fold-rolling`（计数支持并行动画），`src/05-styles.js` 对其声明 `overflow-anchor: none`，结束或卸载时释放。保留行级宿主运动跳过、列上作用域普通披露可折叠、作用域内进程组让位与弹层跳过。上游新增的滚动锚定选择器依赖主题 parts 引擎，本插件按宿主的 `[data-conversation-scroll]` 结构实现。
+
+**跟随按钮避让任务列表（上游 `d81a38f`）。** `vendor/src/features/chat-follow/follow-tail.ts` 读取卡片最近的输入区栈并在 `bottom` 计算中取卡片顶部与栈顶部较小值；`chat-follow.ts` 在测量结果里跟踪该栈并用 `observeSize` 监听尺寸变化，变化时调用调度器（本插件无整页 scheduler 时直接调用 follow 句柄的 `reposition('resize')`）。本地以 DSH 0.3.0-rc.5 的 `ConversationContent.tsx` 中 `[data-composer-seat]` 结构为栈选择器（`COMPOSER_STACK_SELECTOR`），不依赖主题自写的 `data-dsh-claude-part` 标记。
+
+**rc.5 适配与验证。** 新增 `scripts/check-rc5.mjs` 并接入 `npm run verify`，覆盖：rc.5 `pwsh` 省略 `description` 的精确文案与 `code` loader 状态、各工具活动到六态的映射、corner-dots 六态关键帧/状态转场/静态减少动态模式、`chat-follow` 对 `[data-composer-seat]` 栈顶的测量、新许可与 manifest 范围。构建产物：`vendor/bundle.js` 267721 字节、30 个片段、`client.js` 663744 字节、`API_VERSION = '0.3.5-ci.10'`。`npm run check` 通过；`npm run verify` 353 项全部通过（`check-perf` 的折叠断言更新为 120ms 下限/100px 绘制高度，并新增滚动锚定持有与释放断言）；`npm run smoke` 通过；`git diff --check` 通过。**未重启真实 DSH 进程做人工观察**；刷新后请在真实对话页确认等待行 corner-dots 可见并按工具切换、长披露折叠期间滚动位置稳定、任务列表出现时回到底部按钮位于整组输入区之上。文档同步更新 README、DETAIL、vendor/NOTICE 与本文件，版本升至 `0.3.5-ci.10`。
+
 ## 2026-12-19 · 迁入公式渲染缓存与侧栏悬停预览拦截（`0.3.5-ci.9`）
 
 **目的与来源。** 从 GitHub 性能插件中选取两个现有实现里没有的减负点并适配 DSH 0.3.0-rc.3 / rc.4：公式渲染缓存来自 [wendou-chen/dsh-render-perf](https://github.com/wendou-chen/dsh-render-perf) v0.1.0（MIT，`9b5bdee`），侧栏悬停预览拦截来自 [liyolin/dsh-we-scroll-guard](https://github.com/liyolin/dsh-we-scroll-guard) v0.2.0（MIT，`57a1f0a`）。其余候选多为已有 `content-visibility` 能力的重复、依赖旧版宿主或仅诊断/资源限制，未迁入。

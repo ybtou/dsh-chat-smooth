@@ -89,6 +89,14 @@ const STYLES = `
   --dsh-claude-ease-host-sweep: steps(48, end);
 }
 
+/* ---------- folding row height ---------- */
+/* Suspend native scroll anchoring on the conversation scroller while a
+   disclosure's height animation runs; Chrome would otherwise move scrollTop
+   against the rolling edge on every frame. */
+body[data-dsh-motion-smooth] [data-conversation-scroll][data-dsh-motion-fold-rolling] {
+  overflow-anchor: none;
+}
+
 /* ---------- the message flight ---------- */
 
 /* The destination keeps its box and its layout, so the stand-in measures the

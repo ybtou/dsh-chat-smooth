@@ -1,5 +1,5 @@
 /**
- * Fold glide: a disclosure opens and folds over 200ms instead of switching.
+ * Fold glide: a disclosure opens and folds instead of switching, over 120–200ms scaled by visible travel.
  *
  * The shape of this module is taken from upstream `dsh-smooth-chat`
  * (`features/chat-fold/fold-glide.ts`), after three attempts that animated the wrong element had
@@ -22,16 +22,16 @@
  * Between folds the row carries no animation at all, which is what keeps the column honest.
  */
 
-/** How long a fold takes, in milliseconds. Upstream's `--dsh-claude-duration-move`. */
+/** Longest roll: upstream's `--dsh-claude-duration-move`. */
 const FOLD_ROLL_MS = 200
+/** Shortest roll: the reveal token content carries as it enters the chat area. */
+const FOLD_ROLL_MIN_MS = 120
+/** Visible travel at which the roll keeps the movement token's full duration; taller folds stay at the ceiling. */
+const FOLD_ROLL_REFERENCE_PX = 400
 /** The share of the distance a body taller than the viewport travels at visible pace. */
 const FOLD_VISIBLE_SHARE = 0.9
 /** Grace added to the busy window so the follow does not resume inside the last frame. */
 const FOLD_BUSY_GRACE_MS = 50
-/** A frame gap past this is a stall, and its excess time is taken back. */
-const FOLD_STALL_GAP_MS = 25
-/** Nominal frame length, the time a stall is measured against. */
-const FOLD_FRAME_MS = 16.7
 /** A row the host is itself collapsing/revealing, and controls that open popups rather than folds. */
 const FOLD_HOST_MOTION = '[data-chat-motion="collapse"], [data-chat-motion="reveal"]'
 const FOLD_POPUP = '[aria-haspopup]'
@@ -43,6 +43,17 @@ const FOLD_SHUT_CONFIRM_FRAMES = 3
 const FOLD_ROLL_BACKSTOP_MS = 200
 
 const FOLD_ROLLING_ATTR = 'data-dsh-motion-rolling'
+const FOLD_SCROLL_HOLD_ATTR = 'data-dsh-motion-fold-rolling'
+
+/**
+ * The roll's duration grows with the visible travel under a square-root curve:
+ * short bodies finish sooner, while a body that shows at least the reference
+ * travel keeps the movement token's full duration. The reveal token is the floor.
+ */
+function foldRollMs(visibleTravel) {
+  const scaled = FOLD_ROLL_MS * Math.sqrt(Math.max(0, visibleTravel) / FOLD_ROLL_REFERENCE_PX)
+  return Math.round(Math.min(FOLD_ROLL_MS, Math.max(FOLD_ROLL_MIN_MS, scaled)))
+}
 
 /**
  * The control a press works: an expandable DisclosureRow (whole-row button or its inner leading
@@ -105,15 +116,37 @@ function createFoldGlide(ui) {
   let queued = null
   /** A click this module is replaying must go straight through to the host. */
   let replaying = false
-  /** The waiting frame loops, so a new fold or teardown can stop them. */
-  let stopStall = null
+  /** The confirmation loop waiting for the host to remove the folded body. */
   let stopConfirm = null
+  /** Active rolls per scroller while scroll anchoring is suspended for their height animation. */
+  const scrollHolds = new WeakMap()
 
   const isBusy = () => performance.now() < busyUntil
-  const markBusy = () => {
-    busyUntil = Math.max(busyUntil, performance.now() + FOLD_ROLL_MS + FOLD_BUSY_GRACE_MS)
+  const markBusy = (duration = FOLD_ROLL_MS) => {
+    busyUntil = Math.max(busyUntil, performance.now() + duration + FOLD_BUSY_GRACE_MS)
   }
   const heightOf = (element) => element.getBoundingClientRect().height
+
+  /** Suspend native scroll anchoring on the conversation scroller for one active roll. */
+  const holdScroll = (element) => {
+    const scroller = element.closest(DOM.CONVERSATION_SCROLL)
+    if (!(scroller instanceof HTMLElement)) return () => {}
+    const active = (scrollHolds.get(scroller) ?? 0) + 1
+    scrollHolds.set(scroller, active)
+    scroller.setAttribute(FOLD_SCROLL_HOLD_ATTR, '')
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      const remaining = (scrollHolds.get(scroller) ?? 1) - 1
+      if (remaining > 0) {
+        scrollHolds.set(scroller, remaining)
+        return
+      }
+      scrollHolds.delete(scroller)
+      scroller.removeAttribute(FOLD_SCROLL_HOLD_ATTR)
+    }
+  }
 
   /** Replace a waiting loop with the next one. */
   const replace = (current, next) => {
@@ -145,47 +178,12 @@ function createFoldGlide(ui) {
     element.style.overflow = 'hidden'
     element.style.boxSizing = 'border-box'
     element.setAttribute(FOLD_ROLLING_ATTR, '')
+    const releaseScroll = holdScroll(element)
     return () => {
       element.style.overflow = previousOverflow
       element.style.boxSizing = previousBoxSizing
       element.removeAttribute(FOLD_ROLLING_ATTR)
-    }
-  }
-
-  /**
-   * Hold a roll through main-thread stalls: a late frame carries its pre-stall timestamp, so the
-   * gap shows up on the frame after it, and the animation would cover the whole stall in one step.
-   */
-  const holdThroughStalls = (animation) => {
-    let lastFrameAt = 0
-    let lastTime = 0
-    let stopped = false
-    let cancel = null
-    const timeOf = () => {
-      const time = animation.currentTime
-      return typeof time === 'number' ? time : 0
-    }
-    const look = (now) => {
-      cancel = null
-      if (stopped || animation.playState !== 'running') return
-      const gap = lastFrameAt === 0 ? 0 : now - lastFrameAt
-      if (gap > FOLD_STALL_GAP_MS) {
-        const resumeAt = lastTime + FOLD_FRAME_MS
-        const skipped = timeOf() - resumeAt
-        if (skipped > 0) {
-          animation.currentTime = resumeAt
-          busyUntil += skipped
-        }
-      }
-      lastFrameAt = now
-      lastTime = timeOf()
-      cancel = requestFrame({ write: look })
-    }
-    cancel = requestFrame({ write: look })
-    return () => {
-      stopped = true
-      if (cancel !== null) cancel()
-      cancel = null
+      releaseScroll()
     }
   }
 
@@ -237,10 +235,11 @@ function createFoldGlide(ui) {
 
   /** Open: the body is mounted at its natural height, so pull it out from `from`. */
   const rollOpen = (target, from) => {
-    markBusy()
     const height = heightOf(target)
     if (height <= from) return
     const travel = Math.max(from, visibleReach(target))
+    const duration = foldRollMs(travel - from)
+    markBusy(duration)
     const restore = beginClip(target)
     const growing = target.animate(
       travel >= height
@@ -250,9 +249,8 @@ function createFoldGlide(ui) {
           { height: travel + 'px', offset: FOLD_VISIBLE_SHARE },
           { height: height + 'px', offset: 1 },
         ],
-      { duration: FOLD_ROLL_MS, easing: 'ease-out' },
+      { duration, easing: 'ease-out' },
     )
-    stopStall = replace(stopStall, holdThroughStalls(growing))
     // No fill: the body's own height is the end state, so cancelling cannot move it.
     growing.onfinish = () => {
       growing.cancel()
@@ -265,18 +263,18 @@ function createFoldGlide(ui) {
    * removes the body under a row that has already reached its shut height.
    */
   const rollShut = (target, floor, collapsed, control) => {
-    markBusy()
     const height = heightOf(target)
-    const release = window.setTimeout(() => {
-      shutting = false
-      flushQueued()
-    }, FOLD_ROLL_MS + FOLD_ROLL_BACKSTOP_MS)
     if (height <= floor) {
-      window.clearTimeout(release)
       replay(control)
       return
     }
     const travel = Math.max(floor, visibleReach(target))
+    const duration = foldRollMs(travel - floor)
+    markBusy(duration)
+    const release = window.setTimeout(() => {
+      shutting = false
+      flushQueued()
+    }, duration + FOLD_ROLL_BACKSTOP_MS)
     const restore = beginClip(target)
     const shrinking = target.animate(
       travel >= height
@@ -286,9 +284,8 @@ function createFoldGlide(ui) {
           { height: travel + 'px', offset: 1 - FOLD_VISIBLE_SHARE },
           { height: floor + 'px', offset: 1 },
         ],
-      { duration: FOLD_ROLL_MS, easing: 'ease-out', fill: 'forwards' },
+      { duration, easing: 'ease-out', fill: 'forwards' },
     )
-    stopStall = replace(stopStall, holdThroughStalls(shrinking))
     shrinking.onfinish = () => {
       window.clearTimeout(release)
       replay(control)
@@ -391,8 +388,6 @@ function createFoldGlide(ui) {
     delete ui.chatFold
     document.removeEventListener('click', onClick, true)
     stopWatch()
-    if (stopStall !== null) stopStall()
-    stopStall = null
     if (stopConfirm !== null) stopConfirm()
     stopConfirm = null
     intent = null
