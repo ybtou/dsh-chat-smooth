@@ -217,7 +217,7 @@ const MOTION_OF = {
   smoothFollow: 'smoothFollow', charFade: 'charFade', statusSweep: 'statusSweep',
   caretFollow: 'caretFollow', rowFade: 'rowFade',
 }
-const EXTRA_OF = { longChatRender: 'longChatRender', lazyMedia: 'lazyMedia' }
+const EXTRA_OF = { longChatRender: 'longChatRender' }
 
 // 1) every motion switch: off survives the reload and stops that motion
 for (const [key, motion] of Object.entries(MOTION_OF)) {
@@ -246,9 +246,9 @@ const cvOff = reloadAfter({ longChatRender: false })
 check('longChatRender = false removes the CSS render-saving body mark', cvOff.renderPerfAttr === null, String(cvOff.renderPerfAttr))
 const cvOn = reloadAfter({ longChatRender: true })
 check('longChatRender = true sets the CSS render-saving body mark without testRenderPerf', cvOn.renderPerfAttr === '', String(cvOn.renderPerfAttr))
-const retiredKeys = ['sessionListGate', 'testPerfBoost', 'testRenderPerf', 'testLazyMedia', 'testBackgroundSleep', 'cssDefuse', 'lightGuardCss', 'streamTrim', 'hoverPreviewGuard']
+const retiredKeys = ['sessionListGate', 'testPerfBoost', 'testRenderPerf', 'testLazyMedia', 'testBackgroundSleep', 'cssDefuse', 'lightGuardCss', 'streamTrim', 'hoverPreviewGuard', 'lazyMedia']
 check('retired experiment preferences are no longer stored in defaults', retiredKeys.every((k) => !(k in cvOn.prefs)), Object.keys(cvOn.prefs).join(','))
-check('retired helper fragments are gone from the built artifact', ['createLongChatRender', 'createSessionListGate', 'createStreamTrim', 'streamTrimStats', 'createBackgroundSleep', 'createCssDefuse', 'createLightGuardCss', 'createHoverPreviewGuard', 'createIdleScheduler'].every((fn) => !artifact.includes(fn)))
+check('retired helper fragments are gone from the built artifact', ['createLongChatRender', 'createLazyMedia', 'createSessionListGate', 'createStreamTrim', 'streamTrimStats', 'createBackgroundSleep', 'createCssDefuse', 'createLightGuardCss', 'createHoverPreviewGuard', 'createIdleScheduler'].every((fn) => !artifact.includes(fn)))
 for (const [key, extra] of [['claudeFont', 'claudeFont'], ['antigravityComposer', 'antigravityComposer'], ['rippleBackground', 'rippleBackground']]) {
   const off = reloadAfter({ [key]: false })
   check(key + ' = false stops its helper after reload', !off.extras.includes(extra), off.extras.join(','))
@@ -261,7 +261,7 @@ const reduced = reloadAfter({ reducedMotion: true })
 check('reducedMotion = true is persisted', JSON.parse(reduced.stored ?? '{}').reducedMotion === true, reduced.stored ?? 'null')
 check('reducedMotion = true stops every motion after reload', reduced.motions.length === 0, reduced.motions.join(','))
 check('reducedMotion = true writes the reduced body mark', reduced.motionAttr === 'reduced', String(reduced.motionAttr))
-check('reducedMotion = true leaves the non-motion helpers running', ['longChatRender', 'lazyMedia', 'claudeFont', 'antigravityComposer', 'rippleBackground'].every((name) => reduced.extras.includes(name)), reduced.extras.join(','))
+check('reducedMotion = true leaves the non-motion helpers running', ['longChatRender', 'claudeFont', 'antigravityComposer', 'rippleBackground'].every((name) => reduced.extras.includes(name)), reduced.extras.join(','))
 const restored = reloadAfter({ reducedMotion: false })
 check('reducedMotion = false restores every motion after reload (incl. fold and memberEnter)', restored.motions.length === 8, restored.motions.join(','))
 

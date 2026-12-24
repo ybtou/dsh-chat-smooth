@@ -60,10 +60,8 @@ const DEFAULT_PREFS = {
   caretFollow: true,
   /** A transcript row fades in as it arrives, and fades out before it leaves. */
   rowFade: true,
-  /** Long conversations: pure CSS content-visibility skips off-screen turns and tool step groups. */
+  /** Long conversations: pure CSS content-visibility skips off-screen top-level chat rows. */
   longChatRender: true,
-  /** Chat images/videos load on demand and hidden videos pause. */
-  lazyMedia: true,
   /** Global Claude typeface preset: UI sans, prose serif, code mono; OFL look-alikes ship with the bundle. */
   claudeFont: true,
   /** Antigravity-style composer skin (embedded from DawnFz/dsh-antigravity-theme): double-bezel card, tray, toolbar order, send/stop controls. */

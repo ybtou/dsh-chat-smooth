@@ -161,14 +161,12 @@ function installMotion(ctx) {
       body.setAttribute(RENDER_PERF_ATTR, '')
       return () => body.removeAttribute(RENDER_PERF_ATTR)
     },
-    lazyMedia: () => createLazyMedia(),
     claudeFont: () => createClaudeFonts(),
     antigravityComposer: () => createAntigravityComposer(),
     rippleBackground: () => __DSH_CHAT_SMOOTH_VENDOR__.installRipple(),
   }
   const extraWants = {
     longChatRender: () => readPrefs().longChatRender,
-    lazyMedia: () => readPrefs().lazyMedia,
     claudeFont: () => readPrefs().claudeFont,
     antigravityComposer: () => readPrefs().antigravityComposer,
     rippleBackground: () => readPrefs().rippleBackground,

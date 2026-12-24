@@ -9,8 +9,8 @@
 源自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的会话区动效，
 并借鉴 [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) 的揭示与跟随引擎。详见 [鸣谢](#鸣谢)。
 
-[![version](https://img.shields.io/badge/version-0.3.9--ci.1-D97757?style=flat&label=version)](package.json)
-[![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1-08C?style=flat&label=dsh)](package.json)
+[![version](https://img.shields.io/badge/version-0.4.0--ci.1-D97757?style=flat&label=version)](package.json)
+[![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1%20%3C0.5.0-08C?style=flat&label=dsh)](package.json)
 [![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
 [![license](https://img.shields.io/badge/license-MIT-green?style=flat&label=license)](LICENSE)
 
@@ -18,7 +18,7 @@
 
 ## 动效
 
-下面八项是动效，第九项是主题；另有全局 Claude 字体、Antigravity 底栏输入框外观、水波纹字符背景、公式渲染缓存、侧栏悬停预览拦截、两项性能助手，以及五项实验性优化（媒体按需加载、后台休眠、宿主样式失效修补、轻量护航离屏、流窗口裁剪）见「设置」。动效只作用在宿主 DOM 上，不接管 React 树；流窗口裁剪只在前端折叠过大的显示载荷，不改落盘日志与模型上下文。
+下面八项是动效，第九项是主题；另有全局 Claude 字体、Antigravity 底栏输入框外观、水波纹字符背景、公式渲染缓存与一项性能助手见「设置」。动效只作用在宿主 DOM 上，不接管 React 树；已在 DSH 0.4.0-alpha.1 上完成核心契约核对与收益审查。
 
 | 动效 | 做什么 | 实现要点 |
 | --- | --- | --- |
@@ -36,11 +36,10 @@
 
 跟随系统 `prefers-reduced-motion`：开启后所有动效（含折叠与成员行入场，实时切换同样生效）停止，主题保留。
 
-性能助手只保留两个独立开关（默认开，不受 `prefers-reduced-motion` 影响），可用 `__DSH_CHAT_SMOOTH__.set({ longChatRender: false })` 等实时切换，`__DSH_CHAT_SMOOTH__.extras()` 返回当前生效的助手：
-- `longChatRender`：纯 CSS 离屏省渲染。给 `[data-chat-turn]` 与 `[data-step-process]`（非 `[hidden]`）设置 `content-visibility: auto` 与 `contain-intrinsic-block-size: auto 120px / 48px`（`auto` 由浏览器自己记忆上次渲染尺寸，无需 JS 测高、ResizeObserver 或 localStorage 缓存）；流式思考正文只给 `contain: layout`。切换开关只挂/摘一个 body 标记。
-- `lazyMedia`：聊天列内的图片懒加载（`loading=lazy`）与异步解码（`decoding=async`），视频 `preload=metadata` 并在页面隐藏时暂停；只补宿主没写的属性，关闭或卸载时也只还原仍等于本插件写入值的属性（宿主后续改过的保留），不持有断连媒体引用；仅当新增节点含媒体时才安排扫描。
+性能助手只保留一个独立开关（默认开，不受 `prefers-reduced-motion` 影响），可用 `__DSH_CHAT_SMOOTH__.set({ longChatRender: false })` 实时切换，`__DSH_CHAT_SMOOTH__.extras()` 返回当前生效的助手：
+- `longChatRender`：纯 CSS 离屏省渲染。只给 `[data-chat-flow]` 下的顶层 `[data-chat-flow-key]:not([hidden])` 设置 `content-visibility: auto` 与 `contain-intrinsic-block-size: auto 120px`（`auto` 由浏览器记忆上次渲染尺寸，无需 JS 测高、ResizeObserver 或 localStorage 缓存）；过程组 body 内的行及宿主正在折叠/揭示的行显式恢复 `content-visibility: visible`，避免嵌套占位与折叠冲突；流式思考正文只给 `contain: layout`。切换开关只挂/摘一个 body 标记。
 
-体检（如早期版本中出现过又经审查移除的会话列表节流、流窗口裁剪、样式失效改写、后台休眠、侧栏悬停拦截与测试性双门控）已不再随包加载。
+收益审查：`lazyMedia` 在 0.4.0-alpha.1 宿主已原生为 Markdown 图片与 `ImagePreview` 写入 `loading="lazy"` / `decoding="async"`，插件侧只剩视频 `preload=metadata` 的边缘增量，故随本次改造移除；目录冷归档因不会释放磁盘、也不会清理 0.4.0-alpha.1 的 `sessionQuery` 会话索引与 write-behind 域缓存，且与宿主原生归档并存有状态漂移风险，同样移除。宿主侧只读体检（`scan`）保留。早期版本中出现过又经审查移除的会话列表节流、流窗口裁剪、样式失效改写、后台休眠、侧栏悬停拦截与测试性双门控也不再随包加载。
 
 ## 全局 Claude 字体
 
@@ -48,7 +47,7 @@
 
 Anthropic Sans / Serif / Mono 不随本插件分发：它们是 Anthropic 的个人使用字体，不在 MIT 范围内。若你自己有这些字体文件，把 `AnthropicSansWebText.ttf`、`AnthropicSerifWebText.ttf`、`AnthropicMonoWeb.ttf` 放进 `$DSH_HOME/dsh-claude-style/fonts/`（或 `$DSH_HOME/dsh-chat-smooth/fonts/`），宿主只报告实际存在的文件，浏览器再声明对应 `@font-face`；没有时自动回落到随包的近似字体与系统中文字体。
 
-适配 DeepSeekRuntime **0.3.0-rc.3 / 0.3.0-rc.4 / 0.3.0-rc.5**：聊天列为 `[data-chat-flow]`，其顶层行带 `[data-chat-flow-key]`（或位于 `[data-slot="conversation.chat.flow"]` 槽位锚点内）；会话列表 store 为 `sessions.list` 的 `{ ids, byId, phase, projectionsBySession }` 快照，行字段为 `SessionSummary`。rc.3 在思考摘要与运行行里加了嵌套的 `data-streaming` 与 TextShimmer 装饰副本（揭示引擎只认最外层容器、跳过 `aria-hidden`/`inert` 副本），并在「下次发送时收起」下由宿主用 `[data-chat-motion]` 管理折叠过渡（本插件的逐行钉高、成员行淡入与行离场只在宿主真正折叠/揭示的那一行让位；列上的空作用域不会关掉长对话助手）。rc.4 的 bash 执行与回放允许调用省略 `description`（模型 schema 仍要求），rc.5 对 `pwsh` 同样接受执行期省略、模型 schema 仍要求；等待行的精确文案此时回退到 `command` 首行并保留原大小写，有 `description` 时仍优先用它。rc.5 同时让超时后转入后台任务的前台 shell 结果保持通用展示，本插件只读工具调用参数与运行状态，不受该终端卡片展示变化影响。rc.3/rc.4/rc.5 其余本插件读取的 DOM 属性、设置/插槽契约与 `SessionEventStream` 形状一致；rc.5 源码核对以 GitHub 标签 `dsh-v0.3.0-rc.5`（`42235f12`）为准。
+适配 DeepSeekRuntime **0.3.0-rc.3 / 0.3.0-rc.4 / 0.3.0-rc.5 / 0.4.0-alpha.1**：聊天列为 `[data-chat-flow]`，其顶层行带 `[data-chat-flow-key]`（或位于 `[data-slot="conversation.chat.flow"]` 槽位锚点内）；会话列表 store 为 `sessions.list` 的 `{ ids, byId, phase, projectionsBySession }` 快照，行字段为 `SessionSummary`。rc.3 在思考摘要与运行行里加了嵌套的 `data-streaming` 与 TextShimmer 装饰副本（揭示引擎只认最外层容器、跳过 `aria-hidden`/`inert` 副本），并在「下次发送时收起」下由宿主用 `[data-chat-motion]` 管理折叠过渡（本插件的逐行钉高、成员行淡入与行离场只在宿主真正折叠/揭示的那一行让位；列上的空作用域不会关掉长对话助手）。rc.4 的 bash 执行与回放允许调用省略 `description`（模型 schema 仍要求），rc.5 对 `pwsh` 同样接受执行期省略、模型 schema 仍要求；等待行的精确文案此时回退到 `command` 首行并保留原大小写，有 `description` 时仍优先用它。rc.5 同时让超时后转入后台任务的前台 shell 结果保持通用展示，本插件只读工具调用参数与运行状态，不受该终端卡片展示变化影响。rc.3/rc.4/rc.5 其余本插件读取的 DOM 属性、设置/插槽契约与 `SessionEventStream` 形状一致；rc.5 源码核对以 GitHub 标签 `dsh-v0.3.0-rc.5`（`42235f12`）为准。0.4.0-alpha.1（`e018ed8`）删除了 `ChatSnapshot.legacy`，等待行改从 `ChatSnapshot.nodes.values()` 中取 `tool-call` 节点未结算的 `data.root`（无 `kind` 字段且带数字 `turn`），按 `anchorSeq` 排序并跳过 `visibility: "hidden"`；其余 40+ `data-*` DOM 属性、`settings.section` 插槽、`clientModules.fetchBundle`、公式渲染器 `renderTexToReact`、`workspaceRegistry` 与 `connection.fetch.register` 均保持不变。
 
 ## Antigravity 底栏输入框外观
 
@@ -66,14 +65,14 @@ Anthropic Sans / Serif / Mono 不随本插件分发：它们是 Anthropic 的个
 
 ## 公式渲染缓存
 
-`lib/render-perf.js` 从 [wendou-chen/dsh-render-perf](https://github.com/wendou-chen/dsh-render-perf)（v0.1.0，MIT）移植公式渲染缓存思路，并适配 rc.3 / rc.4 / rc.5：公式 React 渲染器现在位于 `@deepseek-ai/dsh-client-ui-primitives/lib/client.js`，经 client-modules 的 `/plugins/` 组合包响应发送（rc.3 / rc.4 / rc.5 同一路径）。宿主半边包装 `clientModules.fetchBundle`，只在涉及该包的 JavaScript 响应里为 `renderTexToReact` 加缓存：键为 `displayMode` 与 LaTeX 源码，命中时直接复用已建好的 React 元素数组，跳过 KaTeX 编译、`DOMParser` 解析与逐节点映射；命中时刷新 LRU 位置，KaTeX 报错回退结果同样进缓存；补丁结果按源文本缓存并经 vm.Script 语法校验，响应带自有 ETag 与 `immutable`、支持 304 条件请求；LRU 上限 20000 条。
+`lib/render-perf.js` 从 [wendou-chen/dsh-render-perf](https://github.com/wendou-chen/dsh-render-perf)（v0.1.0，MIT）移植公式渲染缓存思路，并适配 rc.3 / rc.4 / rc.5 / 0.4.0-alpha.1：公式 React 渲染器现在位于 `@deepseek-ai/dsh-client-ui-primitives/lib/client.js`，经 client-modules 的 `/plugins/` 组合包响应发送（各版同一路径）；锚点同时兼容 `katex.renderToString` 与 CJS 互操作的 `katex.default.renderToString`。宿主半边包装 `clientModules.fetchBundle`，只在涉及该包的 JavaScript 响应里为 `renderTexToReact` 加缓存：键为 `displayMode` 与 LaTeX 源码，命中时直接复用已建好的 React 元素数组，跳过 KaTeX 编译、`DOMParser` 解析与逐节点映射；命中时刷新 LRU 位置，KaTeX 报错回退结果同样进缓存；补丁结果按源文本缓存并经 vm.Script 语法校验，响应带自有 ETag 与 `immutable`、支持 304 条件请求；LRU 上限 20000 条。
 
 补丁只在内存中改写响应，不修改磁盘文件；补丁结果按源文本缓存，首次生成经 Node `vm.Script` 语法编译校验（不通过则原样回退）；改写响应带自有 `etag` 与 `immutable` 缓存头并支持条件请求 304，统计写到 `globalThis.__DSH_MOTION_MATH_CACHE__`（`hits` / `misses` / `evictions`）。锚点不匹配或补丁失败就原样返回原字节，卸载时恢复原来的 `fetchBundle`。更新后浏览器可能还缓存着旧的不可变组合包，请做一次硬刷新（Ctrl+Shift+R）或重启 DSH。
 
 
 ## 设置
 
-DSH 设置侧栏里的「对话动效」页列出全部开关：动效组的 `messageEnter`、`smoothFollow`、`charFade`、`statusSweep`、`caretFollow`、`rowFade`；字体组的 `claudeFont`（全局 Claude 字体）；外观组的 `antigravityComposer`（Antigravity 底栏输入框外观）与 `rippleBackground`（水波纹字符背景）；「性能与无障碍」组的 `longChatRender`（纯 CSS 离屏省渲染）、`lazyMedia`（媒体按需加载）与 `reducedMotion`（减少动态效果）。不再有双层实验开关或“受阻”状态。改动先进入草稿，点「保存设置」才写入；保存后请自己刷新界面使其生效（`reducedMotion` 也可通过 `__DSH_CHAT_SMOOTH__.set` 实时生效）。页面也提供「恢复默认」和当前助手状态。设置页下方还有「性能维护」区：立即体检、预览/执行冷归档、查看/还原已归档会话。
+DSH 设置侧栏里的「对话动效」页列出全部开关：动效组的 `messageEnter`、`smoothFollow`、`charFade`、`statusSweep`、`caretFollow`、`rowFade`；字体组的 `claudeFont`（全局 Claude 字体）；外观组的 `antigravityComposer`（Antigravity 底栏输入框外观）与 `rippleBackground`（水波纹字符背景）；「性能与无障碍」组的 `longChatRender`（纯 CSS 离屏省渲染）与 `reducedMotion`（减少动态效果）。不再有双层实验开关或“受阻”状态。改动先进入草稿，点「保存设置」才写入；保存后请自己刷新界面使其生效（`reducedMotion` 也可通过 `__DSH_CHAT_SMOOTH__.set` 实时生效）。页面也提供「恢复默认」和当前助手状态。设置页下方还有「性能维护」区：只读立即体检。
 
 也可以在页面句柄里临时切换：
 
@@ -83,7 +82,7 @@ __DSH_CHAT_SMOOTH__.set({ rowFade: false, longChatRender: false })
 
 ## 安装
 
-需要 DeepSeekRuntime `>= 0.3.0-alpha.1 < 0.4.0-0`。本仓库以 `link:` 方式装进 profile：
+需要 DeepSeekRuntime `>= 0.3.0-alpha.1 < 0.5.0`（覆盖 0.3.0-rc.3~rc.5 与 0.4.0-alpha.1）。本仓库以 `link:` 方式装进 profile：
 
 ```bash
 # profile 名跟随你的安装（web 或 desktop），路径指向本仓库根目录
@@ -220,14 +219,8 @@ MIT，参考版本 0.7.0。采用它的 `parentState` 思路：把 CSS 侧 `:has
 - **平滑跟随引擎**。早期版本借它的做法做逐帧补偿：在合成层用 `transform` 把宿主 pin 推上去的内容拉回来再缓动归零，连续分块不重置曲线。当前实际在跑的是上游 `dsh-claude-style` 的 WAAPI 滑动模型（D116：整列 `translateY` 动画，同帧给等待行与吸顶思考标题做反向抵消；密集输出时停用整列动画、交给宿主直接跟随）。`vendor/src/engine/spring.ts` 的临界阻尼弹簧（ω=28、限速 2400px/s、限加速 24000px/s²、1ms 积分）只用于滚动主人写 `scrollTop` 的缓动（`scroll-ease.ts`），不是整列跟随。
 
 两者都在「每帧」而不是「每个到达事件」上做决定——这是本插件性能取舍的出发点：与其把计算搬到别的语言里，不如让每帧要做的事变少。
-### [TsubasaKotori/dsh-qingzhou](https://github.com/TsubasaKotori/dsh-qingzhou) —— 媒体按需加载
 
-MIT（Copyright (c) 2026 dsh-qingzhou contributors；源自 dsh-light-guard）。`src/92-lazy-media.js` 按上游 v1.2.1 的 M6（图片 `loading=lazy` / `decoding=async`、后台暂停视频）实现，由单一 `lazyMedia` 开关控制。其 deep-sleep、代码块限高与行级/组级占位缓存未保留。
+### 已移除的社区模块（收益审查记录）
 
-### [unifilitence/dsh-light-guard](https://github.com/unifilitence/dsh-light-guard) —— 离屏规则、冷归档与体检
-
-MIT，参考版本 0.10.1（Copyright (c) 2026 unifilitence）。本插件保留并迁入了它的 `[data-chat-turn]:not([hidden])` / `[data-step-process]:not([hidden])` 离屏 `content-visibility` 思路（合入 `src/05-styles.js` 的纯 CSS 规则，配合 `contain-intrinsic-block-size: auto ...`）、`lib/scanner.js` 的只读体检，以及 `lib/archiver.js`、`lib/config-store.js`、`lib/host.js` 的冷归档与宿主路由（归档目录 `sessions-archive`，索引写入 `storages/dsh-chat-smooth/archive-index.json`，只移动不删除）。它原先的流窗口裁剪（`SessionEventStream` 改写）因与真实 wire 字段不符且影响分页已在审查后移除。没有搬它的完整驾驶舱 UI、预设、快照、内存归因与软刷新。
-
-### [xiaobu573040026/dsh-perf-doctor](https://github.com/xiaobu573040026/dsh-perf-doctor) —— 媒体懒加载
-
-MIT（Copyright (c) 2026 xiaobu573040026）。参考其 0.9.1 的 `lazyMedia`（图片懒加载/异步解码、视频 `preload=metadata`），并入 `src/92-lazy-media.js` 的 `lazyMedia` 开关（与 qingzhou M6 合并）。其隐藏页动画暂停、中位数占位与 LoAF 帧预算/诊断互斥检测未保留。
+- [TsubasaKotori/dsh-qingzhou](https://github.com/TsubasaKotori/dsh-qingzhou)（MIT）与 [xiaobu573040026/dsh-perf-doctor](https://github.com/xiaobu573040026/dsh-perf-doctor)（MIT）的 `lazyMedia`：0.4.0-alpha.1 宿主 `ui-primitives` 已原生为 Markdown 图片与 `ImagePreview` 写入 `loading="lazy"` / `decoding="async"`，原 `src/92-lazy-media.js` 的多数扫描工作变成重复覆盖，因此在本次收益审查中移除。
+- [unifilitence/dsh-light-guard](https://github.com/unifilitence/dsh-light-guard)（MIT，0.10.1）的冷归档部分：原 `lib/archiver.js` 仅移动目录，不清理 0.4.0-alpha.1 的 `sessionQuery` 索引与 write-behind `session_projcache` 域缓存，与宿主官方归档并存会造成状态漂移，已移除；仅保留 `lib/scanner.js` 的只读体检与 `lib/config-store.js` 的 home 解析。

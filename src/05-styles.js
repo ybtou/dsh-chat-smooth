@@ -159,20 +159,18 @@ body[data-dsh-motion-smooth][data-dsh-motion="reduced"] [data-dsh-motion-message
 }
 
 /* ---------- long-conversation render saving (content-visibility) ---------- */
-/* Each row and each chunk carries the content-box height this bundle measured
-   for it, written inline as a literal (a var() is re-resolved for every
-   skipped box on every style pass). The rules below only supply the fallback
-   for the one frame before that measurement lands. Off-screen rows skip
-   layout and paint; ResizeObserver corrects a pin while the row is rendered.
-   Rows and chunks use two separate marks; a reasoning block and a code-block
-   pre share the chunk mark, but neither can inherit a row's placeholder. */
-body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-chat-turn]:not([hidden]) {
+/* Pure CSS, no JS measuring: top-level flow rows skip layout and paint while
+   off-screen, with browser-remembered heights (auto <fallback>). Rows inside a
+   process body never nest a second skip inside their own process group, and rows
+   the host is currently folding/revealing are never skipped. */
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-chat-flow] [data-chat-flow-key]:not([hidden]) {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 120px;
 }
-body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-step-process]:not([hidden]) {
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto 48px;
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-step-process-body] [data-chat-flow-key],
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-chat-motion="collapse"][data-chat-flow-key],
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-chat-motion="reveal"][data-chat-flow-key] {
+  content-visibility: visible;
 }
 /* A streaming reasoning body is never skipped or pinned by block: every token
    would invalidate its placeholder. It only gets layout containment while the

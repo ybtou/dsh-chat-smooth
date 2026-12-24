@@ -112,7 +112,7 @@ check('the package still declares the rc.3 client inject packages',
 check('the client inject list includes the rc.3 session controller used by stream trim',
   Array.isArray(pkg.dsh?.client?.inject) && pkg.dsh.client.inject.includes('@deepseek-ai/dsh-api-session-controller'), JSON.stringify(pkg.dsh?.client?.inject))
 check('the client module is still immediately loaded on the web platform', pkg.dsh?.client?.platform === 'web' && pkg.dsh?.client?.immediately === true)
-check('the engines range admits 0.3.0-rc.3', /<0\.4\.0-0/.test(pkg.engines?.dsh ?? '') && /0\.3\.0/.test(pkg.engines?.dsh ?? ''), pkg.engines?.dsh)
+check('the engines range admits 0.3.0-rc.3', /<0\.5\.0/.test(pkg.engines?.dsh ?? '') && /0\.3\.0/.test(pkg.engines?.dsh ?? ''), pkg.engines?.dsh)
 check('the package ships the host diagnostics and archive modules', Array.isArray(pkg.files) && pkg.files.includes('lib'), JSON.stringify(pkg.files))
 const host = await import('../index.js')
 check('the host entry exports apply and name for rc.3 Cordis', typeof host.apply === 'function' && host.name === 'dsh-chat-smooth', typeof host.apply + ' / ' + host.name)

@@ -1,15 +1,14 @@
 /**
- * Host-side checks for the migrated diagnostics and cold archive. Uses a real
- * temporary DSH_HOME and real filesystem moves; never touches a user profile.
+ * Host-side checks for read-only diagnostics, font routes, home resolution and the
+ * formula render cache. Uses temporary directories; never touches a user profile.
  */
 import { mkdtemp, mkdir, writeFile, utimes, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Script } from 'node:vm'
-import { previewArchive, runArchive, listArchive, restoreArchive, ARCHIVE_DIRNAME } from '../lib/archiver.js'
 import { runFullScan, readSessionMeta, scanSessions, scanProfileEnvironment, profileCandidateNames } from '../lib/scanner.js'
-import { resolveDshHome, readConfig, configFilePath } from '../lib/config-store.js'
-import { registerRoutes, ROUTE_PREFIX, FONT_FILES, OPTIONAL_WEBFONTS } from '../lib/host.js'
+import { resolveDshHome } from '../lib/config-store.js'
+import { registerRoutes, resolveHostHome, ROUTE_PREFIX, FONT_FILES, OPTIONAL_WEBFONTS } from '../lib/host.js'
 import { patchMathRenderer, wrapClientModules, MATH_CACHE_MARKER } from '../lib/render-perf.js'
 
 let failures = 0
@@ -81,125 +80,30 @@ try {
     profileCandidateNames({ DSH_PROFILE: 'web' })[0] === 'web' && profileCandidateNames({ DSH_PROFILE: ' ' })[0] === 'desktop',
     JSON.stringify({ default: profDefault.profileName, env: profEnv.profileName }))
 
-  const preview = await previewArchive(home, { minAgeDays: 30, exemptSessions: [] })
-  check('archive preview selects only the old session', preview.ok === true && preview.selectedCount === 1 && preview.items[0].sessionId === 'sess-old', JSON.stringify(preview.items))
-  check('archive preview skips the active session', preview.skipped.active === 1, JSON.stringify(preview.skipped))
-  check('archive preview enriches title and workspace label', preview.items[0].title === '旧会话' && preview.items[0].workspaceLabel === 'D:/proj', JSON.stringify(preview.items[0]))
-
-  const bad = await runArchive(home, [{ workspace: '..', sessionId: 'sess-old' }], {})
-  check('archive rejects a traversal workspace', bad.failed[0]?.reason === 'invalid-segment' && await exists(oldDir), JSON.stringify(bad.failed))
-
-  const run = await runArchive(home, preview.items, {})
-  check('archive moves the selected session', run.ok === true && run.movedCount === 1 && !(await exists(oldDir)), JSON.stringify(run))
-  const archivedDir = path.join(home, ARCHIVE_DIRNAME, 'ws-old', 'sess-old')
-  check('archive destination exists and keeps the data', await exists(path.join(archivedDir, 'session.jsonl')))
-  check('archive moves the projection cache beside it', await exists(path.join(home, ARCHIVE_DIRNAME, '_projcache', 'sess-old.json')))
-  const index = JSON.parse(await readFile(path.join(home, 'storages', 'dsh-chat-smooth', 'archive-index.json'), 'utf8'))
-  check('archive index records the moved session', index.entries.length === 1 && index.entries[0].title === '旧会话', JSON.stringify(index.entries))
-
-  const listed = await listArchive(home, '旧')
-  check('archive list finds the archived title', listed.totalCount === 1 && listed.matchedCount === 1 && listed.entries[0].sessionId === 'sess-old', JSON.stringify(listed))
-  const restored = await restoreArchive(home, [{ workspace: 'ws-old', sessionId: 'sess-old' }], {})
-  check('archive restore moves the session back', restored.ok === true && restored.restoredCount === 1 && await exists(oldDir), JSON.stringify(restored))
-  check('archive restore restores the projection cache', await exists(path.join(home, 'storages', 'session_projcache', 'sessions', 'sess-old.json')))
-  const after = await listArchive(home)
-  check('archive index is empty after restore', after.totalCount === 0, JSON.stringify(after))
-
-  const atomicHome = path.join(home, 'atomic-home')
-  const failSrc = path.join(atomicHome, 'sessions', 'ws-a', 'sess-fail')
-  const failDst = path.join(atomicHome, ARCHIVE_DIRNAME, 'ws-a', 'sess-fail')
-  await mkdir(failSrc, { recursive: true })
-  await mkdir(path.dirname(failDst), { recursive: true })
-  await writeFile(path.join(failSrc, 'session.jsonl'), 'keep me\n')
-  await writeFile(path.join(path.dirname(failDst), '..', 'blocker-note'), '')
-  await rm(path.dirname(failDst), { recursive: true, force: true })
-  await writeFile(path.dirname(failDst), 'regular file blocking destination parent directory\n')
-  await utimes(path.join(failSrc, 'session.jsonl'), oldDate, oldDate)
-  await utimes(failSrc, oldDate, oldDate)
-  const detachCalls = []
-  const registryMock = {
-    archivedSessionIds: ['sess-fail'],
-    list() {
-      return [{ id: 'ws-uuid-a', sessionIds: ['sess-fail'], async detachSession(id) { detachCalls.push(['detachSession', id]) } }]
-    },
-    async unarchiveSession(id) { detachCalls.push(['unarchiveSession', id]) },
-  }
-  const failRun = await runArchive(atomicHome, [{ workspace: 'ws-a', sessionId: 'sess-fail' }], { workspaceRegistry: registryMock })
-  check('failed archive move never detaches registry and keeps source on disk',
-    failRun.movedCount === 0 && failRun.failedCount === 1 && failRun.failed[0].reason !== 'already-archived' && detachCalls.length === 0 &&
-    await exists(path.join(failSrc, 'session.jsonl')),
-    JSON.stringify({ failRun, detachCalls }))
-
-  const conc1Src = path.join(atomicHome, 'sessions', 'ws-c1', 'sess-c1')
-  const conc2Src = path.join(atomicHome, 'sessions', 'ws-c2', 'sess-c2')
-  await mkdir(conc1Src, { recursive: true })
-  await mkdir(conc2Src, { recursive: true })
-  await writeFile(path.join(conc1Src, 'session.jsonl'), 'c1\n')
-  await writeFile(path.join(conc2Src, 'session.jsonl'), 'c2\n')
-  await utimes(path.join(conc1Src, 'session.jsonl'), oldDate, oldDate)
-  await utimes(path.join(conc2Src, 'session.jsonl'), oldDate, oldDate)
-  await utimes(conc1Src, oldDate, oldDate)
-  await utimes(conc2Src, oldDate, oldDate)
-  const [concA, concB] = await Promise.all([
-    runArchive(atomicHome, [{ workspace: 'ws-c1', sessionId: 'sess-c1' }], {}),
-    runArchive(atomicHome, [{ workspace: 'ws-c2', sessionId: 'sess-c2' }], {}),
-  ])
-  const concIndex = JSON.parse(await readFile(path.join(atomicHome, 'storages', 'dsh-chat-smooth', 'archive-index.json'), 'utf8'))
-  const concKeys = concIndex.entries.map((e) => e.workspace + '/' + e.sessionId).sort()
-  check('concurrent archive runs both persist in archive-index.json',
-    concA.movedCount === 1 && concB.movedCount === 1 && JSON.stringify(concKeys) === JSON.stringify(['ws-c1/sess-c1', 'ws-c2/sess-c2']),
-    JSON.stringify(concKeys))
-
   const oldEnv = process.env.DSH_HOME
   process.env.DSH_HOME = home
   check('config resolves an explicit DSH_HOME', resolveDshHome(process.env) === path.resolve(home), resolveDshHome(process.env))
   if (oldEnv === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = oldEnv
-  const cfg = await readConfig(home)
-  check('config defaults archive age to 30 days', cfg.ok === true && cfg.value.archiveMinAgeDays === 30, JSON.stringify(cfg.value))
-
   const routes = []
-  const dispose = registerRoutes({ fetch: { register(definition) { routes.push(definition); return () => {} } } }, () => home, () => undefined, () => {})
+  const dispose = registerRoutes({ fetch: { register(definition) { routes.push(definition); return () => {} } } }, () => home, () => {})
   const names = routes.map((route) => route.path.slice(ROUTE_PREFIX.length + 1)).sort()
-  const expectedNames = ['archive/list', 'archive/preview', 'archive/restore', 'archive/run', 'archive/sync-cache', 'scan', 'webfonts', ...Object.keys(FONT_FILES).map((file) => 'fonts/' + file)].sort()
-  check('host registers scan, archive and font routes', JSON.stringify(names) === JSON.stringify(expectedNames), names.join(','))
+  const expectedNames = ['scan', 'webfonts', ...Object.keys(FONT_FILES).map((file) => 'fonts/' + file)].sort()
+  check('host registers only read-only scan and font routes (no cold-archive routes)', JSON.stringify(names) === JSON.stringify(expectedNames), names.join(','))
+  check('every registered host route is GET/HEAD only', routes.every((route) => route.methods.every((m) => m === 'GET' || m === 'HEAD')))
   const scanRoute = routes.find((route) => route.path === ROUTE_PREFIX + '/scan')
   const response = await scanRoute.fetch(new Request('http://127.0.0.1/api/dsh-chat-smooth/scan'))
   const body = await response.json()
   check('host scan route returns a report', response.status === 200 && body.ok === true && body.report.sessions.totalCount === 2, JSON.stringify(body).slice(0, 160))
+  check('health scan is read-only: source sessions stay in place', (await exists(oldDir)) && (await exists(newDir)) && !(await exists(path.join(home, 'sessions-archive'))))
 
-  const corruptHome = path.join(home, 'corrupt-cfg-home')
-  const corruptSessDir = path.join(corruptHome, 'sessions', 'ws-cfg', 'sess-cfg')
-  await mkdir(corruptSessDir, { recursive: true })
-  await writeFile(path.join(corruptSessDir, 'session.jsonl'), 'protected session\n')
-  await utimes(path.join(corruptSessDir, 'session.jsonl'), oldDate, oldDate)
-  await utimes(corruptSessDir, oldDate, oldDate)
-  const cfgPath = configFilePath(corruptHome)
-  await mkdir(path.dirname(cfgPath), { recursive: true })
-  await writeFile(cfgPath, '{"version":1,"exemptSessions":["sess-cfg"],')
-  const corruptRead = await readConfig(corruptHome)
-  check('corrupt config file yields readConfig ok:false', corruptRead.ok === false, JSON.stringify(corruptRead))
-  const cfgRoutes = []
-  const disposeCfg = registerRoutes({ fetch: { register(definition) { cfgRoutes.push(definition); return () => {} } } }, () => corruptHome, () => undefined, () => {})
-  const previewRoute = cfgRoutes.find((r) => r.path === ROUTE_PREFIX + '/archive/preview')
-  const runRoute = cfgRoutes.find((r) => r.path === ROUTE_PREFIX + '/archive/run')
-  const previewBad = await previewRoute.fetch(new Request('http://127.0.0.1' + ROUTE_PREFIX + '/archive/preview', { method: 'POST', body: '{}' }))
-  const previewBadJson = await previewBad.json()
-  const runBad = await runRoute.fetch(new Request('http://127.0.0.1' + ROUTE_PREFIX + '/archive/run', { method: 'POST', body: JSON.stringify({ items: [{ workspace: 'ws-cfg', sessionId: 'sess-cfg' }] }) }))
-  const runBadJson = await runBad.json()
-  const corruptDst = path.join(corruptHome, ARCHIVE_DIRNAME, 'ws-cfg', 'sess-cfg')
-  check('corrupt config rejects archive/preview and archive/run with 500 config-invalid',
-    previewBad.status === 500 && previewBadJson.reason === 'config-invalid' && runBad.status === 500 && runBadJson.reason === 'config-invalid',
-    JSON.stringify({ previewBad: previewBad.status, previewBadJson, runBad: runBad.status, runBadJson }))
-  check('corrupt config leaves source session directory untouched on disk', await exists(path.join(corruptSessDir, 'session.jsonl')) && !(await exists(corruptDst)))
-  await rm(cfgPath, { force: true })
-  const runGood = await runRoute.fetch(new Request('http://127.0.0.1' + ROUTE_PREFIX + '/archive/run', { method: 'POST', body: JSON.stringify({ items: [{ workspace: 'ws-cfg', sessionId: 'sess-cfg' }] }) }))
-  const runGoodJson = await runGood.json()
-  check('archive/run works normally after corrupt config is removed (missing config defaults ok)',
-    runGood.status === 200 && runGoodJson.ok === true && runGoodJson.movedCount === 1 && !(await exists(corruptSessDir)) && await exists(corruptDst),
-    JSON.stringify({ status: runGood.status, runGoodJson }))
-  disposeCfg()
-
-  const fontRoute = routes.find((route) => route.path === ROUTE_PREFIX + '/fonts/InterVariable.woff2')
+  const fakeHome = path.join(home, 'custom-home')
+  await mkdir(path.join(fakeHome, 'sessions'), { recursive: true })
+  const lookupBoth = { get(name) { if (name === 'sessionPersistence') return { config: { root: path.join(fakeHome, 'sessions') } }; if (name === 'dshHomePath') return () => home; return undefined } }
+  check('resolveHostHome prefers sessionPersistence config.root directory over dshHomePath', resolveHostHome(lookupBoth, {}) === path.resolve(fakeHome), resolveHostHome(lookupBoth, {}))
+  const lookupDshHomePath = { get(name) { if (name === 'dshHomePath') return () => fakeHome; return undefined } }
+  check('resolveHostHome falls back to dshHomePath() service', resolveHostHome(lookupDshHomePath, {}) === fakeHome)
+  check('resolveHostHome falls back to DSH_HOME environment variable last', resolveHostHome({ get() { return undefined } }, { DSH_HOME: home }) === path.resolve(home))
+    const fontRoute = routes.find((route) => route.path === ROUTE_PREFIX + '/fonts/InterVariable.woff2')
   const fontResponse = await fontRoute.fetch(new Request('http://127.0.0.1/api/dsh-chat-smooth/fonts/InterVariable.woff2'))
   const fontBytes = new Uint8Array(await fontResponse.arrayBuffer())
   check('host serves the bundled Inter look-alike', fontResponse.status === 200 && fontResponse.headers.get('content-type') === 'font/woff2' && fontBytes.byteLength === 137260, String(fontBytes.byteLength))

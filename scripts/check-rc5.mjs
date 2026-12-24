@@ -313,7 +313,7 @@ check('the corner-dots player carries the MIT license file', await readFile(reso
 
 // --- host manifest and rc.5 compatibility ------------------------------------
 check('the package admits rc.5 while keeping rc.3/rc.4 in the 0.3 line',
-  /^>=0\.3\.0-alpha\.1 <0\.4\.0-0$/.test(pkg.engines?.dsh ?? '') && pkg.dsh?.client?.inject?.includes('@deepseek-ai/dsh-api-session-controller'))
+  /^>=0\.3\.0-alpha\.1 <0\.5\.0$/.test(pkg.engines?.dsh ?? '') && pkg.dsh?.client?.inject?.includes('@deepseek-ai/dsh-api-session-controller'))
 check('the client still declares the host packages used by rc.5',
   Array.isArray(pkg.dsh?.client?.inject) && pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-conversation') && pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-chat'))
 

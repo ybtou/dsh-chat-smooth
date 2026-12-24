@@ -80,3 +80,9 @@ repository, and the lobe-icons attribution that went with it is no longer owed.
 - 折叠：同步 nwflower/dsh-claude-style `cd27ba8` 的按可见位移平方根缩放时长与滚动锚定挂起思路，在 `src/84-fold.js` 的自定义实现中保持 `ease-out`，通过 `data-dsh-motion-fold-rolling` 写到对话滚动容器上并配合样式 `overflow-anchor: none`。上游的模块化 `fold-glide.ts` 未直接引入。
 - 跟随：同步 nwflower/dsh-claude-style `d81a38f` 的输入区栈避让。`vendor/src/features/chat-follow/follow-tail.ts` 改为测量 `[data-composer-seat]` 的顶部，`chat-follow.ts` 通过 `observeSize` 跟随栈高度变化；上游主题自写部件标记 `data-dsh-claude-part~="composer-stack"` 在本插件中由宿主的 `data-composer-seat` 代替。
 - 本轮同步按 GitHub 标签 `dsh-v0.3.0-rc.5`（提交 `42235f12`）的 DeepSeekRuntime 源码核对：rc.5 允许 `pwsh` 执行期省略 `description`，并让超时转后台的 shell 结果保持通用终端展示；`vendor/src/features/chat-wait/turn-activity.ts` 的 `callDescription` 对 `pwsh` 继续回退到命令首行，新增 `activityChoice` 将调用活动映射到 corner-dots 状态。
+
+## 0.4.0-alpha.1 收益审查与模块移除（2026-12-24）
+
+依据 GitHub `deepseek-ai/deepseek-harness` 标签 `dsh-v0.4.0-alpha.1`（`e018ed8`）核对宿主源码后，移除以下原移植模块：
+- `src/92-lazy-media.js`（原参考 TsubasaKotori/dsh-qingzhou 与 xiaobu573040026/dsh-perf-doctor）：宿主 `ui-primitives` 已原生设置 Markdown 图片与 `ImagePreview` 的 `loading="lazy"` / `decoding="async"`。
+- `lib/archiver.js` 与 `/archive/*` 路由（原参考 unifilitence/dsh-light-guard 的冷归档）：不释放磁盘且不与 alpha.1 的 `sessionQuery` 索引及 write-behind `session_projcache` 域缓存同步；仅保留 `lib/scanner.js` 的只读体检。

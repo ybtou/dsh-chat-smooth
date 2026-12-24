@@ -1,5 +1,16 @@
 # devlog
 
+## 2026-12-24 · 适配 DSH 0.4.0-alpha.1 并完成优化模块收益审查（0.4.0-ci.1）
+
+**源码核对基线。** 从 GitHub 拉取 `deepseek-ai/deepseek-harness` 标签 `dsh-v0.4.0-alpha.1`（`e018ed8b99eca2bef24dcd5299146e4e9ab002c4`），与 `dsh-v0.3.0-rc.5`（`42235f1`）逐包比对源码；参考上游 `Nwflower/dsh-claude-style` 的兼容提交 `092f0e6`。`engines.dsh` 放宽为 `>=0.3.0-alpha.1 <0.5.0`（宿主 semver 检查启用 `includePrerelease: true`），保持 rc.3~rc.5 全部兼容。
+
+**兼容改造。** 1) alpha.1 删除 `ChatSnapshot.legacy`（含 `runningCalls`），`vendor/src/engine/host-chat.ts` 新增 `runningCallsFromNodes()`：从 `snapshot.nodes.values()` 取 `kind: "tool-call"`、非 `hidden`、`data.root` 无 `kind`（`isRunningTool` 规则）且 `turn` 为数字的进行中调用，按 `anchorSeq` 排序；rc.3~rc.5 的 `legacy.runningCalls` 仍优先，`contracts/services.ts` 同步补 `HostChatNode`。2) 设置页 focus 轮廓改用仍存在的 `--dsw-focus-ring-color`。3) 公式缓存 `BODY_RE` 兼容 `katex.default.renderToString`，并用 alpha.1 `katex.tsx` 按宿主同款压缩方式实测命中。4) `lib/host.js` home 目录解析新增 `resolveHostHome()`（优先 `sessionPersistence.config.root` 的 sessions 父目录，其次 `dshHomePath()`，最后 `DSH_HOME`）。5) 纯 CSS `longChatRender` 从 `[data-chat-turn]` / `[data-step-process]` 改为只作用 `[data-chat-flow]` 下顶层 `[data-chat-flow-key]:not([hidden])`，过程组内行与宿主折叠行显式 `content-visibility: visible`，避免嵌套占位与宿主折叠冲突。
+
+**收益审查与模块剔除。** 保留并实测有收益的：八项动效、等待行与六态 corner-dots（修好 alpha.1 断点后恢复工具活动识别）、平滑跟随（宿主 `followTail()` 默认仍为 `instant`，WAAPI 列滑动仍消除硬跳）、纯 CSS `longChatRender`、公式渲染缓存、全局字体、底栏外观、水波纹与只读体检。移除无收益或负收益的：`lazyMedia`（alpha.1 宿主 `ui-primitives` 的 Markdown 图片与 `ImagePreview` 已原生写 `loading="lazy"` / `decoding="async"`，仅剩视频 `preload=metadata` 的边缘增量，不值得保留 MutationObserver 与防抖扫描）；目录冷归档 `lib/archiver.js` 与 `/archive/*` 路由、`97-maintenance.js` 的归档 UI（只移动目录不释放磁盘，也不清理 alpha.1 的 `sessionQuery` 索引与 write-behind `session_projcache` 域缓存，与宿主官方归档并存会状态漂移）；只读 `lib/scanner.js` 体检、`lib/config-store.js` 的 home 解析与字体路由保留。宿主路由现全部为 GET/HEAD。
+
+**验证。** 新增 `scripts/check-alpha1.mjs` 并接入 `npm run verify`（alpha.1 无 legacy 快照的 `nodes.values()` + `anchorSeq` 排序、settled/hidden/跨 turn 过滤、公式锚点两种打包形态、引擎范围、已删模块与只读路由断言）；同步更新 `check-rc3/rc4/rc5` 的 engines 断言、`check-prefs`、`check-perf`、`check-host`。`npm run build`（vendor 269591 字节、21 片段、client.js 584734 字节、`API_VERSION 0.4.0-ci.1`）、`npm run check`、`npm run verify`（284 ok / 0 FAIL）、`npm run smoke`、`git diff --check` 全绿。**尚未在真实 alpha.1 进程中做人工观察**；刷新界面后建议确认等待行工具状态、流式平滑跟随、长会话离屏滚动与折叠稳定性。
+
+
 ## 2026-12-23 · 同步上游近期改动并适配 DSH 0.3.0-rc.5（`0.3.5-ci.10`）
 
 **来源与核对基线。** 同步 [Nwflower/dsh-claude-style](https://github.com/Nwflower/dsh-claude-style) 自基线 `a0f0219`（v0.23.4）至 master `092f0e6`（v0.23.5 后，2026-12-23）的 42 个提交中与本插件有关的改动；按用户要求，DSH 兼容核对取自 GitHub 标签 `dsh-v0.3.0-rc.5`（`42235f12`，[deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)）。rc.4→rc.5 只有 7 个提交，除版本号外涉及 `pwsh` 执行期可选 `description`（模型 schema 仍要求）与超时转后台的 shell 结果保持通用终端展示；`SessionEventStream`、client-modules、插槽与对话 DOM 未变。

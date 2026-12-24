@@ -324,7 +324,7 @@ const requireStub = (name) => {
   throw new Error('check-perf: unexpected require ' + name)
 }
 const marker = "    return {\n      inject: ['slots'],"
-const expose = artifact.replace(marker, "    globalThis.__PERF__ = { mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createLazyMedia, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules, createAntigravityComposer, AG_COMPOSER_CSS, createFoldGlide, takeFreshEcho, DOM };\n" + marker)
+const expose = artifact.replace(marker, "    globalThis.__PERF__ = { mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules, createAntigravityComposer, AG_COMPOSER_CSS, createFoldGlide, takeFreshEcho, DOM };\n" + marker)
 if (!expose.includes('__PERF__')) throw new Error('check-perf: the artifact shape changed')
 new Function('window', 'document', 'localStorage', 'matchMedia', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'ResizeObserver', 'MutationObserver', 'Element', 'HTMLElement', 'Text', 'Node', 'CSSAnimation', 'getComputedStyle', expose)(
   globalThis.window, document, localStorage, globalThis.matchMedia, globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame, globalThis.requestIdleCallback, globalThis.cancelIdleCallback, globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.Element, globalThis.HTMLElement, globalThis.Text, globalThis.Node, globalThis.CSSAnimation, globalThis.getComputedStyle,
@@ -343,11 +343,13 @@ function clearBody() {
 }
 
 // Pure-CSS long-chat render saving: one body mark, browser-remembered sizes, no JS pins or observers
-check('long-chat CSS skips off-screen turns and step groups behind the longChatRender mark',
-  perf.STYLES.includes('body[data-dsh-motion-smooth][' + 'data-dsh-motion-render-perf' + '] [data-chat-turn]:not([hidden])')
-  && perf.STYLES.includes('body[data-dsh-motion-smooth][' + 'data-dsh-motion-render-perf' + '] [data-step-process]:not([hidden])'))
-check('long-chat CSS uses browser-remembered auto intrinsic sizes',
-  perf.STYLES.includes('contain-intrinsic-block-size: auto 120px') && perf.STYLES.includes('contain-intrinsic-block-size: auto 48px'))
+const longChatScope = 'body[data-dsh-motion-smooth][' + 'data-dsh-motion-render-perf' + '] '
+check('long-chat CSS skips off-screen top-level flow rows behind the longChatRender mark',
+  perf.STYLES.includes(longChatScope + '[data-chat-flow] [data-chat-flow-key]:not([hidden])'))
+check('long-chat CSS never nests skips inside process bodies or running host folds',
+  perf.STYLES.includes(longChatScope + '[data-step-process-body] [data-chat-flow-key]') && perf.STYLES.includes('content-visibility: visible'))
+check('long-chat CSS uses browser-remembered auto intrinsic size',
+  perf.STYLES.includes('contain-intrinsic-block-size: auto 120px'))
 check('long-chat CSS leaves no JS row/chunk pin selectors', !perf.STYLES.includes('[data-dsh-motion-row]') && !perf.STYLES.includes('[data-dsh-motion-chunk]'))
 check('background-parking rules and dead trajectory rule are removed', !perf.STYLES.includes('data-dsh-motion-parked') && !perf.STYLES.includes('data-dsh-motion-traj-static'))
 check('the table theme never uses :has()', !perf.MD_THEME.includes(':has('))
@@ -367,76 +369,6 @@ check('the stylesheet has no :has() left', !perf.STYLES.includes(':has('))
 check('a DSH settings section is registered for this plugin', artifact.includes("id: 'dsh-chat-smooth'") && artifact.includes('label: () => label'))
 
 {
-  clearBody()
-  document.hidden = false
-  const flow = new FakeElement('div'); flow.setAttribute('data-chat-flow', '')
-  const img = new FakeElement('img')
-  const eager = new FakeElement('img'); eager.setAttribute('loading', 'eager'); eager.setAttribute('decoding', 'sync')
-  const video = new FakeElement('video'); video.paused = true; video.pauseCalls = 0; video.pause = function () { this.pauseCalls += 1; this.paused = true }
-  const outside = new FakeElement('img')
-  flow.appendChild(img); flow.appendChild(eager); flow.appendChild(video)
-  body.appendChild(flow); body.appendChild(outside)
-  const stopMedia = perf.createLazyMedia()
-  check('a chat image gains loading=lazy', img.getAttribute('loading') === 'lazy', String(img.getAttribute('loading')))
-  check('a chat image gains decoding=async', img.getAttribute('decoding') === 'async', String(img.getAttribute('decoding')))
-  check('a chat video prefetches metadata only', video.getAttribute('preload') === 'metadata', String(video.getAttribute('preload')))
-  check('host-set eager/sync attributes are left alone', eager.getAttribute('loading') === 'eager' && eager.getAttribute('decoding') === 'sync' && !eager.hasAttribute('data-dsh-motion-lazy-media'))
-  check('images outside the chat flow are not touched', outside.getAttribute('loading') === null)
-  video.paused = false
-  document.hidden = true
-  fireDocument('visibilitychange')
-  check('hiding the page pauses the chat video', video.paused === true && video.pauseCalls === 1, 'paused=' + video.paused + ' calls=' + video.pauseCalls)
-  document.hidden = false
-  fireDocument('visibilitychange')
-  stopMedia()
-  check('media teardown restores every written attribute exactly', img.getAttribute('loading') === null && img.getAttribute('decoding') === null && video.getAttribute('preload') === null && img.getAttribute('data-dsh-motion-lazy-media') === null)
-  check('media teardown keeps the host-set attributes', eager.getAttribute('loading') === 'eager' && eager.getAttribute('decoding') === 'sync')
-  check('media teardown removes the visibility listener', (documentListeners.get('visibilitychange') ?? new Set()).size === 0, String((documentListeners.get('visibilitychange') ?? new Set()).size))
-  outside.remove()
-}
-// lazyMedia non-destructive restore, WeakMap lifetime and media-only scheduling
-{
-  clearBody()
-  document.hidden = false
-  const flow = new FakeElement('div'); flow.setAttribute('data-chat-flow', '')
-  const img = new FakeElement('img')
-  const vid = new FakeElement('video')
-  const untouched = new FakeElement('img'); untouched.setAttribute('loading', 'lazy'); untouched.setAttribute('decoding', 'sync')
-  flow.appendChild(img); flow.appendChild(vid); flow.appendChild(untouched); body.appendChild(flow)
-  const stopMedia = perf.createLazyMedia()
-  // Host later changes loading to eager and video preload to none on its own:
-  img.setAttribute('loading', 'eager')
-  vid.setAttribute('preload', 'none')
-  stopMedia()
-  check('teardown does not overwrite a host change made after our write', img.getAttribute('loading') === 'eager' && vid.getAttribute('preload') === 'none', img.getAttribute('loading') + '/' + vid.getAttribute('preload'))
-  check('teardown still restores attributes the host left untouched', img.getAttribute('decoding') === null && img.hasAttribute('data-dsh-motion-lazy-media') === false && vid.hasAttribute('data-dsh-motion-lazy-media') === false)
-  // Detached media is not swept and does not throw on a second start/stop:
-  const detached = new FakeElement('img')
-  flow.appendChild(detached)
-  const stopMedia2 = perf.createLazyMedia()
-  detached.remove()
-  stopMedia2()
-  check('detached media is left alone at teardown and keeps no marker', detached.getAttribute('loading') === 'lazy')
-  // Text-only childList additions must NOT schedule a whole-chat media query:
-  const origQueryAll = document.querySelectorAll
-  let mediaQueries = 0
-  document.querySelectorAll = (sel) => { if (typeof sel === 'string' && sel.includes('video')) mediaQueries += 1; return origQueryAll(sel) }
-  try {
-    const stopScan = perf.createLazyMedia()
-    mediaQueries = 0 // ignore the initial install scan
-    const span = new FakeElement('span')
-    fireMutation({ type: 'childList', target: flow, addedNodes: [span], removedNodes: [] })
-    await sleep(700)
-    check('text-only childList mutations trigger no full-chat media query', mediaQueries === 0, 'mediaQueries=' + mediaQueries)
-    const wrap = new FakeElement('div'); const lateImg = new FakeElement('img'); wrap.appendChild(lateImg)
-    flow.appendChild(wrap)
-    fireMutation({ type: 'childList', target: flow, addedNodes: [wrap], removedNodes: [] })
-    await sleep(700)
-    check('an added subtree containing an image is scanned and configured', lateImg.getAttribute('loading') === 'lazy', 'loading=' + lateImg.getAttribute('loading'))
-    stopScan()
-  } finally {
-    document.querySelectorAll = origQueryAll
-  }
   // takeFreshEcho with a matcher leaves non-matching echoes available
   clearBody()
   const col = new FakeElement('div'); col.setAttribute('data-chat-flow', '')
@@ -498,12 +430,9 @@ check('a DSH settings section is registered for this plugin', artifact.includes(
   check('Antigravity composer CSS leaves model-menu width to the host',
     !css.includes('min-width: min(300px') && !css.includes('max-width: min(420px') && !css.includes('width: min(300px') && !css.includes('width: fit-content'),
     'the 240px host settings menu must stay inside the conversation column')
-  const anchorRuleStart = css.lastIndexOf('body[data-dsh-motion-smooth][data-dsh-motion-ag-composer]', css.indexOf('left: max(12px, anchor(left));'))
-  const anchorSelector = anchorRuleStart < 0 ? '' : css.slice(anchorRuleStart, css.indexOf('{', anchorRuleStart))
-  check('Antigravity composer CSS anchors root, model and effort panes to one trigger edge',
-    anchorRuleStart >= 0 && anchorSelector.includes('[data-model-menu]') && !anchorSelector.includes('_settingsMenu')
-      && css.includes('justify-self: safe start;'),
-    'same left edge and bottom anchor for every pane')
+  check('Antigravity composer CSS leaves model-menu placement to the host (rc.5 anchor() and 0.4 position-area)',
+    !css.includes('left: max(12px, anchor(left));') && !css.includes('justify-self: safe start;'),
+    'no positioning override on [data-model-menu]')
   check('Antigravity composer CSS stays scoped to the plugin body marks',
     css.includes('body[data-dsh-motion-smooth][data-dsh-motion-ag-composer]')
       && css.includes(":not([data-conversation-variant='embedded'] *)"),
