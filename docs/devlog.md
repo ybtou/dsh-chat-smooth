@@ -11,6 +11,53 @@
 **跟随按钮避让任务列表（上游 `d81a38f`）。** `vendor/src/features/chat-follow/follow-tail.ts` 读取卡片最近的输入区栈并在 `bottom` 计算中取卡片顶部与栈顶部较小值；`chat-follow.ts` 在测量结果里跟踪该栈并用 `observeSize` 监听尺寸变化，变化时调用调度器（本插件无整页 scheduler 时直接调用 follow 句柄的 `reposition('resize')`）。本地以 DSH 0.3.0-rc.5 的 `ConversationContent.tsx` 中 `[data-composer-seat]` 结构为栈选择器（`COMPOSER_STACK_SELECTOR`），不依赖主题自写的 `data-dsh-claude-part` 标记。
 
 **rc.5 适配与验证。** 新增 `scripts/check-rc5.mjs` 并接入 `npm run verify`，覆盖：rc.5 `pwsh` 省略 `description` 的精确文案与 `code` loader 状态、各工具活动到六态的映射、corner-dots 六态关键帧/状态转场/静态减少动态模式、`chat-follow` 对 `[data-composer-seat]` 栈顶的测量、新许可与 manifest 范围。构建产物：`vendor/bundle.js` 267721 字节、30 个片段、`client.js` 663744 字节、`API_VERSION = '0.3.5-ci.10'`。`npm run check` 通过；`npm run verify` 353 项全部通过（`check-perf` 的折叠断言更新为 120ms 下限/100px 绘制高度，并新增滚动锚定持有与释放断言）；`npm run smoke` 通过；`git diff --check` 通过。**未重启真实 DSH 进程做人工观察**；刷新后请在真实对话页确认等待行 corner-dots 可见并按工具切换、长披露折叠期间滚动位置稳定、任务列表出现时回到底部按钮位于整组输入区之上。文档同步更新 README、DETAIL、vendor/NOTICE 与本文件，版本升至 `0.3.5-ci.10`。
+## 2026-12-24 · 合并 `dsh-c2ef0bb9-4426` 到 `ci` 并修复 Markdown 行内闭合整段全亮
+
+**合并。** 将 `8aa2a00`（模块精简、纯 CSS `longChatRender`、宿主端与 vendor 修复、动效修复）合入 `ci`，保留 `ci` 的 rc.5 同步与 corner-dots 等待行；版本线维持 `0.3.9-ci.1`。
+
+**揭示修复。** `src/70-reveal-scan.js` 非追加批次统一按拼接后的全文做 `commonHead`/`commonTail`，修复行内代码/加粗闭合切分文本节点且尾节点同时增长时 entry-wise 前后缀坍塌、误删排队 run 导致开头整段突然全亮（无头 Edge 实测单帧跳变 243 字 → 20–21 字）；`src/71-reveal.js` 淡入节奏未改。
+## 2026-12-24 · 回退逐字符淡入引擎至 `HEAD`（0.3.8）原版实现
+
+**回退原因。** 前轮对 `src/70-reveal-scan.js` 与 `src/71-reveal.js` 的改写在真机使用中出现「一次直接揭示一大块文本」：中间版本将 `CHAT_REVEAL_MIN_FADE_MS` 抬到 180ms、`fadeMs` 固定为 360ms，且一帧多字的 `bornAt` 按 `spanMs / taken1` 压缩（例如追赶一帧 40 字只跨十几毫秒，远小于一档 `360/16 = 22.5ms` 的宽度），导致整批字符落进同一高亮档位一起变亮。按用户要求「改成之前的」，将 `src/70-reveal-scan.js` 与 `src/71-reveal.js` 逐字节恢复为 `HEAD`（`3e59f86`，git blob `af87c72` / `f91f2d3`）。
+
+**保留项。** 其余已完成的改动保持不变：模块精简与纯 CSS `longChatRender`、宿主端公式缓存 LRU/报错缓存/ETag 304 与归档/扫描修复、vendor 侧 i18n/handback/stream-slide/列缓存修复、`30-bus.js` 丢订阅与 quiet 过滤修复、动效切会话/折叠卸载/尾部恢复/`lazyMedia` 修复。
+
+**测试同步。** `scripts/check-reveal-mixed.mjs` 改为断言恢复后的原版契约：33ms 最短淡入下限、增量扫描与全量扫描排队逐字一致、新字在绘制前被 pending highlight 覆盖、追赶一帧的 40 字按 `fadeMs/16`（2.06ms）逐字间隔展开且 `fadeMs` 压到 33ms 下限、3000 字整块分 102 帧排空而非一次亮起，以及保留的 `30-bus` 两项回归。
+
+**验证。** `npm run build`、`npm run check`、`npm run verify`（exit 0，279 条 `ok` 及全部套件通过）与 `npm run smoke` 通过。未重启真实 DSH 进程人工观察。
+## 2026-12-24 · 长文本与代码/Markdown 混合淡入的开销、帧率与追赶优化（分支 `dsh-c2ef0bb9-4426`）
+
+**扫描索引与 diff 开销（`src/70-reveal-scan.js`）。** 保留纯尾节点追加快路径；新增 `extendRevealTail`（只在末尾追加新元素/段落/行 span 时只遍历新增子树，不整容器重建）与 `refreshRevealCharacterData`（非尾部 token 的纯 characterData 批次只刷新受影响节点的索引与后续 start 偏移，不再遍历 DOM）。非追加的前后缀比较在节点身份变化时回退到文本 `commonHead`/`commonTail`，不再因节点切分把 prefix 截成 0；`commonHead`/`commonTail` 改为 1024 字符块原生比较加块内二分，避免长文本逐 `charCodeAt` 扫描。`appendRevealSnapshot` 不再在每次追加时拼接整条已缓存全文。逐字建 run 去掉 `slice`/`trim` 字符串分配，改码元索引加 `isRevealSpace`；`reconcileRevealRuns` 用 LCS `newOfOld` 映射原位保留未变字符的 run 与 `bornAt`（纯重切/未变文本直接跳过 LCS），代码高亮重切或行内拆节点不再把淡入中的字丢成全亮或重淡。折叠静默 `foldQuietUntil` 改用 `performance.now()` 墙钟，修复空闲冻结 `state.clock` 导致恢复输出时静默期永不到期、字符直接全亮跳出。
+
+**绘制、样式表与配速（`src/71-reveal.js`）。** 颜色规则样式表在真 CSSOM 下用 `insertRule` 只追加新增颜色规则，不再每出现一种新语法颜色就重写整张 `textContent` 触发全部标记元素样式失效（无 `sheet` 的假 DOM 回退原文本方式）。段合并用已知 `endIndex` 调 `blankBetween` 跳过逐 run 二分查找；`onRecords` 按批次缓存 `container` 与 `inProcess`，不再每条 mutation 重复 `closest(PROCESS_BODY)`。配速方面，取字预算 `earned`、`perFrame` cap 与 `catchupCap` 统一按本帧实际推进的 `frameMs`（`slice`）计算，50ms 掉帧不再因 32ms 封顶只赚到 64% 的字；所有 `liveRuns` 共享固定 `fadeMs`（`CHAT_REVEAL_MS`）且 `bornAt` 按 `stampAt` 严格单调递增，追赶时后字不会比前字更亮。
+
+**共享总线（`src/30-bus.js`）。** 修复 `drain` 先 `shift()` 后按 8ms 预算 break 导致本批剩余订阅者永久漏收；超预算批次保留游标留队首，下轮继续。修复 `isQuietRecord` 对 Element target 提前返回导致纯 quiet `childList` 插入过滤失效。
+
+**测试与基准。** 新增 `scripts/check-reveal-mixed.mjs`（接入 `verify`）、`scripts/bench-reveal-mixed.mjs`（`bench:mixed`）、`scripts/bench-reveal-pacing.mjs`（`bench:pacing`）与可选真浏览器探针 `scripts/probe-browser-reveal.mjs`（本机 Edge/Chrome CDP，不进默认 verify）。
+
+**验证。** `npm run build`、`npm run check`、`npm run verify`、`npm run smoke` 通过；`git diff --check` 通过。新 `check-reveal-mixed` 在 HEAD 基线 `client.js` 上 10 项失败、在当前构建全过（含 20ms/50ms 掉帧追赶、重切 liveRuns 保留、折叠静默恢复、bus 漏订阅与 quiet 过滤）。Node 混合基准：代码块反复重切 scan+cover 约 217ms→53ms、大表格后接正文约 75ms→19ms、行内 Markdown 约 43ms→13ms，且四场景丢失排队字符与丢失淡入中字符均由基线的 1241/549、9363/7211 降为 **0**；pacing 基准全场景相邻顺序逆序为 **0**（基线 3–14），80 cps + 55ms 长帧尾排空 908ms→543ms，200 字开场追到 15% 以下 232ms→182ms。真机无头 Edge（CDP `Performance` + rAF）：1x CPU 最长单帧 42.1ms→19.4–23.3ms、`Highlight.add` 次数约 34.4k→16.2k（-53%）、step highlight 峰值 range 333→26–27；4x CPU 降速下最长单帧约 232ms→134–176ms、`Highlight.add` 减少约 41%。未重启真实 DSH 进程做人工观察；真机刷新或硬刷新后建议在长代码块+正文混合输出与卡顿场景下确认手感。
+
+## 2026-12-23 · 发布 `0.3.8` 正式版（`main`，合入 `dev` d1dda6a）
+
+- Antigravity 底栏输入框外观：`src/99-antigravity-composer.js`，默认开 `antigravityComposer`，颜色接宿主 `--dsw-*` token。
+- 水波纹字符背景：`vendor/src/features/home-ripple/`，默认开 `rippleBackground`，磨砂模糊层。
+- 公式渲染缓存：`lib/render-perf.js`，20000 条 LRU；侧栏悬停预览拦截：`src/100-hover-guard.js`，默认开 `hoverPreviewGuard`。
+- 折叠动画恢复为优化前版本：`src/84-fold.js`，ease-out + 固定 16.7ms 停顿补偿。
+- 版本由 `0.3.8-dev.1` 去掉预发布后缀得到 `0.3.8`，lockfile 与 README 徽章同步。
+- 校验：check / build / verify（318 项）/ smoke 全绿；真机表现以用户实测为准。
+
+## 2026-12-21 · 合并 `ci` 进 `dev`：Antigravity 底栏、水波纹背景、折叠回退、公式缓存与悬停拦截（`0.3.8-dev.1`）
+
+**合并**：`ci` 上 4 个提交（`8a0be02` → `aaf86ca`）合入 `dev`，基数 `24dcee9`，`--no-ff`。各提交自身的记录见下面 `ci` 的 4 条；本条只记合并本身。
+
+- `8a0be02`：迁入 Antigravity 底栏输入框外观（`99-antigravity-composer.js`，+596 行），颜色全接宿主 `--dsw-*` token，不带上游主题；默认开 `antigravityComposer`。
+- `530e9f7`：展开折叠动画恢复为优化前版本（`84-fold.js`，ease-out + 固定 16.7ms 停顿补偿），保留宿主作用域与弹层修正。
+- `ce29f8e`：移植上游水波纹字符背景并覆盖对话页（`home-ripple` 6 个文件 + `home-ripple.css`，磨砂模糊层、深浅主题 token、默认开 `rippleBackground`）。
+- `aaf86ca`：迁入公式渲染缓存（`lib/render-perf.js` 包装 `clientModules.fetchBundle`，20000 条 LRU）与侧栏悬停预览拦截（`100-hover-guard.js`，捕获阶段拦 `pointerover`）；默认开 `hoverPreviewGuard`。
+- 版本 `0.3.8-dev.1`：冲突处原为 `0.3.6-dev.1` 与 `0.3.5-ci.9`，按用户指定的 `0.3.8` 基数定；lockfile 用 `npm install --package-lock-only` 同步，README 徽章用基版本 `0.3.8`。
+- 冲突只在 `README.md`、`package.json`、`package-lock.json` 与本文件，源码 24 个文件自动合入。
+
+**验证**：check / build / verify / smoke 全绿；真机表现以用户实测为准。
 
 ## 2026-12-19 · 迁入公式渲染缓存与侧栏悬停预览拦截（`0.3.5-ci.9`）
 
@@ -62,6 +109,23 @@
 
 **验证。** `npm run build`（vendor 252103 字节、29 片段、client.js 647571 字节、`API_VERSION = '0.3.5-ci.6'`）→ `npm run check` → `npm run verify` 295 项全过（新增 12 项：9 项样式 token／宿主选择器／作用域／菜单宽度／统一锚点与挂载卸载，3 项偏好重载）→ `npm run smoke` 全过，`git diff --check` 通过。无头 Chromium 探针加载最终产物与模拟 DSH 宿主 DOM：用一个故意区别于上游配色的宿主 token 集验证浅色卡片 `rgb(250, 240, 200)`、发送键 `rgb(10, 80, 160)`、焦点环 `rgb(50, 120, 220)`；切到 `body[data-ds-dark-theme]` 后变为 `rgb(40, 40, 44)`、`rgb(230, 230, 240)`、托盘 `rgb(28, 28, 32)`；卡片圆角 18px、附件 36px、发送键 30px、停止符号 10px、工具栏顺序 10/20/30/35/60/70/80/90、菜单内边距 6px 均生效；关闭开关后样式节点与标记消失、卡片圆角回到 0px，重新打开恢复。**未做真机人工观察**；刷新后请在 DSH 浅色与深色主题下分别检查欢迎页托盘、已有附件、运行中停止键与模型菜单，确认没有与宿主或其他插件样式相撞。
 
+## 2026-12-21 · 发布 `0.3.7` 正式版（`main`，合入 `dev` 24dcee9）
+
+- 迁移上游等待动画：`wait-loader.ts` 按读阶段驱动，扫光与状态贴合模型输出。
+- 发送飞行读阶段优化：`83-send-flight.js`、`82-send-morph.js` 的快照/落点按阶段对齐；`30-bus.js` 订阅批次选择调整。
+- 版本由 `0.3.6-dev.1` 去掉预发布后缀得到 `0.3.7`，lockfile 与 README 徽章同步。
+- 校验：check / build / verify / smoke 全绿；真机表现以用户实测为准。
+
+## 2026-12-19 · 合并 `ci` 进 `dev`：等待动画与发送飞行读阶段优化（版本仍 `0.3.6-dev.1`）
+
+- 迁移上游等待动画：`wait-loader.ts` 按读阶段驱动，等待行扫光与状态更贴合模型输出。
+- 发送飞行读阶段优化：`83-send-flight.js` 与 `82-send-morph.js` 的快照/落点按阶段对齐。
+- `30-bus.js` 订阅批次选择小幅调整，减少等待/飞行期间的无效派发。
+- 版本不变：冲突处原为 `0.3.6-dev.1` 与 `0.3.5-ci.5`，保留 dev 的 `0.3.6-dev.1`；README 徽章仍为 `0.3.6`。
+- 冲突只在 `README.md`、`package.json`、`package-lock.json` 与本文件，源码 4 个文件自动合入。
+
+**验证**：check / build / verify / smoke 全绿；真机表现以用户实测为准。
+
 ## 2026-12-18 · 迁移上游近期性能修复（`0.3.5-ci.5`）
 
 对照上游 `Nwflower/dsh-claude-style` 至 `a0f0219` 的近期提交（主要是 #604–#607 及其后续修复），逐项核对本地 `vendor/src` 与自有实现后，只迁移与本插件有关且能落地的部分。
@@ -77,6 +141,28 @@
 **未迁移及原因。** #604 的 host 缓存/轮询限制对应上游 host 的 usage 轮询与静态文件统计，本插件 host 只有按请求扫描/归档，没有同类轮询；#606 的 `reasoning-stream` 与 effort/home-ripple/mascot 在本地没有对应特性；#607 的 `composer-markdown` / `composer` / `responsive` 与 `message-fold` 本地没有对应实现（自有发送动效与折叠已按上面第 2 条优化）；#619 的 `session-disposal` 是上游宿主会话服务修复，本插件归档只做目录移动并调用 `workspaceRegistry`，不承载宿主删除服务；#620 / #614 仅涉及输入区草稿与响应式布局。
 
 **验证。** `npm run build`（vendor 252103 字节、28 片段、client.js 618406 字节、`API_VERSION = '0.3.5-ci.5'`）→ `npm run check` → `npm run verify` 283 项全过 → `npm run smoke` 全过，`git diff --check` 通过。**未做真机人工观察**；刷新后需确认等待动画交接不再累积已完成的动画、发送飞行正常落位且快速连发不叠加帧循环。
+
+## 2026-12-19 · 发布 `0.3.6` 正式版（`main`，合入 `dev` 22a0250）
+
+- 揭示引擎：修复输出停顿，平滑逐字节奏。
+- 折叠展开：优化动画流畅度与宿主作用域判断。
+- 深度适配 DSH `0.3.0-rc.3` 与 `rc.4`；新增 `check-rc4.mjs`。
+- 加入全局 Claude 字体（`98-claude-font.js`）与 CSS 失效修补 / 轻量护航 / 流裁剪 / 维护片段。
+- 媒体按需加载、后台休眠、设置页草稿 + 保存按钮。
+- 版本由 `0.3.6-dev.1` 去掉预发布后缀得到 `0.3.6`，lockfile 同步；README 徽章已为 `0.3.6`。
+- 校验：check / build / verify（283 项）/ smoke 全绿；真机表现以用户实测为准。
+
+## 2026-12-17 · 合并 `ci` 进 `dev`：揭示引擎停顿、折叠流畅度、rc.4 适配与全局字体（`0.3.6-dev.1`）
+
+- 揭示引擎：修复输出停顿、平滑逐字节奏；扩充 `check-reveal.mjs`（+98 行）。
+- 折叠展开：优化动画流畅度；扩充 `check-perf.mjs`（+162 行）。
+- 深度适配 DSH `0.3.0-rc.3` 与 `rc.4`；新增 `scripts/check-rc4.mjs`（160 行）。
+- 加入全局 Claude 字体：新增 `src/98-claude-font.js`（113 行）与 `vendor/NOTICE.md` 归属说明。
+- 扩充 `check-prefs.mjs`、`91-settings.js`、`turn-activity.ts`；`35-idle` / `40-dom` / `89-session-gate` 小修。
+- 版本：冲突原为 `0.3.5-dev.1` 与 `0.3.5-ci.4`，按用户指定的 `0.3.6` 基数定为 `0.3.6-dev.1`；lockfile 与 README 徽章同步。
+- 冲突只在 `README.md`、`package.json`、`package-lock.json` 与本文件，源码 36 个文件自动合入。
+
+**验证**：check / build / verify / smoke 全绿；真机表现待用户实测。
 
 ## 2026-12-17 · 仅修复揭示引擎的停顿（`0.3.5-ci.4`）
 
@@ -126,6 +212,17 @@
 
 **版本。** 按用户要求把版本线从 `0.3.3-ci.12` 抬到 `0.3.5-ci.1`（沿用 `x.y.z-<branch>.N`，`ci` 分支内序号重新从 1 起算）；`package.json`、`package-lock.json`、README 徽章与构建产物 `client.js` 的 `API_VERSION` 同步。
 
+## 2026-12-17 · 合并 `ci` 进 `dev`：CSS 失效修补与轻量护航；版本线抬到 `0.3.5`（`0.3.5-dev.1`）
+
+- 迁移 CSS 失效修补与轻量护航能力并适配 rc.3（`8cdcfe0`）。
+- 新增宿主半边 `lib/archiver.js`、`lib/config-store.js`、`lib/host.js`、`lib/scanner.js`。
+- 新增浏览器片段 `94-css-defuse.js`、`95-light-guard-css.js`、`96-stream-trim.js`、`97-maintenance.js`，并扩充 `91-settings.js`。
+- 新增 `scripts/check-host.mjs`（87 行），扩充 `check-perf.mjs`、`check-rc3.mjs`。
+- 版本 `0.3.5-dev.1`：冲突处原为 `0.3.4-dev.1` 与 `0.3.3-ci.11`，按用户指定的新基数定；lockfile 同步，README 徽章用基版本 `0.3.5`。
+- 冲突只在 `README.md`、`package.json`、`package-lock.json` 与本文件，源码 20 个文件自动合入。
+
+**验证**：check / build / verify / smoke 全绿；真机表现以用户实测为准。
+
 ## 2026-12-17 · 迁移 CSS 失效修补与轻量护航能力（`0.3.3-ci.11`）
 
 用户要求把 dsh-perf-freeze 的 CSS 失效修补，以及 dsh-light-guard 的 `[data-chat-turn]` / `[data-step-process]` 离屏、流窗口裁剪、冷归档、体检迁入本插件；只在 `ci` 分支工作，避免与现有动效和长对话助手冲突。
@@ -137,6 +234,30 @@
 **验证。** `npm run build`（27 个片段）→ `npm run check` → `npm run verify` → `npm run smoke`。新增 `scripts/check-host.mjs`（临时 DSH_HOME 真实目录：体检、归档预览/执行/列表/还原、路径穿越拒绝、路由注册与扫描响应）与 `check-perf.mjs` 的 CSS 失效改写/恢复、离屏规则挂载/卸载、流裁剪钳制/裁剪/卸载测试。
 
 **rc.3 核对与冲突处理。** 直接读取运行中 `app.asar`：`SessionEventStream` 仍继承 `RemoteJournalStream`，`follow()` 产出 `opened`（`page.records`）、`notification`、`entry`，`readPage()` 返回 `{ records, hasMore }`，与包装器一致；`dsh-client-ui-renderer` 给样式表写 `data-path`，theme / settings-general 的三条规则仍在，CSS 失效修补可命中；`[data-chat-turn]` 出现在 `ChatGroupSeat` 与嵌套的 `ChatNodeSeat`，`[data-step-process]` 在 `ChatGroupSeat`，离屏规则排除 `[hidden]` 祖先与 `[data-dsh-motion-row]` 及其后代，避免与 `86-long-chat.js` 的实测钉高嵌套；宿主 `connection.fetch.register`、`workspaceRegistry.attachSession/detachSession` 仍可用。流裁剪在 `dsh-lag-guard` 或 `dsh-light-guard` 已打补丁时让位，卸载按原属性描述符恢复 `follow`/`readPage`；宿主路由与存储使用独立的 `dsh-chat-smooth` 前缀。
+
+## 2026-12-17 · 发布 `0.3.4` 正式版（`main`，合入 `c56d6b1`）
+
+- 合入 `dev` 的 `c56d6b1`：媒体按需加载（`testLazyMedia`）、后台休眠（`testBackgroundSleep`）、设置页草稿 + 保存按钮。
+- 全面适配 DSH `0.3.0-rc.3`；新增 `check-rc3.mjs` 与 `check-prefs.mjs` 校验。
+- 版本由 `0.3.4-dev.1` 去掉预发布后缀得到 `0.3.4`，lockfile 用 `npm install --package-lock-only` 同步，README 徽章改为 `0.3.4`。
+- 校验：check / build / verify（192 项）/ smoke 全绿；真机表现以用户实测为准。
+- 合并冲突只在 `README.md`、`package.json`、`package-lock.json` 与本文件四个元数据文件，源码自动合入。
+
+## 2026-12-17 · 合并 `ci` 进 `dev`：媒体按需加载、后台休眠与 rc.3 适配（`0.3.4-dev.1`）
+
+**合并**：`ci` 的 2 个提交（`35135f4`、`1ffa86d`）合入 `dev`，基数 `d178135`，`--no-ff`。源码全部自动合并；
+冲突只在 `README.md`、`package.json`、`package-lock.json` 与本文件四个元数据文件。
+
+- **设置页**：改为草稿 + 保存按钮；开关重载后生效，`reducedMotion` 持久化修复（`35135f4`）。
+- **媒体按需加载**：新增 `src/92-lazy-media.js`——图片 `loading=lazy` / `decoding=async`、视频 `preload=metadata`，合并为 `testLazyMedia` 实验开关。
+- **后台休眠**：新增 `src/93-background-sleep.js`——页面隐藏 45 秒后停用观察器、清空 resource timing，合并为 `testBackgroundSleep` 实验开关。
+- **rc.3 适配**：全面对齐 DSH `0.3.0-rc.3`；新增 `scripts/check-rc3.mjs`（116 行）与 `scripts/check-prefs.mjs`（329 行）。
+- **未移植**：上游设置面板、冷归档、Host 路由、代码块限高；`content-visibility` 与已有的 `testRenderPerf` 重叠。逐项归属见 README「鸣谢」新增的两段。
+
+**版本**：`0.3.4-dev.1`（`dev` 分支基数 `0.3.4` + `-dev.1`）。冲突处原为 `0.3.4-dev.1` 与 `0.3.3-ci.10`，
+前者保留；lockfile 用 `npm install --package-lock-only` 同步，README 徽章用基版本 `0.3.4`，以 `package.json` 为准。
+
+**验证**：check / build / verify / smoke 全绿；真机表现以用户实测为准。
 
 ## 2026-12-17 · 全面适配 DSH 0.3.0-rc.3（`0.3.3-ci.10`）
 
@@ -185,6 +306,20 @@
 修复：`reducedMotion` 现在和其他开关一样写入 localStorage；系统偏好改为缓存的 `systemReduced`，`motionReduced()` 返回 `systemReduced || prefs.reducedMotion`，因此系统偏好仍是下限（不会覆盖用户选择），body 的 reduced 标记也改用 `motionReduced()`；`reset()` 恢复默认值即可。
 
 **验证。** `scripts/check-prefs.mjs` 共 39 项全过：每个动效开关关→重载停、开→重载起；messageEnter 两值持久化；性能助手与其实验门控（含 body 属性）关/开重载行为；reducedMotion 开→重载全停、关→重载全起；系统偏好只作下限不写存储。已把该脚本接入 `npm run verify`。
+
+## 2026-12-16 · 合并 `ci` 进 `dev`：长对话渲染优化、设置页与性能助手；版本线抬到 `0.3.4`（**合并提交**，`0.3.4-dev.1`）
+
+**合并**：`ci` 上 6 个提交（`20df350` → `3aac0fc`，`0.3.3-ci.2`–`ci.9` 之间的后续改动）合入 `dev`，
+基数 `2566afc`，`--no-ff`。各提交自身的记录见下面 `ci` 的 6 条；本条只记合并本身。
+
+**版本**：基数 `0.3.3` → `0.3.4`，按 `dev` 分支规则写成 `0.3.4-dev.1`。冲突处原为
+`0.3.3-dev.1` 与 `0.3.3-ci.9`，合并时按用户指定的新基数定，lockfile 用 `npm install --package-lock-only` 同步。
+README 徽章同步为基版本 `0.3.4`（不带预发布后缀，以 `package.json` 为准）。
+
+**冲突**：`README.md`、`package.json`、`package-lock.json`、本文件四处；源码 33 个文件全部自动合入。
+本文件里 `ci` 的 6 条记录在前（更新在上），`dev` 独有、`ci` 没有的上次合并记录保留在它们之后。
+
+**验证。** 在仓库根跑 `check` / `build` / `verify` / `smoke` 全绿；真机表现以用户实测为准。
 
 ## 2026-12-16 · 修复设置页开关圆点定位与过渡（`0.3.3-ci.9`）
 
@@ -271,6 +406,36 @@
 
 **验证。** `npm run build` / `check` / `verify`（37 + 7 + 12 + 4 = 60 项）全过。
 
+## 2026-12-15 · 建立 `main` 正式分支并发布 `0.3.3`（正式版）
+
+按用户要求新建 `main` 作为正式版分支并设为 GitHub 默认分支，稳定性 `main` > `dev` > `ci`。
+
+- 从 `dev` 的 `2566afc` 切出 `main`，`package.json` 版本去掉预发布后缀：`0.3.3-dev.1` → `0.3.3`（正式发布规则）；`package-lock.json` 用 `npm install --package-lock-only` 同步；README 版本徽章改为 `0.3.3`。
+- README 新增「分支」一节，写明三分支定位与稳定性顺序。
+- 推送 `origin main` 并将仓库默认分支改为 `main`。
+
+**验证。** 在 `main` 上 `npm run build` / `check` / `verify` / `smoke` 全过。
+
+## 2026-12-15 · 第四次合并 `ci` 进 `dev`：上游移植、跟随、揭示清理与仓库根重构（**合并提交**，`0.3.3-dev.1`）
+
+**合并**：`ci` 上 8 个提交（`3038ea0` → `6536a0a`，`0.3.3-ci.2`–`ci.6`）合入 `dev`，基数 `7977c95`，`--no-ff`。
+各提交自身的记录见下面 `ci` 的 8 条；本条只记合并本身。
+
+**冲突与解决。**
+
+- **仓库根重构两边各做了一次**（`dev` `f11b2bb`、`ci` `6536a0a`，同一目的、独立提交）。合入后取 `ci` 的树：
+  仓库根即插件包本体（`src/`、`vendor/`、`scripts/`、`package.json`、`docs/DETAIL.md`、`locale/` 等都在根），
+  `docs/devlog.md`、`README.md`、`LICENSE` 也在根；`AGENTS.md` 两边都已删除。`dev` 侧那条重复的重构记录不再单列。
+- **`LICENSE` 的 rename/rename**：`ci` 在 `885da58` 新增了根 `LICENSE`（包自身的 MIT 许可），`dev` 把 `vendor/LICENSE`
+  从 `dsh-chat-smooth/vendor/` 移到根 `vendor/`。两份文件内容不同，git 的重命名检测误配成同一文件。
+  解决：**两份都保留**——根 `LICENSE` 是包的许可，`vendor/LICENSE` 是移植来源的许可。
+- **版本号**：`package.json` / `package-lock.json` 取本分支的 `0.3.3-dev.1`（`ci` 侧是 `0.3.3-ci.6`）；`ci` 带来的
+  `"license": "MIT"` 与 `verify` 三项链（`check-reveal` + `check-tail-restore` + `check-stream-arrival`）保留。
+  lockfile 用 `npm install --package-lock-only` 同步。
+- **`README.md`**：只有版本徽章冲突，取 `0.3.3-dev.1` 与 `package.json` 一致，其余自动合入。
+- **本文件**：`ci` 的 8 条记录在前（最新在上），`dev` 独有、`ci` 从未有过的「第三次合并 `ci` 进 `dev`」记录保留在它们之后。
+
+**验证。** 在仓库根跑 `check` / `build` / `verify` / `smoke` 全绿，产物 `API_VERSION` 为 `0.3.3-dev.1`。真机表现以用户实测为准。
 
 ## 2026-12-15 · 仓库根改为插件包本体（`0.3.3-ci.6`，公开发布结构）
 
@@ -364,6 +529,20 @@
 
 **未验证。** 没有刷新真实 DSH 页面，也没有真机帧率/手感数据。下一步由用户刷新（profile junction 已指向 `ci/dsh-chat-smooth`）实测：流式正文、带语法高亮代码块、结束后贴底与切换会话。
 
+## 2026-12-14 · 第三次合并 `ci` 进 `dev`：README（**合并提交**，版本仍 `0.3.3-dev.1`）
+
+**合并**：`ci` 上 `7977c95`（新增 `dsh-chat-smooth/README.md`，交代与两个上游项目的归属）合入 `dev`。
+`ci` 此前 6 个提交已在上一轮合并中进来，这次只多这一个。冲突只有本文件，源码与 README 自动合并。
+
+**版本**：不变。`ci` 的 README 提交没有动 `package.json`，所以冲突处只有本分支改过的那一侧，
+`0.3.3-dev.1` 原样保留。
+
+**README 徽章**：交给 `ci` 时写的是 `version-0.3.3--ci.1`，那是 ci 分支的标识。`dev` 上改成
+基版本 `0.3.3`，不带预发布后缀——后缀在每个分支各不相同，写死会让每次合并都冲突一次。
+预发布标识以 `package.json` 为准。
+
+**门禁**：check / build / verify / smoke 全绿，产物内 `API_VERSION = '0.3.3-dev.1'`。
+
 ## 2026-12-13 · 补 README，写清与两个上游项目的归属
 
 仓库此前没有 README（根目录只有 `.gitignore` 与 `AGENTS.md`）。新增 `dsh-chat-smooth/README.md`，结构照 `nwflower/dsh-claude-style` 的 README 走：居中标题 + 徽章 → 动效表 → 安装 → 目录结构 → 校验 → 文档 → 许可 → 鸣谢。
@@ -378,6 +557,28 @@
 **许可待定。** 仓库至今没有 `LICENSE`，`package.json` 也没有 `license` 字段，README 只能如实写「未附独立 LICENSE，移植代码沿用上游 MIT」。要立许可需要用户定，未擅自添加。
 
 **验证。** `npm run build` 通过（`client.js` 487857 字节 / 17 片段）；README 内相对链接逐个 `Test-Path` 校验，`docs/devlog.md` 原本指向包内不存在的路径，已改为 `../docs/devlog.md`（它在仓库根）。纯文档改动，不涉及运行时。
+
+## 2026-12-13 · 第二次合并 `ci` 进 `dev`；版本线抬到 `0.3.3`（**合并提交**，`0.3.3-dev.1`）
+
+**合并**：`ci` 上 6 个提交（成员行入场、折叠改动画 body、揭示只画视口内的块、跟随换上游滑动模型、
+删常驻诊断、尾部恢复改事件驱动）合入 `dev`，`--no-ff`，基数 `9a28ef0`。源码全部自动合并，
+冲突只在 `package.json` / `package-lock.json` / 本文件三处元数据。
+
+**版本**：基数 `0.3.1` → `0.3.3`，按 `dev` 分支规则写成 `0.3.3-dev.1`。冲突处原为
+`0.3.1-dev.1` 与 `0.3.3-ci.1`，合并时按本分支规则定，lockfile 用
+`npm install --package-lock-only` 同步。`engines.dsh` 未动。
+
+**为什么直接跳到 0.3.3**：`ci` 侧已把版本线自行抬到 `0.3.3`（`b16a933`），且这批改动包含
+架构级变化（揭示改为只画视口内的块、跟随换成上游滑动模型），不是 `0.3.1` 的补丁。
+
+**净删除**：这批提交净减 208 行——删掉 211 行的常驻滚动诊断（`99-scroll-diag.js`），
+`stream-slide.ts` 从 382 行减到约 100 行。上一轮我在交付里指出的「诊断代码不该随版本出去」
+已由 `6b3f22d` 处理。
+
+**门禁**：check / build / verify / smoke 全绿，产物内 `API_VERSION = '0.3.3-dev.1'`。
+
+**未验证**：合并后的 `dev` 产物没有重跑真机；各条自身的实测结论见下面 `ci` 的记录。
+
 ## 2026-12-13 · 尾部恢复改成事件驱动；版本线抬到 0.3.3（`0.3.3-ci.1`）
 
 这一轮把上一条审查里剩下的三项过了一遍，两项结论要更正，一项真的改了。
@@ -450,6 +651,24 @@
 - 展开无 `fill`、播完即 `cancel()`；折叠用 `fill: forwards` 撑到 `confirmCollapsed()` 确认 body 真的卸载（最多 3 帧）才撤，提前撤会让仍在 DOM 的 body 弹回全高。
 
 **验证。** `npm run check` / `npm run build` / `npm run verify` 全过；`.debug/probe-fold-model.mjs` 模拟宿主 React（点击切换 body 挂载），连跑三次一致：展开 24→346（首帧 40，逐帧上升）、折叠 346→24、结束后 `bodyLeft=false`、无 `data-dsh-motion-rolling` 残留、无内联高度。**真机实测通过。**
+
+## 2026-12-13 · 合并 `ci` 进 `dev`；版本基数升到 `0.3.1`（**合并提交**，`0.3.1-dev.1`）
+
+**合并**：`ci` 上 `ci.3`–`ci.51` 的 14 个提交合入 `dev`（`--no-ff`，基数 `119e833`，两边各自改过
+`package.json` / `package-lock.json` / 本文件，源码全部自动合并）。这 14 个提交的内容见下面各条，
+本次不重述。
+
+**版本**：基数由 `0.3.0` 升到 `0.3.1`，按 `dev` 分支的标识规则写成 `0.3.1-dev.1`。
+冲突处原为 `dev` 的 `0.3.0-dev.18` 与 `ci` 的 `0.3.0-ci.51`，合并时按本分支规则定，
+lockfile 用 `npm install --package-lock-only` 同步。`engines.dsh` 未动，仍是
+`>=0.3.0-alpha.1 <0.4.0-0`。
+
+**为什么升基数**：`ci` 侧这批提交改了淡入模型（真逐字 + 块级淡入）、跟随（纯弹簧）、
+折叠、markdown 主题、成员行进场，是行为变化而不是修 bug，`0.3.0` 的补丁位放不下。
+
+**门禁**：check / build / verify / smoke 全绿，产物内 `API_VERSION = '0.3.1-dev.1'`。
+
+**未验证**：这些改动在 `ci` 上由用户实测过（各条记了结论），但**合并后的 `dev` 产物没有重跑真机**。
 
 ## 2026-12-13 · 成员行出现时淡入（`0.3.0-ci.51`）
 
@@ -1232,6 +1451,22 @@ offset 代表「宿主已经写过的某个位置」，去掉它而不同时移�
 **根因**：对块来说「慢速逐字」和「不积压」不可兼得。块字符数由标记决定，不是模型一个个写的；
 一帧只渲染一次，同帧取走的字符视觉上必然同档。把每帧数量压小只是把「一帧齐亮」换成「长时间积压」。
 该版源码已 `git checkout` 回退，记录保留以免再试一遍。
+
+## 2026-12-12 · 合并 `ci` 进 `dev` 后，版本标识改回本分支的（**本次提交**，`0.3.0-dev.18`）
+
+**背景**：`ci` 快进合进 `dev`（`119e833`），`dev` 因此带着 `0.3.0-ci.2`。快进不产生新提交，
+也就没有机会重新定版本号，版本标识与所在分支对不上。按 AGENTS.md，标识由分支决定：
+`dev` → `-dev.N`。
+
+**改了什么**：版本 `0.3.0-ci.2` → `0.3.0-dev.18`（`dev` 上一次是 `0.3.0-dev.17`，在 `6dc5d13`）。
+lockfile 用 `npm install --package-lock-only` 同步，产物重建。**没有改任何源码，
+也没有改 `engines.dsh`**——范围仍是合并带来的 `>=0.3.0-alpha.1 <0.4.0-0`。
+
+**合并本身**：快进，无合并提交。`dev` 与 `ci` 的代码在此之前完全一致，区别只在版本标识。
+
+**门禁**：check / build / verify / smoke 全绿，产物内 `API_VERSION = '0.3.0-dev.18'`。
+
+**未验证**：没有在真实页面跑过。合并带来的范围变更在 rc1 上的核对是静态的，见下面 ci 那条。
 
 ## 2026-12-12 · 适配范围收到 0.3.0：`0.3.0-alpha.1`–`0.3.0`，不再声明 0.2.x（**已提交**，`0.3.0-ci.2`，**未在真实页面实测**）
 

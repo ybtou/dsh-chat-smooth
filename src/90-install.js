@@ -72,12 +72,7 @@ function installMotion(ctx) {
     if (motionReduced()) body.setAttribute(MOTION_ATTR, 'reduced')
     else body.removeAttribute(MOTION_ATTR)
   }
-  const syncRenderPerfMark = () => {
-    if (prefs.testRenderPerf) body.setAttribute(RENDER_PERF_ATTR, "")
-    else body.removeAttribute(RENDER_PERF_ATTR)
-  }
   syncMotionMark()
-  syncRenderPerfMark()
 
   const stopStyles = mountStylesheet()
   const stopSettingsStyles = mountSettingsStyles()
@@ -93,18 +88,9 @@ function installMotion(ctx) {
   /** The object the flight publishes its entrance answer on, and the copied features publish their handles on. */
   const ui = {}
 
-  // The fold's roll is what tells the follow to stand down while a row opens or closes.
-  // Without it a height change reads to the follow as content growth and the slide moves the
-  // column the roll is already moving.
-  const stopFold = motionReduced() ? () => {} : createFoldGlide(ui)
-
   // The host swaps the scroll container when an answer finishes; the new one starts at the top
   // and its own restore lands well short of the end. This puts it back where the reader was.
   const stopTailRestore = createTailRestore()
-
-  // A process member row arrives with a short fade and a small rise, so it reads as written
-  // rather than as a flash beside the characters still fading in.
-  const stopMemberEnter = motionReduced() ? () => {} : createMemberEnter(ui)
 
   // The fence and table theme, ported from upstream's typography sheet: a frame, a
   // monospaced weight, and the chip. It is not a motion, so reduced motion leaves it
@@ -114,6 +100,9 @@ function installMotion(ctx) {
   // Rows outside the viewport stop being painted, which is the one real saving a long
   // conversation has: a stream still moves every row below its insertion point through
 
+  // Fold glide and member enter are motions too: keep them in the reconciled map so
+  // toggling reducedMotion live (or a system media change) stops and restarts them,
+  // not only a page reload.
   const wants = {
     smoothFollow: () => readPrefs().smoothFollow && !motionReduced(),
     charFade: () => readPrefs().charFade && !motionReduced(),
@@ -121,6 +110,8 @@ function installMotion(ctx) {
     caretFollow: () => readPrefs().caretFollow && !motionReduced(),
     rowFade: () => readPrefs().rowFade && !motionReduced(),
     messageEnter: () => !motionReduced(),
+    fold: () => !motionReduced(),
+    memberEnter: () => !motionReduced(),
   }
 
   const start = {
@@ -153,47 +144,34 @@ function installMotion(ctx) {
     messageEnter() {
       return installMessageSend(ui)
     },
+    fold() {
+      return createFoldGlide(ui)
+    },
+    memberEnter() {
+      return createMemberEnter(ui)
+    },
   }
 
-  /** True while the background-sleep experiment has parked the long-chat helper. */
-  let deepAsleep = false
-  /** Set at teardown so a parked helper waking up never reinstalls anything. */
-  let disposing = false
-  /** Park and wake the helper a hidden page no longer needs. */
-  const backgroundSleepStart = () => createBackgroundSleep(
-    () => { deepAsleep = true; if (!disposing) reconcileExtras() },
-    () => { deepAsleep = false; if (!disposing) reconcileExtras() },
-  )
-
   // Non-motion helpers, each switched by its own preference and never gated by
-  // the reader's animation choice: skipping off-screen layout, coalescing a
-  // sidebar store publish, loading media on demand and parking a hidden page
-  // are not animations.
+  // the reader's animation choice. Long-chat render saving is pure CSS driven
+  // by one body mark (the browser remembers sizes via auto); it owns no JS
+  // observer, timer or height cache.
   const extraStart = {
-    longChatRender: () => createLongChatRender(),
-    sessionListGate: () => createSessionListGate(ctx),
+    longChatRender: () => {
+      body.setAttribute(RENDER_PERF_ATTR, '')
+      return () => body.removeAttribute(RENDER_PERF_ATTR)
+    },
     lazyMedia: () => createLazyMedia(),
-    backgroundSleep: () => backgroundSleepStart(),
-    cssDefuse: () => createCssDefuse(),
-    lightGuardCss: () => createLightGuardCss(),
-    streamTrim: () => createStreamTrim(),
     claudeFont: () => createClaudeFonts(),
     antigravityComposer: () => createAntigravityComposer(),
     rippleBackground: () => __DSH_CHAT_SMOOTH_VENDOR__.installRipple(),
-    hoverPreviewGuard: () => createHoverPreviewGuard(),
   }
   const extraWants = {
-    longChatRender: () => readPrefs().testRenderPerf && readPrefs().longChatRender && !deepAsleep,
-    sessionListGate: () => readPrefs().testPerfBoost && readPrefs().sessionListGate,
-    lazyMedia: () => readPrefs().testLazyMedia,
-    backgroundSleep: () => readPrefs().testBackgroundSleep,
-    cssDefuse: () => readPrefs().cssDefuse,
-    lightGuardCss: () => readPrefs().lightGuardCss,
-    streamTrim: () => readPrefs().streamTrim,
+    longChatRender: () => readPrefs().longChatRender,
+    lazyMedia: () => readPrefs().lazyMedia,
     claudeFont: () => readPrefs().claudeFont,
     antigravityComposer: () => readPrefs().antigravityComposer,
     rippleBackground: () => readPrefs().rippleBackground,
-    hoverPreviewGuard: () => readPrefs().hoverPreviewGuard,
   }
   const reconcileExtras = () => {
     for (const [name, stop] of Array.from(extras)) {
@@ -226,7 +204,6 @@ function installMotion(ctx) {
 
   const stopPrefs = subscribePrefs(() => {
     syncMotionMark()
-    syncRenderPerfMark()
     reconcile()
     reconcileExtras()
   })
@@ -235,7 +212,6 @@ function installMotion(ctx) {
   const onMedia = () => {
     refreshSystemReduced()
     syncMotionMark()
-    syncRenderPerfMark()
     reconcile()
     reconcileExtras()
   }
@@ -254,13 +230,11 @@ function installMotion(ctx) {
     reset: () => writePrefs({ ...DEFAULT_PREFS }),
     motions: () => Array.from(running.keys()),
     extras: () => Array.from(extras.keys()),
-    stream: () => streamTrimStats(),
     version: API_VERSION,
   }
   globalThis.__DSH_CHAT_SMOOTH__ = api
 
   return () => {
-    disposing = true
     if (media !== null) media.removeEventListener('change', onMedia)
     stopPrefs()
     for (const [name, stop] of Array.from(running)) {
@@ -278,9 +252,7 @@ function installMotion(ctx) {
     stopSettings()
     stopSettingsStyles()
     stopStyles()
-    stopFold()
     stopTailRestore()
-    stopMemberEnter()
     stopMarkdownTheme()
     stopVendorStyles()
     stopVendorPrefs()

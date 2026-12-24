@@ -35,6 +35,10 @@ const FOLD_BUSY_GRACE_MS = 50
 /** A row the host is itself collapsing/revealing, and controls that open popups rather than folds. */
 const FOLD_HOST_MOTION = '[data-chat-motion="collapse"], [data-chat-motion="reveal"]'
 const FOLD_POPUP = '[aria-haspopup]'
+/** A frame gap past this is a stall, and its excess time is taken back. */
+const FOLD_STALL_GAP_MS = 25
+/** Nominal frame length, the time a stall is measured against. */
+const FOLD_FRAME_MS = 16.7
 /** An intent older than this is no longer trustworthy: no layout change followed it. */
 const FOLD_INTENT_TTL_MS = 500
 /** Frames to wait at most for the host to take the collapse before the hold is withdrawn. */
@@ -120,6 +124,9 @@ function createFoldGlide(ui) {
   let stopConfirm = null
   /** Active rolls per scroller while scroll anchoring is suspended for their height animation. */
   const scrollHolds = new WeakMap()
+  let disposed = false
+  /** Every active roll's own cleanup (animation cancel, clip restore, loop/timer stop), run once. */
+  const activeRolls = new Set()
 
   const isBusy = () => performance.now() < busyUntil
   const markBusy = (duration = FOLD_ROLL_MS) => {
@@ -148,10 +155,77 @@ function createFoldGlide(ui) {
     }
   }
 
-  /** Replace a waiting loop with the next one. */
-  const replace = (current, next) => {
-    if (current !== null) current()
-    return next
+  /**
+   * Register one roll's live resources. Returns { cleanup, markDone }:
+   * cleanup runs at most once (called on natural completion via markDone, or
+   * on teardown), cancelling the animation/loops/timers and restoring clip.
+   */
+  const trackRoll = (animation, restoreOnce, extraStops) => {
+    let cleaned = false
+    const cleanups = []
+    const runCleanups = () => {
+      for (const fn of cleanups.splice(0)) { try { fn() } catch { /* already gone */ } }
+    }
+    const cleanup = () => {
+      if (cleaned) return
+      cleaned = true
+      activeRolls.delete(cleanup)
+      animation.onfinish = null
+      try { animation.cancel() } catch { /* already gone */ }
+      runCleanups()
+      restoreOnce()
+    }
+    cleanup.markDone = () => {
+      if (cleaned) return false
+      cleaned = true
+      activeRolls.delete(cleanup)
+      runCleanups()
+      return true
+    }
+    cleanup.addStop = (fn) => {
+      if (cleaned) { fn(); return }
+      cleanups.push(fn)
+    }
+    for (const fn of extraStops || []) if (fn !== null) cleanup.addStop(fn)
+    activeRolls.add(cleanup)
+    return cleanup
+  }
+
+  /**
+   * Hold a roll through main-thread stalls: a late frame carries its pre-stall timestamp, so the
+   * gap shows up on the frame after it, and the animation would cover the whole stall in one step.
+   */
+  const holdThroughStalls = (animation) => {
+    let lastFrameAt = 0
+    let lastTime = 0
+    let stopped = false
+    let cancel = null
+    const timeOf = () => {
+      const time = animation.currentTime
+      return typeof time === 'number' ? time : 0
+    }
+    const look = (now) => {
+      cancel = null
+      if (stopped || animation.playState !== 'running') return
+      const gap = lastFrameAt === 0 ? 0 : now - lastFrameAt
+      if (gap > FOLD_STALL_GAP_MS) {
+        const resumeAt = lastTime + FOLD_FRAME_MS
+        const skipped = timeOf() - resumeAt
+        if (skipped > 0) {
+          animation.currentTime = resumeAt
+          busyUntil += skipped
+        }
+      }
+      lastFrameAt = now
+      lastTime = timeOf()
+      cancel = requestFrame({ write: look })
+    }
+    cancel = requestFrame({ write: look })
+    return () => {
+      stopped = true
+      if (cancel !== null) cancel()
+      cancel = null
+    }
   }
 
   /** How much of this element the reader can see, cropped to the viewport and clipping ancestors. */
@@ -172,16 +246,30 @@ function createFoldGlide(ui) {
    * `border-box` matters: a body with padding would otherwise add that padding on top of every
    * animated height and move twice.
    */
+  const clips = new Map()
   const beginClip = (element) => {
-    const previousOverflow = element.style.overflow
-    const previousBoxSizing = element.style.boxSizing
+    let shared = clips.get(element)
+    if (shared === undefined) {
+      shared = { count: 0, overflow: element.style.overflow, boxSizing: element.style.boxSizing }
+      clips.set(element, shared)
+    }
+    shared.count += 1
     element.style.overflow = 'hidden'
     element.style.boxSizing = 'border-box'
     element.setAttribute(FOLD_ROLLING_ATTR, '')
     const releaseScroll = holdScroll(element)
+    let undone = false
     return () => {
-      element.style.overflow = previousOverflow
-      element.style.boxSizing = previousBoxSizing
+      if (undone) return
+      undone = true
+      shared.count -= 1
+      // Only the last overlapping roll on a still-mounted element restores the
+      // original inline styles; a body the host has already removed must drop
+      // its clip marks at once even if a stale opening roll is still ticking.
+      if (shared.count > 0 && element.isConnected !== false) return
+      if (clips.get(element) === shared) clips.delete(element)
+      element.style.overflow = shared.overflow
+      element.style.boxSizing = shared.boxSizing
       element.removeAttribute(FOLD_ROLLING_ATTR)
       releaseScroll()
     }
@@ -215,14 +303,16 @@ function createFoldGlide(ui) {
 
   /** Hand a press back to the host, through this module's own capture listener. */
   const replay = (control) => {
+    if (disposed) { shutting = false; return }
     shutting = false
     replaying = true
     try { control.click() } finally { replaying = false }
-    flushQueued()
+    if (!disposed) flushQueued()
   }
 
   /** Press the click held during a roll, once that roll has let go. */
   function flushQueued() {
+    if (disposed) { queued = null; return }
     const target = queued
     queued = null
     if (!(target instanceof HTMLElement) || !target.isConnected) return
@@ -251,10 +341,14 @@ function createFoldGlide(ui) {
         ],
       { duration, easing: 'ease-out' },
     )
+    let restored = false
+    const restoreOnce = () => { if (!restored) { restored = true; restore() } }
+    const roll = trackRoll(growing, restoreOnce, [holdThroughStalls(growing)])
     // No fill: the body's own height is the end state, so cancelling cannot move it.
     growing.onfinish = () => {
+      if (!roll.markDone()) return
       growing.cancel()
-      restore()
+      restoreOnce()
     }
   }
 
@@ -271,7 +365,9 @@ function createFoldGlide(ui) {
     const travel = Math.max(floor, visibleReach(target))
     const duration = foldRollMs(travel - floor)
     markBusy(duration)
-    const release = window.setTimeout(() => {
+    let release = window.setTimeout(() => {
+      release = 0
+      if (disposed) return
       shutting = false
       flushQueued()
     }, duration + FOLD_ROLL_BACKSTOP_MS)
@@ -286,18 +382,26 @@ function createFoldGlide(ui) {
         ],
       { duration, easing: 'ease-out', fill: 'forwards' },
     )
+    let restored = false
+    const restoreOnce = () => { if (!restored) { restored = true; restore() } }
+    const roll = trackRoll(shrinking, restoreOnce, [holdThroughStalls(shrinking)])
+    roll.addStop(() => { if (release !== 0) window.clearTimeout(release); release = 0 })
     shrinking.onfinish = () => {
-      window.clearTimeout(release)
+      if (disposed) return
+      if (release !== 0) { window.clearTimeout(release); release = 0 }
       replay(control)
-      stopConfirm = replace(stopConfirm, confirmCollapsed(collapsed, () => {
+      if (disposed) return
+      const stopConfirmLoop = confirmCollapsed(collapsed, () => {
+        if (!roll.markDone()) return
         shrinking.cancel()
-        restore()
-      }))
+        restoreOnce()
+      })
+      roll.addStop(stopConfirmLoop)
     }
   }
 
   const onClick = (event) => {
-    if (replaying) return
+    if (disposed || replaying) return
     const target = event.target
     if (!(target instanceof Element)) return
     if (target.closest(DOM.CHAT_FLOW) === null) return
@@ -358,6 +462,7 @@ function createFoldGlide(ui) {
 
   /** The host committed: if an opening was waiting for this body, roll it out now. */
   const onRecords = () => {
+    if (disposed) { intent = null; return }
     const current = intent
     intent = null
     if (current === null) return
@@ -385,14 +490,17 @@ function createFoldGlide(ui) {
   ui.chatFold = { isBusy }
 
   return () => {
+    disposed = true
     delete ui.chatFold
     document.removeEventListener('click', onClick, true)
     stopWatch()
-    if (stopConfirm !== null) stopConfirm()
-    stopConfirm = null
+    for (const cleanup of Array.from(activeRolls)) cleanup()
+    activeRolls.clear()
+    clips.clear()
     intent = null
     queued = null
     shutting = false
+    replaying = false
     busyUntil = 0
   }
 }

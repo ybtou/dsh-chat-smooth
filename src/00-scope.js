@@ -60,32 +60,16 @@ const DEFAULT_PREFS = {
   caretFollow: true,
   /** A transcript row fades in as it arrives, and fades out before it leaves. */
   rowFade: true,
-  /** Long conversations: off-screen rows, reasoning blocks and code blocks skip layout and paint. */
+  /** Long conversations: pure CSS content-visibility skips off-screen turns and tool step groups. */
   longChatRender: true,
-  /** Session list: projection-only store updates are coalesced to at most one a second. */
-  sessionListGate: true,
-  /** Test: the 9416233 perf-boost migration set, currently just the session-list gate. */
-  testPerfBoost: true,
-  /** Test: the aa84736 render-cache/CV migration set, covering long-chat and :has() removal. */
-  testRenderPerf: true,
-  /** Test: qingzhou M6 + perf-doctor lazyMedia — chat images/videos load on demand and hidden videos pause. */
-  testLazyMedia: true,
-  /** Test: qingzhou deep sleep + perf-doctor pauseHidden — park our animations and helper after the page hides. */
-  testBackgroundSleep: true,
-  /** Test: dsh-perf-freeze — defuse host CSS rules that amplify one class change into a tree-wide restyle. */
-  cssDefuse: true,
-  /** Test: dsh-light-guard — skip layout and paint for off-screen chat turns and tool step groups. */
-  lightGuardCss: true,
-  /** Test: dsh-light-guard — clamp the loaded history window and trim oversized display payloads. */
-  streamTrim: true,
+  /** Chat images/videos load on demand and hidden videos pause. */
+  lazyMedia: true,
   /** Global Claude typeface preset: UI sans, prose serif, code mono; OFL look-alikes ship with the bundle. */
   claudeFont: true,
   /** Antigravity-style composer skin (embedded from DawnFz/dsh-antigravity-theme): double-bezel card, tray, toolbar order, send/stop controls. */
   antigravityComposer: true,
   /** Ripple glyph background (ported from nwflower/dsh-claude-style home-ripple): live on the hero and active conversation pages. */
   rippleBackground: true,
-  /** Sidebar hover preview guard (ported from liyolin/dsh-we-scroll-guard): skip HoverCard previews on sidebar rows to avoid repeated geometry reads. */
-  hoverPreviewGuard: true,
   /** The reader's own reduced-motion choice; the system setting is a separate floor. */
   reducedMotion: false,
 }

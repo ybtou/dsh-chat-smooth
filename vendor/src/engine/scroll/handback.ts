@@ -9,7 +9,7 @@ const FOLLOW_LOOK_INTERVAL_MS = 100
 export interface HandBackOptions {
   /** Asked before every look; the hand-back gives up where it reads false. */
   stillWanted?: () => boolean
-  /** Runs once the round is over, whether the follow came back or the looks ran out. */
+  /** Runs once the round is over, whether the follow came back or the looks ran out; not called when cancelled. */
   onSettled?: () => void
 }
 
@@ -22,6 +22,7 @@ export function createFollowHandBack(ownerGeneration: () => number) {
     const generation = ownerGeneration()
     const stillWanted = () => generation === ownerGeneration() && (options?.stillWanted?.() ?? true)
     const onSettled = options?.onSettled ?? null
+    if (!stillWanted()) return
     const scroller = conversationScroller()
     if (scroller === null) {
       if (onSettled !== null) onSettled()
@@ -39,18 +40,26 @@ export function createFollowHandBack(ownerGeneration: () => number) {
       return
     }
     let rounds = 0
+    let timer: number | null = null
+    const cancel = () => {
+      if (timer !== null) window.clearTimeout(timer)
+      timer = null
+    }
     const look = () => {
-      if (!stillWanted() || rounds >= FOLLOW_LOOK_ROUNDS) {
+      timer = null
+      if (!stillWanted()) return
+      if (rounds >= FOLLOW_LOOK_ROUNDS) {
         if (onSettled !== null) onSettled()
         return
       }
-      rounds += 1
       // A position still easing is not one to press over: the host's own jump
       // would drop the ease before its curve had carried the position anywhere.
+      // Easing looks do not spend the button checks' rounds.
       if (isScrollEasing(scroller)) {
-        window.setTimeout(look, FOLLOW_LOOK_INTERVAL_MS)
+        timer = window.setTimeout(look, FOLLOW_LOOK_INTERVAL_MS)
         return
       }
+      rounds += 1
       // A pinned position does not mean the follow is back: the settlement may
       // switch it off a beat later, and after that only the button brings it
       // back. The button stands on the page only while the follow is off, so
@@ -61,8 +70,9 @@ export function createFollowHandBack(ownerGeneration: () => number) {
         if (onSettled !== null) onSettled()
         return
       }
-      window.setTimeout(look, FOLLOW_LOOK_INTERVAL_MS)
+      timer = window.setTimeout(look, FOLLOW_LOOK_INTERVAL_MS)
     }
-    window.setTimeout(look, FOLLOW_LOOK_INTERVAL_MS)
+    timer = window.setTimeout(look, FOLLOW_LOOK_INTERVAL_MS)
+    return cancel
   }
 }
