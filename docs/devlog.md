@@ -1,5 +1,26 @@
 # devlog
 
+## 2026-12-24 · 回退逐字符淡入引擎至 `HEAD`（0.3.8）原版实现
+
+**回退原因。** 前轮对 `src/70-reveal-scan.js` 与 `src/71-reveal.js` 的改写在真机使用中出现「一次直接揭示一大块文本」：中间版本将 `CHAT_REVEAL_MIN_FADE_MS` 抬到 180ms、`fadeMs` 固定为 360ms，且一帧多字的 `bornAt` 按 `spanMs / taken1` 压缩（例如追赶一帧 40 字只跨十几毫秒，远小于一档 `360/16 = 22.5ms` 的宽度），导致整批字符落进同一高亮档位一起变亮。按用户要求「改成之前的」，将 `src/70-reveal-scan.js` 与 `src/71-reveal.js` 逐字节恢复为 `HEAD`（`3e59f86`，git blob `af87c72` / `f91f2d3`）。
+
+**保留项。** 其余已完成的改动保持不变：模块精简与纯 CSS `longChatRender`、宿主端公式缓存 LRU/报错缓存/ETag 304 与归档/扫描修复、vendor 侧 i18n/handback/stream-slide/列缓存修复、`30-bus.js` 丢订阅与 quiet 过滤修复、动效切会话/折叠卸载/尾部恢复/`lazyMedia` 修复。
+
+**测试同步。** `scripts/check-reveal-mixed.mjs` 改为断言恢复后的原版契约：33ms 最短淡入下限、增量扫描与全量扫描排队逐字一致、新字在绘制前被 pending highlight 覆盖、追赶一帧的 40 字按 `fadeMs/16`（2.06ms）逐字间隔展开且 `fadeMs` 压到 33ms 下限、3000 字整块分 102 帧排空而非一次亮起，以及保留的 `30-bus` 两项回归。
+
+**验证。** `npm run build`、`npm run check`、`npm run verify`（exit 0，279 条 `ok` 及全部套件通过）与 `npm run smoke` 通过。未重启真实 DSH 进程人工观察。
+## 2026-12-24 · 长文本与代码/Markdown 混合淡入的开销、帧率与追赶优化（分支 `dsh-c2ef0bb9-4426`）
+
+**扫描索引与 diff 开销（`src/70-reveal-scan.js`）。** 保留纯尾节点追加快路径；新增 `extendRevealTail`（只在末尾追加新元素/段落/行 span 时只遍历新增子树，不整容器重建）与 `refreshRevealCharacterData`（非尾部 token 的纯 characterData 批次只刷新受影响节点的索引与后续 start 偏移，不再遍历 DOM）。非追加的前后缀比较在节点身份变化时回退到文本 `commonHead`/`commonTail`，不再因节点切分把 prefix 截成 0；`commonHead`/`commonTail` 改为 1024 字符块原生比较加块内二分，避免长文本逐 `charCodeAt` 扫描。`appendRevealSnapshot` 不再在每次追加时拼接整条已缓存全文。逐字建 run 去掉 `slice`/`trim` 字符串分配，改码元索引加 `isRevealSpace`；`reconcileRevealRuns` 用 LCS `newOfOld` 映射原位保留未变字符的 run 与 `bornAt`（纯重切/未变文本直接跳过 LCS），代码高亮重切或行内拆节点不再把淡入中的字丢成全亮或重淡。折叠静默 `foldQuietUntil` 改用 `performance.now()` 墙钟，修复空闲冻结 `state.clock` 导致恢复输出时静默期永不到期、字符直接全亮跳出。
+
+**绘制、样式表与配速（`src/71-reveal.js`）。** 颜色规则样式表在真 CSSOM 下用 `insertRule` 只追加新增颜色规则，不再每出现一种新语法颜色就重写整张 `textContent` 触发全部标记元素样式失效（无 `sheet` 的假 DOM 回退原文本方式）。段合并用已知 `endIndex` 调 `blankBetween` 跳过逐 run 二分查找；`onRecords` 按批次缓存 `container` 与 `inProcess`，不再每条 mutation 重复 `closest(PROCESS_BODY)`。配速方面，取字预算 `earned`、`perFrame` cap 与 `catchupCap` 统一按本帧实际推进的 `frameMs`（`slice`）计算，50ms 掉帧不再因 32ms 封顶只赚到 64% 的字；所有 `liveRuns` 共享固定 `fadeMs`（`CHAT_REVEAL_MS`）且 `bornAt` 按 `stampAt` 严格单调递增，追赶时后字不会比前字更亮。
+
+**共享总线（`src/30-bus.js`）。** 修复 `drain` 先 `shift()` 后按 8ms 预算 break 导致本批剩余订阅者永久漏收；超预算批次保留游标留队首，下轮继续。修复 `isQuietRecord` 对 Element target 提前返回导致纯 quiet `childList` 插入过滤失效。
+
+**测试与基准。** 新增 `scripts/check-reveal-mixed.mjs`（接入 `verify`）、`scripts/bench-reveal-mixed.mjs`（`bench:mixed`）、`scripts/bench-reveal-pacing.mjs`（`bench:pacing`）与可选真浏览器探针 `scripts/probe-browser-reveal.mjs`（本机 Edge/Chrome CDP，不进默认 verify）。
+
+**验证。** `npm run build`、`npm run check`、`npm run verify`、`npm run smoke` 通过；`git diff --check` 通过。新 `check-reveal-mixed` 在 HEAD 基线 `client.js` 上 10 项失败、在当前构建全过（含 20ms/50ms 掉帧追赶、重切 liveRuns 保留、折叠静默恢复、bus 漏订阅与 quiet 过滤）。Node 混合基准：代码块反复重切 scan+cover 约 217ms→53ms、大表格后接正文约 75ms→19ms、行内 Markdown 约 43ms→13ms，且四场景丢失排队字符与丢失淡入中字符均由基线的 1241/549、9363/7211 降为 **0**；pacing 基准全场景相邻顺序逆序为 **0**（基线 3–14），80 cps + 55ms 长帧尾排空 908ms→543ms，200 字开场追到 15% 以下 232ms→182ms。真机无头 Edge（CDP `Performance` + rAF）：1x CPU 最长单帧 42.1ms→19.4–23.3ms、`Highlight.add` 次数约 34.4k→16.2k（-53%）、step highlight 峰值 range 333→26–27；4x CPU 降速下最长单帧约 232ms→134–176ms、`Highlight.add` 减少约 41%。未重启真实 DSH 进程做人工观察；真机刷新或硬刷新后建议在长代码块+正文混合输出与卡顿场景下确认手感。
+
 ## 2026-12-23 · 发布 `0.3.8` 正式版（`main`，合入 `dev` d1dda6a）
 
 - Antigravity 底栏输入框外观：`src/99-antigravity-composer.js`，默认开 `antigravityComposer`，颜色接宿主 `--dsw-*` token。

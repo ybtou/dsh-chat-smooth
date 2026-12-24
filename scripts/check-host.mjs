@@ -5,9 +5,10 @@
 import { mkdtemp, mkdir, writeFile, utimes, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { Script } from 'node:vm'
 import { previewArchive, runArchive, listArchive, restoreArchive, ARCHIVE_DIRNAME } from '../lib/archiver.js'
-import { runFullScan, readSessionMeta } from '../lib/scanner.js'
-import { resolveDshHome, readConfig } from '../lib/config-store.js'
+import { runFullScan, readSessionMeta, scanSessions, scanProfileEnvironment, profileCandidateNames } from '../lib/scanner.js'
+import { resolveDshHome, readConfig, configFilePath } from '../lib/config-store.js'
 import { registerRoutes, ROUTE_PREFIX, FONT_FILES, OPTIONAL_WEBFONTS } from '../lib/host.js'
 import { patchMathRenderer, wrapClientModules, MATH_CACHE_MARKER } from '../lib/render-perf.js'
 
@@ -17,6 +18,23 @@ const check = (label, ok, detail = '') => {
   if (!ok) failures += 1
 }
 const exists = async (p) => { try { await stat(p); return true } catch { return false } }
+const compiles = (code) => { try { new Script(code); return true } catch { return false } }
+const makeMathHarness = (code, renderToString) => {
+  const sandbox = {}
+  let katexCalls = 0
+  const fn = new Function(
+    'katex', 'DOMParser', 'domToReact', 'jsx', 'react_jsx_runtime', 'globalThis',
+    code + '\nreturn renderTexToReact;',
+  )(
+    { renderToString: (...args) => { katexCalls += 1; return renderToString(...args) } },
+    class Parser { constructor() { this.body = { childNodes: [{ nodeType: 3, textContent: 'math' }] } } parseFromString() { return this } },
+    (node) => ({ node }),
+    { jsx: (type, props) => ({ type, props }) },
+    { jsx: (type, props) => ({ type, props }) },
+    sandbox,
+  )
+  return { fn, sandbox, calls: () => katexCalls }
+}
 
 const home = await mkdtemp(path.join(tmpdir(), 'dsh-chat-smooth-host-'))
 try {
@@ -40,6 +58,28 @@ try {
   check('health scan counts both sessions', report.sessions.totalCount === 2, JSON.stringify(report.sessions))
   check('health scan reports storage totals', report.storages.totalFiles >= 1 && typeof report.storages.totalMB === 'number', JSON.stringify(report.storages))
   check('health scan returns warnings array', Array.isArray(report.warnings))
+
+  const scanNormal = await scanSessions(home)
+  const scanEarly = await scanSessions('relative/not-absolute')
+  check('scanner normal and early-return branches share top-level and bucket keys',
+    JSON.stringify(Object.keys(scanNormal).sort()) === JSON.stringify(Object.keys(scanEarly).sort()) &&
+    JSON.stringify(Object.keys(scanNormal.buckets).sort()) === JSON.stringify(Object.keys(scanEarly.buckets).sort()) &&
+    typeof scanNormal.totalBytes === 'number' && typeof scanEarly.totalBytes === 'number' &&
+    Array.isArray(scanNormal.topHeavy) && Array.isArray(scanNormal.topLargest) &&
+    scanNormal.buckets.between7And30d !== undefined && scanEarly.buckets.between7And30d !== undefined,
+    JSON.stringify({ normal: Object.keys(scanNormal).sort(), early: Object.keys(scanEarly).sort() }))
+
+  const profHome = path.join(home, 'profile-env-home')
+  await mkdir(path.join(profHome, 'profiles', 'desktop'), { recursive: true })
+  await mkdir(path.join(profHome, 'profiles', 'custom-prof'), { recursive: true })
+  await writeFile(path.join(profHome, 'profiles', 'desktop', 'package.json'), JSON.stringify({ name: 'desktop' }))
+  await writeFile(path.join(profHome, 'profiles', 'custom-prof', 'package.json'), JSON.stringify({ name: 'custom-prof' }))
+  const profDefault = await scanProfileEnvironment(profHome, { env: {} })
+  const profEnv = await scanProfileEnvironment(profHome, { env: { DSH_PROFILE: 'custom-prof' } })
+  check('profile environment prefers DSH_PROFILE and falls back to desktop',
+    profDefault.profileName === 'desktop' && profEnv.profileName === 'custom-prof' &&
+    profileCandidateNames({ DSH_PROFILE: 'web' })[0] === 'web' && profileCandidateNames({ DSH_PROFILE: ' ' })[0] === 'desktop',
+    JSON.stringify({ default: profDefault.profileName, env: profEnv.profileName }))
 
   const preview = await previewArchive(home, { minAgeDays: 30, exemptSessions: [] })
   check('archive preview selects only the old session', preview.ok === true && preview.selectedCount === 1 && preview.items[0].sessionId === 'sess-old', JSON.stringify(preview.items))
@@ -65,6 +105,51 @@ try {
   const after = await listArchive(home)
   check('archive index is empty after restore', after.totalCount === 0, JSON.stringify(after))
 
+  const atomicHome = path.join(home, 'atomic-home')
+  const failSrc = path.join(atomicHome, 'sessions', 'ws-a', 'sess-fail')
+  const failDst = path.join(atomicHome, ARCHIVE_DIRNAME, 'ws-a', 'sess-fail')
+  await mkdir(failSrc, { recursive: true })
+  await mkdir(path.dirname(failDst), { recursive: true })
+  await writeFile(path.join(failSrc, 'session.jsonl'), 'keep me\n')
+  await writeFile(path.join(path.dirname(failDst), '..', 'blocker-note'), '')
+  await rm(path.dirname(failDst), { recursive: true, force: true })
+  await writeFile(path.dirname(failDst), 'regular file blocking destination parent directory\n')
+  await utimes(path.join(failSrc, 'session.jsonl'), oldDate, oldDate)
+  await utimes(failSrc, oldDate, oldDate)
+  const detachCalls = []
+  const registryMock = {
+    archivedSessionIds: ['sess-fail'],
+    list() {
+      return [{ id: 'ws-uuid-a', sessionIds: ['sess-fail'], async detachSession(id) { detachCalls.push(['detachSession', id]) } }]
+    },
+    async unarchiveSession(id) { detachCalls.push(['unarchiveSession', id]) },
+  }
+  const failRun = await runArchive(atomicHome, [{ workspace: 'ws-a', sessionId: 'sess-fail' }], { workspaceRegistry: registryMock })
+  check('failed archive move never detaches registry and keeps source on disk',
+    failRun.movedCount === 0 && failRun.failedCount === 1 && failRun.failed[0].reason !== 'already-archived' && detachCalls.length === 0 &&
+    await exists(path.join(failSrc, 'session.jsonl')),
+    JSON.stringify({ failRun, detachCalls }))
+
+  const conc1Src = path.join(atomicHome, 'sessions', 'ws-c1', 'sess-c1')
+  const conc2Src = path.join(atomicHome, 'sessions', 'ws-c2', 'sess-c2')
+  await mkdir(conc1Src, { recursive: true })
+  await mkdir(conc2Src, { recursive: true })
+  await writeFile(path.join(conc1Src, 'session.jsonl'), 'c1\n')
+  await writeFile(path.join(conc2Src, 'session.jsonl'), 'c2\n')
+  await utimes(path.join(conc1Src, 'session.jsonl'), oldDate, oldDate)
+  await utimes(path.join(conc2Src, 'session.jsonl'), oldDate, oldDate)
+  await utimes(conc1Src, oldDate, oldDate)
+  await utimes(conc2Src, oldDate, oldDate)
+  const [concA, concB] = await Promise.all([
+    runArchive(atomicHome, [{ workspace: 'ws-c1', sessionId: 'sess-c1' }], {}),
+    runArchive(atomicHome, [{ workspace: 'ws-c2', sessionId: 'sess-c2' }], {}),
+  ])
+  const concIndex = JSON.parse(await readFile(path.join(atomicHome, 'storages', 'dsh-chat-smooth', 'archive-index.json'), 'utf8'))
+  const concKeys = concIndex.entries.map((e) => e.workspace + '/' + e.sessionId).sort()
+  check('concurrent archive runs both persist in archive-index.json',
+    concA.movedCount === 1 && concB.movedCount === 1 && JSON.stringify(concKeys) === JSON.stringify(['ws-c1/sess-c1', 'ws-c2/sess-c2']),
+    JSON.stringify(concKeys))
+
   const oldEnv = process.env.DSH_HOME
   process.env.DSH_HOME = home
   check('config resolves an explicit DSH_HOME', resolveDshHome(process.env) === path.resolve(home), resolveDshHome(process.env))
@@ -81,6 +166,39 @@ try {
   const response = await scanRoute.fetch(new Request('http://127.0.0.1/api/dsh-chat-smooth/scan'))
   const body = await response.json()
   check('host scan route returns a report', response.status === 200 && body.ok === true && body.report.sessions.totalCount === 2, JSON.stringify(body).slice(0, 160))
+
+  const corruptHome = path.join(home, 'corrupt-cfg-home')
+  const corruptSessDir = path.join(corruptHome, 'sessions', 'ws-cfg', 'sess-cfg')
+  await mkdir(corruptSessDir, { recursive: true })
+  await writeFile(path.join(corruptSessDir, 'session.jsonl'), 'protected session\n')
+  await utimes(path.join(corruptSessDir, 'session.jsonl'), oldDate, oldDate)
+  await utimes(corruptSessDir, oldDate, oldDate)
+  const cfgPath = configFilePath(corruptHome)
+  await mkdir(path.dirname(cfgPath), { recursive: true })
+  await writeFile(cfgPath, '{"version":1,"exemptSessions":["sess-cfg"],')
+  const corruptRead = await readConfig(corruptHome)
+  check('corrupt config file yields readConfig ok:false', corruptRead.ok === false, JSON.stringify(corruptRead))
+  const cfgRoutes = []
+  const disposeCfg = registerRoutes({ fetch: { register(definition) { cfgRoutes.push(definition); return () => {} } } }, () => corruptHome, () => undefined, () => {})
+  const previewRoute = cfgRoutes.find((r) => r.path === ROUTE_PREFIX + '/archive/preview')
+  const runRoute = cfgRoutes.find((r) => r.path === ROUTE_PREFIX + '/archive/run')
+  const previewBad = await previewRoute.fetch(new Request('http://127.0.0.1' + ROUTE_PREFIX + '/archive/preview', { method: 'POST', body: '{}' }))
+  const previewBadJson = await previewBad.json()
+  const runBad = await runRoute.fetch(new Request('http://127.0.0.1' + ROUTE_PREFIX + '/archive/run', { method: 'POST', body: JSON.stringify({ items: [{ workspace: 'ws-cfg', sessionId: 'sess-cfg' }] }) }))
+  const runBadJson = await runBad.json()
+  const corruptDst = path.join(corruptHome, ARCHIVE_DIRNAME, 'ws-cfg', 'sess-cfg')
+  check('corrupt config rejects archive/preview and archive/run with 500 config-invalid',
+    previewBad.status === 500 && previewBadJson.reason === 'config-invalid' && runBad.status === 500 && runBadJson.reason === 'config-invalid',
+    JSON.stringify({ previewBad: previewBad.status, previewBadJson, runBad: runBad.status, runBadJson }))
+  check('corrupt config leaves source session directory untouched on disk', await exists(path.join(corruptSessDir, 'session.jsonl')) && !(await exists(corruptDst)))
+  await rm(cfgPath, { force: true })
+  const runGood = await runRoute.fetch(new Request('http://127.0.0.1' + ROUTE_PREFIX + '/archive/run', { method: 'POST', body: JSON.stringify({ items: [{ workspace: 'ws-cfg', sessionId: 'sess-cfg' }] }) }))
+  const runGoodJson = await runGood.json()
+  check('archive/run works normally after corrupt config is removed (missing config defaults ok)',
+    runGood.status === 200 && runGoodJson.ok === true && runGoodJson.movedCount === 1 && !(await exists(corruptSessDir)) && await exists(corruptDst),
+    JSON.stringify({ status: runGood.status, runGoodJson }))
+  disposeCfg()
+
   const fontRoute = routes.find((route) => route.path === ROUTE_PREFIX + '/fonts/InterVariable.woff2')
   const fontResponse = await fontRoute.fetch(new Request('http://127.0.0.1/api/dsh-chat-smooth/fonts/InterVariable.woff2'))
   const fontBytes = new Uint8Array(await fontResponse.arrayBuffer())
@@ -106,7 +224,7 @@ try {
   ].join('\n')
   const patchedMath = patchMathRenderer(mathFixture)
   check('formula cache patch hits the rc3/rc4 KaTeX React renderer', patchedMath.applied && patchedMath.functionName === 'renderTexToReact' && patchedMath.code.includes(MATH_CACHE_MARKER), patchedMath.reason)
-  check('formula cache patch keeps valid JavaScript and is idempotent', (() => { try { new Function(patchedMath.code); return true } catch { return false } })() && patchMathRenderer(patchedMath.code).reason === 'already-patched')
+  check('formula cache patch keeps valid JavaScript and is idempotent', compiles(patchedMath.code) && patchMathRenderer(patchedMath.code).reason === 'already-patched')
   check('formula cache patch falls back untouched when the anchor is missing', patchMathRenderer('function x(){}').applied === false && patchMathRenderer('function x(){}').code === 'function x(){}')
   let renders = 0
   const mathGlobal = {}
@@ -123,26 +241,97 @@ try {
   const displayMath = mathFn('x^2', true)
   check('formula cache keys display and inline formulas separately', renders === 2 && displayMath !== firstMath && mathGlobal.__DSH_MOTION_MATH_CACHE__.misses === 2)
 
+  const lruPatched = patchMathRenderer(mathFixture, { maxEntries: 2 })
+  const lru = makeMathHarness(lruPatched.code, (v) => `<span>${v}</span>`)
+  lru.fn('A', false)
+  lru.fn('B', false)
+  lru.fn('A', false)
+  lru.fn('C', false)
+  const statsAfterC = { ...lru.sandbox.__DSH_MOTION_MATH_CACHE__ }
+  delete statsAfterC.cache
+  const callsBeforeA = lru.calls()
+  lru.fn('A', false)
+  const aStillHit = lru.calls() === callsBeforeA
+  lru.fn('B', false)
+  const bWasEvicted = lru.calls() === callsBeforeA + 1
+  const lruStats = lru.sandbox.__DSH_MOTION_MATH_CACHE__
+  check('formula cache LRU refreshes hits and evicts the least recently used entry with maxEntries:2',
+    lruPatched.applied && compiles(lruPatched.code) && statsAfterC.max === 2 && statsAfterC.evictions === 1 && aStillHit && bWasEvicted,
+    JSON.stringify({ max: lruStats.max, evictions: lruStats.evictions, hits: lruStats.hits, misses: lruStats.misses, aStillHit, bWasEvicted }))
+
+  const realCatchFixture = 'function renderTexToReact(value,displayMode){let html;try{html=katex.renderToString(value,{displayMode,strict:`ignore`,throwOnError:false})}catch(error){try{html=katex.renderToString(value,{displayMode,strict:`ignore`,throwOnError:false})}catch{return(0,react_jsx_runtime.jsx)(`span`,{className:`katex-error`,style:{color:`#cc0000`},title:String(error),children:value})}}return[...new DOMParser().parseFromString(html,`text/html`).body.childNodes].map(domToReact)}'
+  for (const [label, fixture] of [['fixture', mathFixture], ['real catch(error) shape', realCatchFixture]]) {
+    const errPatched = patchMathRenderer(fixture)
+    const errH = makeMathHarness(errPatched.code, () => { throw new Error('bad latex (unclosed') })
+    const r1 = errH.fn('\\frac{1}{', false)
+    const afterFirst = errH.calls()
+    const r2 = errH.fn('\\frac{1}{', false)
+    const s = errH.sandbox.__DSH_MOTION_MATH_CACHE__
+    check('error formula result is cached and skips KaTeX on second render (' + label + ')',
+      errPatched.applied && compiles(errPatched.code) && afterFirst >= 1 && errH.calls() === afterFirst && r1 === r2 && r1.type === 'span' && r1.props.className === 'katex-error' && s.hits === 1 && s.misses === 1,
+      JSON.stringify({ afterFirst, afterSecond: errH.calls(), hits: s.hits, misses: s.misses }))
+  }
+  const nonMatchingCatch = patchMathRenderer(mathFixture.replace('catch{return(0,jsx.jsx)(', 'catch{throw(0,jsx.jsx)('))
+  check('error catch shape mismatch degrades to normal tail cache without failing patch',
+    nonMatchingCatch.applied === true && compiles(nonMatchingCatch.code))
+
   const comboUrl = 'http://dsh.local/plugins/??@deepseek-ai/dsh-client-ui-primitives/client.js,dsh-chat-smooth/client.js&rev=abc'
   const rawBundle = mathFixture + '\nconst tail = 1;'
+  let underlyingBundleCalls = 0
+  const upstream304 = new Response(null, { status: 304, headers: { etag: '"upstream-other"' } })
   const cm = {
     async fetchBundle(request) {
       const url = new URL(request.url)
       const map = url.pathname.endsWith('.map')
-      return new Response(map ? '{}' : rawBundle, { status: 200, headers: { 'content-type': map ? 'application/json' : 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' } })
+      if (!map) underlyingBundleCalls += 1
+      if (request.headers.get('x-test-upstream-304') === '1') return upstream304
+      return new Response(map ? '{}' : rawBundle, { status: 200, headers: { 'content-type': map ? 'application/json' : 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable', etag: '"orig-etag"' } })
     },
   }
   const originalFetch = cm.fetchBundle
-  const stopMath = wrapClientModules(cm, () => {})
+  const wrapperWarnings = []
+  const stopMath = wrapClientModules(cm, (...args) => wrapperWarnings.push(args.join(' ')))
   const comboResponse = await cm.fetchBundle(new Request(comboUrl))
   const comboBody = await comboResponse.text()
-  check('formula cache wrapper patches the primitives combo response', comboResponse.status === 200 && comboBody.includes(MATH_CACHE_MARKER) && comboResponse.headers.get('cache-control') === 'no-store' && comboResponse.headers.get('etag') === null, comboResponse.headers.get('cache-control'))
+  const comboEtag = comboResponse.headers.get('etag')
+  check('formula cache wrapper patches the primitives combo response with immutable cache-control and strong etag',
+    comboResponse.status === 200 && comboBody.includes(MATH_CACHE_MARKER) && (comboResponse.headers.get('cache-control') || '').includes('immutable') && Boolean(comboEtag) && comboEtag.startsWith('"dsh-math-v1-'),
+    JSON.stringify({ cc: comboResponse.headers.get('cache-control'), etag: comboEtag }))
+  const callsBefore304 = underlyingBundleCalls
+  const notModified = await cm.fetchBundle(new Request(comboUrl, { headers: { 'if-none-match': comboEtag } }))
+  const notModifiedBody = await notModified.text()
+  check('formula cache wrapper answers matching if-none-match with 304 without calling fetchBundle',
+    notModified.status === 304 && notModifiedBody === '' && underlyingBundleCalls === callsBefore304 && notModified.headers.get('etag') === comboEtag,
+    JSON.stringify({ status: notModified.status, underlyingBundleCalls, callsBefore304 }))
+  const passthrough304 = await cm.fetchBundle(new Request(comboUrl, { headers: { 'x-test-upstream-304': '1' } }))
+  check('formula cache wrapper passes through response with null body untouched', passthrough304 === upstream304)
+  const headBundle = await cm.fetchBundle(new Request(comboUrl, { method: 'HEAD' }))
+  check('formula cache wrapper does not patch HEAD requests', headBundle.headers.get('etag') === '"orig-etag"')
   const otherUrl = 'http://dsh.local/plugins/??dsh-chat-smooth/client.js&rev=abc'
   const otherResponse = await cm.fetchBundle(new Request(otherUrl))
   check('formula cache wrapper leaves unrelated client bundles alone', (await otherResponse.text()) === rawBundle && otherResponse.headers.get('cache-control').includes('immutable'))
   const mapRequest = new Request('http://dsh.local/plugins/@deepseek-ai/dsh-client-ui-primitives/client.js.map?rev=abc')
   const mapResponse = await cm.fetchBundle(mapRequest)
   check('formula cache wrapper leaves source maps and non-JS untouched', mapResponse.headers.get('content-type') === 'application/json' && mapResponse.headers.get('cache-control').includes('immutable'))
+
+  const brokenPatchInput = mathFixture.replace('function renderTexToReact', 'const holder = { fn: function renderTexToReact') + '\n};'
+  const directBroken = patchMathRenderer(brokenPatchInput)
+  check('test fixture produces a patch that fails vm.Script compilation', directBroken.applied === true && !compiles(directBroken.code))
+  const cmBroken = {
+    async fetchBundle() {
+      return new Response(brokenPatchInput, { status: 200, headers: { 'content-type': 'text/javascript; charset=utf-8', etag: '"orig-broken"' } })
+    },
+  }
+  const brokenWarnings = []
+  const stopBroken = wrapClientModules(cmBroken, (...args) => brokenWarnings.push(args.join(' ')))
+  const brokenResp1 = await cmBroken.fetchBundle(new Request(comboUrl))
+  const brokenText1 = await brokenResp1.text()
+  const brokenResp2 = await cmBroken.fetchBundle(new Request(comboUrl))
+  const brokenText2 = await brokenResp2.text()
+  check('wrapper vm.Script gate blocks syntax-corrupted patch and warns once',
+    brokenText1 === brokenPatchInput && brokenText2 === brokenPatchInput && !brokenText1.includes(MATH_CACHE_MARKER) && brokenWarnings.filter((w) => w.includes('invalid JavaScript')).length === 1,
+    JSON.stringify(brokenWarnings))
+  stopBroken()
   stopMath()
   check('formula cache wrapper restores the original fetchBundle on teardown', cm.fetchBundle === originalFetch)
   dispose()

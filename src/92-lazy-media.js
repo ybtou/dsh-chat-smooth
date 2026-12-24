@@ -8,16 +8,17 @@
  *     decoding=async and video preload=metadata.
  *
  * The browser decides when to load and decode; no IntersectionObserver is
- * installed. Every attribute written here is recorded first and restored to
- * the exact original state (present with value, or absent) on teardown, so
- * switching the experiment off leaves the host's own attributes untouched.
+ * installed. Original values and written values are both remembered per
+ * element in a WeakMap: teardown restores only attributes whose value is still
+ * the one this module wrote (a host or reader edit made later is left alone),
+ * and disconnected media is never retained.
  */
 
 /** Attribute marking media this module has already configured. */
 const LAZY_MEDIA_ATTR = 'data-dsh-motion-lazy-media'
 /** Chat-flow media only: the composer, sidebar and other UI keep their own loading choices. */
 const LAZY_MEDIA_SCOPE = DOM.CHAT_FLOW + ' img, ' + DOM.CHAT_FLOW + ' video'
-/** Debounce for mutations: a stream writes text nodes, not media; a mount batch is handled once. */
+/** Debounce for media arrivals: a burst of mounted images is handled once. */
 const LAZY_MEDIA_SCAN_DELAY_MS = 600
 /** The attributes this module may write, checked and restored by name. */
 const LAZY_MEDIA_ATTRS = ['loading', 'decoding', 'preload']
@@ -34,19 +35,26 @@ function lazyMediaKind(el) {
   return ''
 }
 
+/** Whether a mutation record added an image/video element or a subtree containing one. */
+function lazyMediaRecordsAddMedia(records) {
+  if (records === undefined || records === null) return true
+  for (const record of records) {
+    if (record.type !== 'childList') continue
+    for (const node of record.addedNodes || []) {
+      if (node === null || node.nodeType !== 1) continue
+      if (lazyMediaKind(node) !== '') return true
+      try { if (typeof node.querySelector === 'function' && node.querySelector('img, video') !== null) return true } catch { /* ignore */ }
+    }
+  }
+  return false
+}
+
 function createLazyMedia() {
-  /** Original attribute state for every element this module wrote. */
-  const originals = new Map()
+  /** Original and written attributes per element; never retains detached nodes. */
+  let originals = new WeakMap()
   let timer = 0
   let stopBus = null
   let disposed = false
-
-  const remember = (el) => {
-    const record = {}
-    for (const name of LAZY_MEDIA_ATTRS) record[name] = el.hasAttribute(name) ? el.getAttribute(name) : undefined
-    originals.set(el, record)
-    return record
-  }
 
   /**
    * Configure one media element. Host-set attributes win: only an absent
@@ -61,18 +69,21 @@ function createLazyMedia() {
       ? { loading: !el.hasAttribute('loading'), decoding: !el.hasAttribute('decoding') }
       : { preload: !el.hasAttribute('preload') }
     if (!wants.loading && !wants.decoding && !wants.preload) return
-    remember(el)
+    const original = {}
+    const applied = {}
+    for (const name of LAZY_MEDIA_ATTRS) original[name] = el.hasAttribute(name) ? el.getAttribute(name) : undefined
+    if (wants.loading) applied.loading = 'lazy'
+    if (wants.decoding) applied.decoding = 'async'
+    if (wants.preload) applied.preload = 'metadata'
     try {
-      if (wants.loading) el.setAttribute('loading', 'lazy')
-      if (wants.decoding) el.setAttribute('decoding', 'async')
-      if (wants.preload) el.setAttribute('preload', 'metadata')
+      for (const name of Object.keys(applied)) el.setAttribute(name, applied[name])
       el.setAttribute(LAZY_MEDIA_ATTR, '')
+      originals.set(el, { original, applied })
     } catch { /* a detached or exotic element must not stop the scan */ }
   }
 
   const scan = () => {
-    if (disposed) return
-    if (document.hidden) return
+    if (disposed || document.hidden) return
     let nodes = []
     try { nodes = Array.from(document.querySelectorAll(LAZY_MEDIA_SCOPE)) } catch { return }
     for (const el of nodes) applyOne(el)
@@ -81,6 +92,11 @@ function createLazyMedia() {
   const schedule = () => {
     if (disposed || timer !== 0 || document.hidden) return
     timer = window.setTimeout(() => { timer = 0; scan() }, LAZY_MEDIA_SCAN_DELAY_MS)
+  }
+
+  const onRecords = (records) => {
+    if (!lazyMediaRecordsAddMedia(records)) return
+    schedule()
   }
 
   /** A hidden page has nobody watching a video; stop the decoder work. */
@@ -102,7 +118,7 @@ function createLazyMedia() {
 
   document.addEventListener('visibilitychange', onVisibility)
   if (typeof subscribeMutations === 'function') {
-    stopBus = subscribeMutations(document.body, { childList: true, subtree: true }, schedule)
+    stopBus = subscribeMutations(document.body, { childList: true, subtree: true }, onRecords)
   }
   if (!document.hidden) scan()
 
@@ -112,15 +128,20 @@ function createLazyMedia() {
     if (timer !== 0) { window.clearTimeout(timer); timer = 0 }
     if (stopBus !== null) { stopBus(); stopBus = null }
     document.removeEventListener('visibilitychange', onVisibility)
-    for (const [el, record] of originals) {
+    for (const el of document.querySelectorAll('[' + LAZY_MEDIA_ATTR + ']')) {
       try {
-        for (const name of LAZY_MEDIA_ATTRS) {
-          if (record[name] === undefined) el.removeAttribute(name)
-          else el.setAttribute(name, record[name])
+        const record = originals.get(el)
+        if (record !== undefined) {
+          for (const name of Object.keys(record.applied)) {
+            // Restore only if the host or reader has not changed it since we wrote it.
+            if (el.getAttribute(name) !== record.applied[name]) continue
+            if (record.original[name] === undefined) el.removeAttribute(name)
+            else el.setAttribute(name, record.original[name])
+          }
         }
         el.removeAttribute(LAZY_MEDIA_ATTR)
       } catch { /* the node may already be gone */ }
     }
-    originals.clear()
+    originals = new WeakMap()
   }
 }

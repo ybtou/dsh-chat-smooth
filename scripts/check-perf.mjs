@@ -1,7 +1,7 @@
 /**
- * Long-conversation render saving, code-block deferral and session-list gate
- * checks, shaped after DSH 0.3.0-rc.3 (originally rc.2). The built client artifact is loaded
- * against a small DOM; real timers drive the idle scheduler and gate flush.
+ * Checks for the surviving helpers and their interaction with motions.
+ * Deleted performance modules (long-chat JS pins, session gate, stream trim,
+ * CSS defuse, background sleep, sidebar hover guard) are asserted absent.
  */
 import { readFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
@@ -319,26 +319,12 @@ const fakeReact = {
   useRef: (v) => ({ current: v }),
   memo: (fn) => fn,
 }
-class FakeSessionEventStream {
-  async *follow(request) {
-    this.lastRequest = request
-    yield { type: 'opened', page: { records: [{ event: { type: 'request/header', header: { tools: new Array(50000).fill('x') } } }] } }
-    yield { type: 'notification', notification: { frame: { revision: 1 } } }
-    yield { type: 'entry', entry: { event: { type: 'tool/call', arguments: 'z'.repeat(20000) } } }
-  }
-  async readPage(request) {
-    this.lastRequest = request
-    return { records: [{ event: { type: 'tool/result', output: 'y'.repeat(60000) } }] }
-  }
-}
-const fakeSessionController = { SessionEventStream: FakeSessionEventStream }
 const requireStub = (name) => {
   if (name === 'react') return fakeReact
-  if (name === '@deepseek-ai/dsh-api-session-controller') return fakeSessionController
   throw new Error('check-perf: unexpected require ' + name)
 }
 const marker = "    return {\n      inject: ['slots'],"
-const expose = artifact.replace(marker, "    globalThis.__PERF__ = { createLongChatRender, createSessionListGate, sameSessionListVisible, createIdleScheduler, longChatFlowItems, longChatContentBoxHeight, longChatGuard, mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createLazyMedia, createBackgroundSleep, createCssDefuse, createLightGuardCss, createStreamTrim, streamTrimStats, streamTrimClampRequest, streamTrimSlimEvent, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules, createAntigravityComposer, AG_COMPOSER_CSS, createHoverPreviewGuard, createFoldGlide };\n" + marker)
+const expose = artifact.replace(marker, "    globalThis.__PERF__ = { mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createLazyMedia, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules, createAntigravityComposer, AG_COMPOSER_CSS, createFoldGlide, takeFreshEcho, DOM };\n" + marker)
 if (!expose.includes('__PERF__')) throw new Error('check-perf: the artifact shape changed')
 new Function('window', 'document', 'localStorage', 'matchMedia', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'ResizeObserver', 'MutationObserver', 'Element', 'HTMLElement', 'Text', 'Node', 'CSSAnimation', 'getComputedStyle', expose)(
   globalThis.window, document, localStorage, globalThis.matchMedia, globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame, globalThis.requestIdleCallback, globalThis.cancelIdleCallback, globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.Element, globalThis.HTMLElement, globalThis.Text, globalThis.Node, globalThis.CSSAnimation, globalThis.getComputedStyle,
@@ -356,176 +342,16 @@ function clearBody() {
   while (body.children.length > 0) body.removeChild(body.children[0])
 }
 
-function makeRow(i, height) {
-  const row = new FakeElement('div')
-  row.setAttribute('data-chat-flow-key', 'k' + i)
-  row.setRect(height === undefined ? 100 : height, 0, 640)
-  row.computed = Object.assign(computedFor(row), { paddingTop: '10px', paddingBottom: '10px', borderTopWidth: '1px', borderBottomWidth: '1px' })
-  return row
-}
-
-function makeColumn(count, height) {
-  const col = new FakeElement('div')
-  col.setAttribute('data-chat-flow', '')
-  col.setRect(600, 0, 640)
-  for (let i = 0; i < count; i += 1) col.appendChild(makeRow(i, height))
-  return col
-}
-
-// 1) pure geometry helpers and the rc.2 flow selectors
-check('content-box height subtracts padding and border', perf.longChatContentBoxHeight(100, { paddingTop: '10px', paddingBottom: '10px', borderTopWidth: '1px', borderBottomWidth: '1px' }) === 78)
-{
-  const col = new FakeElement('div')
-  const direct = new FakeElement('div'); direct.setAttribute('data-chat-flow-key', 'a')
-  const slot = new FakeElement('div'); slot.setAttribute('data-slot', 'conversation.chat.flow')
-  const inside = new FakeElement('div'); inside.setAttribute('data-chat-flow-key', 'b')
-  col.appendChild(direct); slot.appendChild(inside); col.appendChild(slot)
-  const items = perf.longChatFlowItems(col)
-  check('flow rows are direct children or inside the flow slot anchor', items.length === 2 && items[0] === direct && items[1] === inside)
-}
-
-// 2) row-level content-visibility: real heights, guards, width reset, teardown
-{
-  clearBody()
-  const col = makeColumn(30)
-  body.appendChild(col)
-  const stop = perf.createLongChatRender()
-  await sleep(150)
-  const rows = Array.from(col.children)
-  check('a long list gets per-row content-visibility marks', rows.every((r) => r.hasAttribute('data-dsh-motion-row')))
-  check('each row pins its measured content-box height', rows.every((r) => r.style.getPropertyValue('contain-intrinsic-block-size') === 'auto 78px'), rows[0].style.getPropertyValue('contain-intrinsic-block-size'))
-  check('the literal height variable is kept for diagnostics', rows[0].style.getPropertyValue('--dsh-motion-row-h') === '78px')
-  // Width change: marks come off immediately, then the delayed pass re-pins.
-  const ro = globalThis.__ros[globalThis.__ros.length - 1]
-  ro.cb([{ target: col, contentRect: { width: 900, height: 600 } }])
-  check('the ResizeObserver callback itself writes nothing (no RO loop)', rows.every((r) => r.hasAttribute('data-dsh-motion-row')))
-  await sleep(30)
-  check('a width change clears the old pins on the next frame', rows.every((r) => !r.hasAttribute('data-dsh-motion-row')))
-  await sleep(320)
-  check('the delayed pass re-pins rows at the new width', rows.every((r) => r.hasAttribute('data-dsh-motion-row')))
-  stop()
-  check('teardown removes every row mark and inline pin', rows.every((r) => !r.hasAttribute('data-dsh-motion-row') && r.style.getPropertyValue('contain-intrinsic-block-size') === ''))
-  const saved = JSON.parse(storage.get('dsh-chat-smooth:render-cache.v1') || '{}')
-  check('row heights persist by stable key and width bucket', saved.rows && saved.rows['data-chat-flow-key:k0@w640'] === 78, JSON.stringify(saved.rows && saved.rows['data-chat-flow-key:k0@w640']))
-}
-
-{
-  // More rows than one fast pass and one slice can take: the idle work must
-  // reschedule itself until every row is pinned.
-  clearBody()
-  const big = makeColumn(500)
-  body.appendChild(big)
-  const stop = perf.createLongChatRender()
-  await sleep(600)
-  check('a 500-row list is fully pinned across rescheduled idle slices', Array.from(big.children).every((r) => r.hasAttribute('data-dsh-motion-row')))
-  stop()
-}
-
-{
-  // rc.2 paginates history, so a real transcript can hold a handful of rows;
-  // with exact per-row heights there is no minimum count any more.
-  clearBody()
-  const short = makeColumn(5)
-  body.appendChild(short)
-  const stop = perf.createLongChatRender()
-  await sleep(120)
-  check('a short list is still pinned with its real heights', Array.from(short.children).every((r) => r.hasAttribute('data-dsh-motion-row')))
-  stop()
-}
-
-{
-  clearBody()
-  const col = makeColumn(30)
-  const widget = new FakeElement('canvas')
-  col.children[0].appendChild(widget)
-  body.appendChild(col)
-  const stop = perf.createLongChatRender()
-  await sleep(150)
-  check('a row containing a canvas is left fully rendered', !col.children[0].hasAttribute('data-dsh-motion-row'))
-  check('its neighbours are still marked', col.children[1].hasAttribute('data-dsh-motion-row') && col.children[29].hasAttribute('data-dsh-motion-row'), Array.from(col.children).map((x, i) => x.hasAttribute('data-dsh-motion-row') ? i : null).filter((x) => x !== null).join(','))
-  stop()
-}
-
-// 3) reasoning blocks and PTC steps: chunk-level pins, streaming stays unpinned
-function makeBlock(text, height) {
-  const block = new FakeElement('div')
-  block.setAttribute('data-block', text)
-  block.setRect(height, 0, 640)
-  return block
-}
-{
-  clearBody()
-  const col = makeColumn(30)
-  const row = col.children[10]
-  const think = new FakeElement('div'); think.setAttribute('data-variant', 'think'); think.setAttribute('data-state', 'ok')
-  const bodyRoot = new FakeElement('div'); bodyRoot.setAttribute('data-markdown-variant', 'compact')
-  bodyRoot.setRect(1400, 0, 640)
-  for (let i = 0; i < 3; i += 1) bodyRoot.appendChild(makeBlock('b' + i, 200))
-  think.appendChild(bodyRoot); row.appendChild(think)
-  body.appendChild(col)
-  const stop = perf.createLongChatRender()
-  await sleep(180)
-  check('a tall settled reasoning body pins its direct blocks', Array.from(bodyRoot.children).every((b) => b.hasAttribute('data-dsh-motion-chunk')))
-  check('each reasoning block keeps its measured content-box height', bodyRoot.children[0].style.getPropertyValue('contain-intrinsic-block-size') === 'auto 200px')
-  stop()
-}
-
-{
-  clearBody()
-  const col = makeColumn(30)
-  const row = col.children[10]
-  const think = new FakeElement('div'); think.setAttribute('data-variant', 'think'); think.setAttribute('data-state', 'running')
-  const bodyRoot = new FakeElement('div'); bodyRoot.setAttribute('data-markdown-variant', 'compact')
-  bodyRoot.setRect(1400, 0, 640)
-  for (let i = 0; i < 3; i += 1) bodyRoot.appendChild(makeBlock('r' + i, 200))
-  think.appendChild(bodyRoot); row.appendChild(think)
-  body.appendChild(col)
-  const stop = perf.createLongChatRender()
-  await sleep(180)
-  check('a streaming reasoning body is not pinned block by block', Array.from(bodyRoot.children).every((b) => !b.hasAttribute('data-dsh-motion-chunk')))
-  check('the stylesheet gives streaming reasoning bodies layout containment', perf.STYLES.includes('[data-variant="think"][data-state="running"] [data-markdown-variant="compact"]') && perf.STYLES.includes('contain: layout'))
-  stop()
-}
-
-{
-  clearBody()
-  const col = makeColumn(30)
-  const row = col.children[12]
-  const group = new FakeElement('div'); group.setAttribute('data-step-process-content', ''); group.setAttribute('data-chat-flow', '')
-  group.setRect(1400, 0, 640)
-  const steps = []
-  for (let i = 0; i < 3; i += 1) {
-    const step = new FakeElement('div'); step.setAttribute('data-chat-flow-key', 'step' + i); step.setRect(200, 0, 640)
-    steps.push(step); group.appendChild(step)
-  }
-  const running = new FakeElement('span'); running.setAttribute('data-state', 'running'); steps[1].appendChild(running)
-  row.appendChild(group); body.appendChild(col)
-  const stop = perf.createLongChatRender()
-  await sleep(180)
-  check('PTC process groups are chunked by step, not by paragraph', steps[0].hasAttribute('data-dsh-motion-chunk') && steps[2].hasAttribute('data-dsh-motion-chunk'))
-  check('a step that still contains a running subtree is not pinned', !steps[1].hasAttribute('data-dsh-motion-chunk'))
-  stop()
-}
-
-{
-  clearBody()
-  const col = makeColumn(30)
-  const row = col.children[5]
-  const content = new FakeElement('div'); content.setAttribute('data-code-block-content', '')
-  const pre = new FakeElement('pre'); pre.setRect(300, 0, 640)
-  pre.computed = Object.assign(computedFor(pre), { paddingTop: '16px', paddingBottom: '16px' })
-  content.appendChild(pre); row.appendChild(content)
-  body.appendChild(col)
-  const stop = perf.createLongChatRender()
-  await sleep(180)
-  check('a tall settled code block pre is pinned as a chunk', pre.hasAttribute('data-dsh-motion-chunk'))
-  check('its code-block padding is subtracted from the placeholder', pre.style.getPropertyValue('contain-intrinsic-block-size') === 'auto 268px', pre.style.getPropertyValue('contain-intrinsic-block-size'))
-  stop()
-}
-
-// 4) :has(thead) replacement and the composer containment rule
-check('the table theme uses :has() only on the legacy path', perf.MD_THEME.split('\n').filter((line) => line.includes('table:has(')).every((line) => line.includes('data-dsh-motion-render-perf')))
-check('the table theme uses the JS-maintained thead marker', perf.MD_THEME.includes('table[data-dsh-motion-has-thead]'))
+// Pure-CSS long-chat render saving: one body mark, browser-remembered sizes, no JS pins or observers
+check('long-chat CSS skips off-screen turns and step groups behind the longChatRender mark',
+  perf.STYLES.includes('body[data-dsh-motion-smooth][' + 'data-dsh-motion-render-perf' + '] [data-chat-turn]:not([hidden])')
+  && perf.STYLES.includes('body[data-dsh-motion-smooth][' + 'data-dsh-motion-render-perf' + '] [data-step-process]:not([hidden])'))
+check('long-chat CSS uses browser-remembered auto intrinsic sizes',
+  perf.STYLES.includes('contain-intrinsic-block-size: auto 120px') && perf.STYLES.includes('contain-intrinsic-block-size: auto 48px'))
+check('long-chat CSS leaves no JS row/chunk pin selectors', !perf.STYLES.includes('[data-dsh-motion-row]') && !perf.STYLES.includes('[data-dsh-motion-chunk]'))
+check('background-parking rules and dead trajectory rule are removed', !perf.STYLES.includes('data-dsh-motion-parked') && !perf.STYLES.includes('data-dsh-motion-traj-static'))
+check('the table theme never uses :has()', !perf.MD_THEME.includes(':has('))
+check('the table theme uses the JS-maintained thead marker unconditionally', perf.MD_THEME.includes('table[data-dsh-motion-has-thead]') && !perf.MD_THEME.includes('data-dsh-motion-render-perf'))
 {
   clearBody()
   const col = new FakeElement('div'); col.setAttribute('data-chat-flow', '')
@@ -538,47 +364,8 @@ check('the table theme uses the JS-maintained thead marker', perf.MD_THEME.inclu
 }
 check('the composer uses contain: style only', perf.STYLES.includes('[data-composer-card]') && perf.STYLES.includes('contain: style'))
 check('the stylesheet has no :has() left', !perf.STYLES.includes(':has('))
-check('the render experiment gates the CV rules on a body mark', perf.STYLES.includes('body[data-dsh-motion-smooth][' + 'data-dsh-motion-render-perf' + '] [data-dsh-motion-row]') && perf.STYLES.includes('body[data-dsh-motion-smooth][' + 'data-dsh-motion-render-perf' + '] [data-dsh-motion-chunk]'))
-check('the two performance experiments gate their respective helpers', artifact.includes('readPrefs().testRenderPerf && readPrefs().longChatRender') && artifact.includes('readPrefs().testPerfBoost && readPrefs().sessionListGate'))
-check('a DSH settings section is registered for this plugin', artifact.includes("id: 'dsh-chat-smooth'") && artifact.includes("label: () => label"))
+check('a DSH settings section is registered for this plugin', artifact.includes("id: 'dsh-chat-smooth'") && artifact.includes('label: () => label'))
 
-// 6) rc.2 session-list gate: projection-only updates coalesce, visible ones go at once
-function row(id, title, tokens) {
-  return { id, displayTitle: title, title, running: true, blank: false, updatedAt: 1, retainedBy: { direct: 0 }, projectionValues: { tokens } }
-}
-function state(tokens, title = 'A') {
-  return { ids: ['a', 'b'], phase: 'ready', byId: { a: row('a', title, tokens), b: row('b', 'B', 1) }, projectionsBySession: { a: { state: 'ready', values: { tokens } } } }
-}
-const first = state(1)
-check('projection-only change is not visible', perf.sameSessionListVisible(first, state(2)) === true)
-check('a title change is visible', perf.sameSessionListVisible(first, state(1, 'A2')) === false)
-const reordered = state(1); reordered.ids = ['b', 'a']
-check('an order change is visible', perf.sameSessionListVisible(first, reordered) === false)
-
-let current = first
-let notifications = 0
-const rawSet = function (next) { current = next; notifications += 1 }
-const rawGet = function () { return current }
-const store = { set: rawSet, getSnapshot: rawGet, subscribe(fn) { return () => {} } }
-const ctx = { get(name) { return name === 'sessions' ? { list: store } : undefined } }
-const stopGate = perf.createSessionListGate(ctx)
-const projected = state(2)
-store.set(projected)
-check('projection-only set is held (no subscriber yet)', notifications === 0)
-check('getSnapshot sees the pending state', store.getSnapshot() === projected)
-await sleep(1100)
-check('the held state flushes after one second', notifications === 1 && current === projected)
-const visible = state(2, 'A2')
-store.set(visible)
-check('a visible change publishes immediately', notifications === 2 && current === visible)
-const pending2 = state(3)
-store.set(pending2)
-stopGate()
-check('teardown flushes the pending state', notifications === 3 && current === pending2)
-check('teardown restores the store methods', store.set === rawSet && store.getSnapshot === rawGet)
-
-
-// 7) chat media on demand (qingzhou M6 + perf-doctor lazyMedia, one switch)
 {
   clearBody()
   document.hidden = false
@@ -607,130 +394,59 @@ check('teardown restores the store methods', store.set === rawSet && store.getSn
   check('media teardown removes the visibility listener', (documentListeners.get('visibilitychange') ?? new Set()).size === 0, String((documentListeners.get('visibilitychange') ?? new Set()).size))
   outside.remove()
 }
-
-// 8) background parking and deep sleep (qingzhou deep sleep + perf-doctor pauseHidden)
+// lazyMedia non-destructive restore, WeakMap lifetime and media-only scheduling
 {
   clearBody()
   document.hidden = false
-  const getHtmlAttr = (name) => document.documentElement.getAttribute(name)
-  let slept = 0
-  let woke = 0
-  const stopSleep = perf.createBackgroundSleep(() => { slept += 1 }, () => { woke += 1 }, 20)
-  check('nothing is parked while the page is visible', getHtmlAttr('data-dsh-motion-parked') === null)
-  document.hidden = true
-  fireDocument('visibilitychange')
-  check('hiding the page parks animations on the document root', getHtmlAttr('data-dsh-motion-parked') !== null)
-  check('deep sleep waits before parking helpers', slept === 0)
-  await sleep(70)
-  check('a hidden page eventually reaches deep sleep', slept === 1 && getHtmlAttr('data-dsh-motion-sleep') !== null, 'slept=' + slept)
-  document.hidden = false
-  fireDocument('visibilitychange')
-  check('showing the page wakes the parked helpers', woke === 1 && getHtmlAttr('data-dsh-motion-sleep') === null && getHtmlAttr('data-dsh-motion-parked') === null)
-  document.hidden = true
-  fireDocument('visibilitychange')
-  await sleep(70)
-  stopSleep()
-  check('switching the experiment off while parked wakes what it parked', woke === 2 && getHtmlAttr('data-dsh-motion-sleep') === null && getHtmlAttr('data-dsh-motion-parked') === null, 'woke=' + woke)
-  document.hidden = false
-  fireDocument('visibilitychange')
-  check('after teardown visibility changes are ignored', slept === 2 && woke === 2, 'slept=' + slept + ' woke=' + woke)
-  check('the stylesheet pauses animations and transitions while parked', perf.STYLES.includes('html[data-dsh-motion-parked] body[data-dsh-motion-smooth] *') && perf.STYLES.includes('animation-play-state: paused'))
-}
-check('lazy media and background sleep are gated by their own experiment switches', artifact.includes('lazyMedia: () => readPrefs().testLazyMedia') && artifact.includes('backgroundSleep: () => readPrefs().testBackgroundSleep'))
-
-// 9) rc.3 host motion: only rows the host actually animates give way, not the whole turn's scope
-{
+  const flow = new FakeElement('div'); flow.setAttribute('data-chat-flow', '')
+  const img = new FakeElement('img')
+  const vid = new FakeElement('video')
+  const untouched = new FakeElement('img'); untouched.setAttribute('loading', 'lazy'); untouched.setAttribute('decoding', 'sync')
+  flow.appendChild(img); flow.appendChild(vid); flow.appendChild(untouched); body.appendChild(flow)
+  const stopMedia = perf.createLazyMedia()
+  // Host later changes loading to eager and video preload to none on its own:
+  img.setAttribute('loading', 'eager')
+  vid.setAttribute('preload', 'none')
+  stopMedia()
+  check('teardown does not overwrite a host change made after our write', img.getAttribute('loading') === 'eager' && vid.getAttribute('preload') === 'none', img.getAttribute('loading') + '/' + vid.getAttribute('preload'))
+  check('teardown still restores attributes the host left untouched', img.getAttribute('decoding') === null && img.hasAttribute('data-dsh-motion-lazy-media') === false && vid.hasAttribute('data-dsh-motion-lazy-media') === false)
+  // Detached media is not swept and does not throw on a second start/stop:
+  const detached = new FakeElement('img')
+  flow.appendChild(detached)
+  const stopMedia2 = perf.createLazyMedia()
+  detached.remove()
+  stopMedia2()
+  check('detached media is left alone at teardown and keeps no marker', detached.getAttribute('loading') === 'lazy')
+  // Text-only childList additions must NOT schedule a whole-chat media query:
+  const origQueryAll = document.querySelectorAll
+  let mediaQueries = 0
+  document.querySelectorAll = (sel) => { if (typeof sel === 'string' && sel.includes('video')) mediaQueries += 1; return origQueryAll(sel) }
+  try {
+    const stopScan = perf.createLazyMedia()
+    mediaQueries = 0 // ignore the initial install scan
+    const span = new FakeElement('span')
+    fireMutation({ type: 'childList', target: flow, addedNodes: [span], removedNodes: [] })
+    await sleep(700)
+    check('text-only childList mutations trigger no full-chat media query', mediaQueries === 0, 'mediaQueries=' + mediaQueries)
+    const wrap = new FakeElement('div'); const lateImg = new FakeElement('img'); wrap.appendChild(lateImg)
+    flow.appendChild(wrap)
+    fireMutation({ type: 'childList', target: flow, addedNodes: [wrap], removedNodes: [] })
+    await sleep(700)
+    check('an added subtree containing an image is scanned and configured', lateImg.getAttribute('loading') === 'lazy', 'loading=' + lateImg.getAttribute('loading'))
+    stopScan()
+  } finally {
+    document.querySelectorAll = origQueryAll
+  }
+  // takeFreshEcho with a matcher leaves non-matching echoes available
   clearBody()
-  const col = makeColumn(30)
-  // rc.3 puts an empty data-chat-motion on the column for the whole running turn when
-  // "collapse on next message" is selected: it is only a scope for margin transitions.
-  col.setAttribute('data-chat-motion', '')
-  body.appendChild(col)
-  const stop = perf.createLongChatRender()
-  await sleep(200)
-  check('rc.3 the column-level motion scope alone keeps rows pinned', Array.from(col.children).every((r) => r.hasAttribute('data-dsh-motion-row')))
-
-  // A row the host is collapsing carries the non-empty value itself.
-  const collapsing = col.children[5]
-  collapsing.setAttribute('data-chat-motion', 'collapse')
-  check('longChatGuard reports host motion for a collapsing row', perf.longChatGuard(collapsing) === 'motion')
-  fireMutation({ type: 'attributes', target: collapsing, attributeName: 'data-chat-motion', oldValue: null, addedNodes: [], removedNodes: [] })
-  await sleep(300)
-  check('a row the host starts collapsing is unpinned', !collapsing.hasAttribute('data-dsh-motion-row'))
-  check('its untouched neighbours stay pinned', col.children[6].hasAttribute('data-dsh-motion-row'))
-  collapsing.removeAttribute('data-chat-motion')
-  fireMutation({ type: 'attributes', target: collapsing, attributeName: 'data-chat-motion', oldValue: 'collapse', addedNodes: [], removedNodes: [] })
-  await sleep(300)
-  check('the row is pinned again after the host releases it', collapsing.hasAttribute('data-dsh-motion-row'))
-
-  // A box inside a row can be the host's animation subject too.
-  const host = col.children[7]
-  const inner = new FakeElement('div')
-  inner.setAttribute('data-chat-motion', 'reveal')
-  host.appendChild(inner)
-  check('a row with a host-motion descendant is guarded', perf.longChatGuard(host) === 'motion')
-  fireMutation({ type: 'attributes', target: inner, attributeName: 'data-chat-motion', oldValue: null, addedNodes: [], removedNodes: [] })
-  await sleep(300)
-  check('a row with a host-motion descendant is unpinned', !host.hasAttribute('data-dsh-motion-row'))
-  host.removeChild(inner)
-  fireMutation({ type: 'attributes', target: host, attributeName: 'data-chat-motion', oldValue: 'reveal', addedNodes: [], removedNodes: [] })
-  await sleep(300)
-  check('the row is pinned again when the descendant stops moving', host.hasAttribute('data-dsh-motion-row'))
-  stop()
-}
-
-// ---------------------------------------------------------------------------
-// Ported performance helpers: CSS invalidation fix, light-guard CSS, stream trim
-// ---------------------------------------------------------------------------
-{
-  const fontRule = { selectorText: '.g > :nth-child(2) > :last-child' }
-  const generalRule = { selectorText: '.card > [data-slot-item]:where(:not(:has(~ [data-slot-error], ~ [data-slot-item] > *))) > :last-child' }
-  const remoteRule = { selectorText: '.dshRemoteServiceAddress:has(form) > span' }
-  const sheet = (path, rules) => ({ ownerNode: { getAttribute: (name) => name === 'data-path' ? path : null }, cssRules: rules })
-  const oldSheets = document.styleSheets
-  document.styleSheets = [
-    sheet('src/client/FontSettingsGroup.module.css', [fontRule]),
-    sheet('src/client/GeneralSection.module.css', [generalRule]),
-    sheet('plugins/dsh-harness-remote/client.css', [remoteRule]),
-  ]
-  const stop = perf.createCssDefuse()
-  check('css defuse rewrites FontSettingsGroup nth-child selector', fontRule.selectorText === '.g > :last-child > :last-child', fontRule.selectorText)
-  check('css defuse disables GeneralSection :has rule', generalRule.selectorText === ':not(*)', generalRule.selectorText)
-  check('css defuse disables remote :has(form) rule', remoteRule.selectorText === ':not(*)', remoteRule.selectorText)
-  stop()
-  check('css defuse restores every rewritten selector', fontRule.selectorText === '.g > :nth-child(2) > :last-child' && generalRule.selectorText.includes(':has(') && remoteRule.selectorText.includes(':has(form)'))
-  document.styleSheets = oldSheets
-
-  const stopCss = perf.createLightGuardCss()
-  const style = document.getElementById('dsh-chat-smooth-light-guard-css')
-  check('light-guard CSS mounts the turn and step rules', style !== null && style.textContent.includes('[data-chat-turn]:not([hidden])') && style.textContent.includes('[data-step-process]:not([hidden])'))
-  check('light-guard CSS skips rc.3 rows hidden by an ancestor', style.textContent.includes('[data-chat-turn]:not([hidden]):not([hidden] *)') && style.textContent.includes('[data-step-process]:not([hidden]):not([hidden] *)'))
-  check('light-guard CSS excludes rows already owned by long-chat', style.textContent.includes(':not([data-dsh-motion-row] [data-chat-turn])') && style.textContent.includes(':not([data-dsh-motion-row] [data-step-process])'))
-  stopCss()
-  check('light-guard CSS is removed on teardown', document.getElementById('dsh-chat-smooth-light-guard-css') === null)
-
-  const Stream = FakeSessionEventStream
-  const originalFollow = Stream.prototype.follow
-  const originalReadPage = Stream.prototype.readPage
-  const stopStream = perf.createStreamTrim()
-  check('stream trim installs on SessionEventStream', perf.streamTrimStats().status === 'installed')
-  const stream = new Stream()
-  const frames = stream.follow({ maxMessages: 500, turnWindow: { minMessages: 5, minTurns: 3 } })
-  const first = await frames.next()
-  check('stream trim clamps maxMessages to 100', stream.lastRequest.maxMessages === 100, JSON.stringify(stream.lastRequest))
-  check('stream trim clamps turnWindow to 20 messages and 1 turn', stream.lastRequest.turnWindow.minMessages === 20 && stream.lastRequest.turnWindow.minTurns === 1, JSON.stringify(stream.lastRequest.turnWindow))
-  const header = first.value.page.records[0].event.header
-  check('stream trim drops oversized tool schema', Array.isArray(header.tools) && header.tools.length === 0 && header.toolsDropped === 50000, JSON.stringify(header.toolsDropped))
-  const notification = await frames.next()
-  check('stream trim passes rc.3 assistant-stream notification frames through unchanged', notification.value.type === 'notification' && notification.value.notification.frame.revision === 1, JSON.stringify(notification.value))
-  const entry = await frames.next()
-  check('stream trim elides oversized tool-call arguments on an rc.3 entry frame', entry.value.type === 'entry' && entry.value.entry.event.arguments.includes('已折叠'), entry.value.entry.event.arguments.slice(0, 80))
-  const page = await stream.readPage({ maxMessages: 500 })
-  check('stream trim elides oversized tool output on readPage', page.records[0].event.output.includes('已折叠'), page.records[0].event.output.slice(0, 80))
-  const stats = perf.streamTrimStats()
-  check('stream trim records opens, results, arguments and trimmed chars', stats.opens === 1 && stats.resultsTrimmed === 1 && stats.argsTrimmed === 1 && stats.trimmedChars > 0, JSON.stringify(stats))
-  stopStream()
-  check('stream trim restores prototype methods on teardown', Stream.prototype.follow === originalFollow && Stream.prototype.readPage === originalReadPage)
+  const col = new FakeElement('div'); col.setAttribute('data-chat-flow', '')
+  const e1 = new FakeElement('div'); e1.setAttribute('data-submission-echo', ''); e1.textContent = '第一条消息'
+  const e2 = new FakeElement('div'); e2.setAttribute('data-submission-echo', ''); e2.textContent = '第二条消息'
+  col.appendChild(e1); col.appendChild(e2); body.appendChild(col)
+  const handled = new WeakSet()
+  const picked = perf.takeFreshEcho(handled, (el) => el.textContent === '第二条消息')
+  const missing = perf.takeFreshEcho(handled, (el) => el.textContent === '第三条消息')
+  check('takeFreshEcho matcher picks the matching echo and does not consume on a miss', picked === e2 && missing === null && !handled.has(e1), JSON.stringify({ e2: picked === e2, missing, e1Handled: handled.has(e1) }))
 }
 
 // ---------------------------------------------------------------------------
@@ -957,50 +673,39 @@ check('lazy media and background sleep are gated by their own experiment switche
   stopFold()
 }
 
-// ---------------------------------------------------------------------------
-// Sidebar hover preview guard: only sidebar rows, only mouse/pen, removable
-// ---------------------------------------------------------------------------
+// Fold teardown mid-roll: cancels animations, restores clip/overflow/marks, never clicks late
 {
   clearBody()
-  const sidebar = new FakeElement('div')
-  sidebar.setAttribute('data-slot', 'sidebar')
-  const row = new FakeElement('div')
-  row.setAttribute('data-row-key', 'session:s1')
-  const child = new FakeElement('span')
-  row.appendChild(child)
-  sidebar.appendChild(row)
-  const input = new FakeElement('input')
-  row.appendChild(input)
-  body.appendChild(sidebar)
-  const outside = new FakeElement('div')
-  outside.setAttribute('data-row-key', 'session:s2')
-  body.appendChild(outside)
-  let reached = 0
-  const sentinel = () => { reached += 1 }
-  const stopGuard = perf.createHoverPreviewGuard()
-  document.addEventListener('pointerover', sentinel)
-  const fireOver = (target, pointerType = 'mouse') => {
-    let stopped = false
-    let immediate = false
-    const event = { target, pointerType, stopPropagation() { stopped = true }, stopImmediatePropagation() { immediate = true } }
-    for (const listener of Array.from(documentListeners.get('pointerover') ?? [])) {
-      listener(event)
-      if (immediate) break
-    }
-    return { stopped, immediate }
+  const flow = new FakeElement('div'); flow.setAttribute('data-chat-flow', ''); body.appendChild(flow)
+  const root = new FakeElement('div'); root.setRect(25, 0, 640)
+  const header = new FakeElement('div'); header.setAttribute('data-disclosure-header', '')
+  const control = new FakeElement('div'); control.setAttribute('data-disclosure-row', ''); control.setAttribute('data-expandable', 'true'); control.setAttribute('aria-expanded', 'true')
+  header.appendChild(control); root.appendChild(header); flow.appendChild(root)
+  const bodyEl = new FakeElement('div'); bodyEl.setRect(300, 0, 640); bodyEl.style.overflow = 'auto'; bodyEl.style.boxSizing = 'content-box'; root.appendChild(bodyEl)
+  const anims = []
+  bodyEl.animate = (keyframes, options) => {
+    const a = { target: bodyEl, keyframes, options, currentTime: 0, playState: 'running', onfinish: null, cancel() { this.playState = 'cancelled' } }
+    anims.push(a); return a
   }
-  const blocked = fireOver(child)
-  check('hover guard stops pointerover on a sidebar row child', blocked.stopped && blocked.immediate && reached === 0 && globalThis.__DSH_CHAT_SMOOTH_HOVER_GUARD__.blocked() === 1, JSON.stringify({ blocked, reached }))
-  const outsideEvent = fireOver(outside)
-  check('hover guard leaves rows outside the sidebar alone', !outsideEvent.stopped && reached === 1, JSON.stringify({ outsideEvent, reached }))
-  const touchEvent = fireOver(child, 'touch')
-  check('hover guard ignores touch pointerover', !touchEvent.stopped && reached === 2, JSON.stringify({ touchEvent, reached }))
-  const inputEvent = fireOver(input)
-  check('hover guard leaves editable fields inside a row alone', !inputEvent.stopped && reached === 3, JSON.stringify({ inputEvent, reached }))
-  stopGuard()
-  const afterStop = fireOver(child)
-  check('hover guard removes its listener and handle on teardown', !afterStop.stopped && reached === 4 && globalThis.__DSH_CHAT_SMOOTH_HOVER_GUARD__ === undefined, JSON.stringify({ afterStop, reached }))
-  document.removeEventListener('pointerover', sentinel)
+  let hostClicks = 0
+  control.click = () => { hostClicks += 1 }
+  const tUi = {}
+  const stopFoldT = perf.createFoldGlide(tUi)
+  const ev = { target: control, defaultPrevented: false, stopped: false, preventDefault() { this.defaultPrevented = true }, stopPropagation() { this.stopped = true } }
+  for (const listener of Array.from(documentListeners.get('click') ?? [])) listener(ev)
+  check('fold teardown setup entered a closing roll', anims.length === 1 && bodyEl.getAttribute('data-dsh-motion-rolling') !== null && bodyEl.style.overflow === 'hidden', JSON.stringify({ anims: anims.length, overflow: bodyEl.style.overflow }))
+  const capturedFinish = anims[0].onfinish
+  const clicksBeforeStop = hostClicks
+  stopFoldT()
+  check('teardown mid-roll cancels the fill-forwards closing animation', anims[0].playState === 'cancelled', anims[0].playState)
+  check('teardown restores inline overflow/boxSizing and rolling attribute', bodyEl.style.overflow === 'auto' && bodyEl.style.boxSizing === 'content-box' && !bodyEl.hasAttribute('data-dsh-motion-rolling'), bodyEl.style.overflow + '/' + bodyEl.style.boxSizing)
+  check('teardown removes ui.chatFold handle and onfinish callbacks', tUi.chatFold === undefined && anims[0].onfinish === null)
+  if (capturedFinish) capturedFinish()
+  await sleep(450) // past the old 200+200ms backstop release timer
+  check('late callbacks and backstop timers after teardown never replay clicks', hostClicks === clicksBeforeStop, 'clicks=' + hostClicks)
+  ev.defaultPrevented = false
+  for (const listener of Array.from(documentListeners.get('click') ?? [])) listener(ev)
+  check('teardown removed the capture click listener (no new glide after stop)', anims.length === 1, 'anims=' + anims.length)
 }
 
 console.log(failures === 0 ? 'performance helper checks passed' : failures + ' check(s) failed')

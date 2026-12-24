@@ -206,13 +206,14 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
    */
   const startSlide = (flow: HTMLElement, scroller: Element | null, grew: number) => {
     const from = Math.min(SCROLL_EASE_LEAD_PX, slideCarried() + grew)
-    stopSlide()
+    // Read stuck chrome and its rects before stopSlide() cancels animations and dirties style.
     const countersToAnimate: HTMLElement[] = []
     const pinned = runningRows.all().find((row) => flow.contains(row)) ?? null
     if (pinned !== null) countersToAnimate.push(pinned)
     for (const header of stuckThinkHeaders(flow, scroller)) countersToAnimate.push(header)
     const duration = slideDuration()
     const timing = { duration, easing: motionEase(GLIDE_TOKEN) }
+    stopSlide()
     const columnSlide = flow.animate([{ transform: `translateY(${from}px)` }, { transform: 'translateY(0px)' }], timing)
     const counterFrames = [{ transform: `translateY(${-from}px)` }, { transform: 'translateY(0px)' }]
     const counters = countersToAnimate.map((element) => element.animate(counterFrames, timing))
