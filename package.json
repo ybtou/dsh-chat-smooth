@@ -1,6 +1,6 @@
 {
   "name": "dsh-chat-smooth",
-  "version": "0.3.8-dev.1",
+  "version": "0.4.0-dev.1",
   "private": true,
   "type": "module",
   "description": "Chat motion for DeepSeekRuntime: message flight, smooth follow, character fade-in, waiting-line sweep, caret follow.",
@@ -22,7 +22,7 @@
     "icon.svg"
   ],
   "engines": {
-    "dsh": ">=0.3.0-alpha.1 <0.4.0-0"
+    "dsh": ">=0.3.0-alpha.1 <0.5.0"
   },
   "dsh": {
     "bundle": {
@@ -43,8 +43,10 @@
     "build": "node scripts/build-vendor.mjs && node scripts/build.mjs",
     "check": "node scripts/build-vendor.mjs --check && node scripts/build.mjs --check",
     "smoke": "node scripts/smoke.mjs",
-    "verify": "node scripts/check-reveal.mjs && node scripts/check-tail-restore.mjs && node scripts/check-stream-arrival.mjs && node scripts/check-dense-stream.mjs && node scripts/check-perf.mjs && node scripts/check-prefs.mjs && node scripts/check-rc3.mjs && node scripts/check-rc4.mjs && node scripts/check-host.mjs",
-    "bench": "node scripts/bench-reveal.mjs"
+    "verify": "node scripts/check-reveal.mjs && node scripts/check-tail-restore.mjs && node scripts/check-stream-arrival.mjs && node scripts/check-dense-stream.mjs && node scripts/check-perf.mjs && node scripts/check-prefs.mjs && node scripts/check-rc3.mjs && node scripts/check-rc4.mjs && node scripts/check-rc5.mjs && node scripts/check-host.mjs && node scripts/check-reveal-mixed.mjs",
+    "bench": "node scripts/bench-reveal.mjs",
+    "bench:mixed": "node scripts/bench-reveal-mixed.mjs",
+    "bench:pacing": "node scripts/bench-reveal-pacing.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

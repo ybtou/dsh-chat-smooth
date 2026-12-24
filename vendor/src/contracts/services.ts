@@ -70,7 +70,15 @@ export interface HostChatSnapshot {
   timeline: { turns: Map<number, HostTurn> }
   legacy?: { runningCalls?: HostRunningCall[] }
   navigation?: { items?(): unknown[] }
-  nodes?: { values?(): unknown[] }
+  nodes?: { values?(): HostChatNode[] }
+}
+
+/** One entry of ChatSnapshot.nodes.values() on DSH 0.4.0-alpha.1. */
+export interface HostChatNode {
+  kind?: string
+  anchorSeq?: number
+  visibility?: string
+  data?: { root?: (HostChatBlock & { turn?: number, kind?: string }), [field: string]: unknown }
 }
 
 export interface HostChatTarget extends HostSnapshotSource<HostChatSnapshot> {

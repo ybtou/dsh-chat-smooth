@@ -197,8 +197,12 @@ function lastUserRow() {
   return last instanceof HTMLElement ? last : null
 }
 
-/** Every fresh echo, each handed out once, so a later frame cannot replay an older one. */
-function takeFreshEcho(handled) {
+/**
+ * A fresh echo, handed out once, so a later frame cannot replay an older one.
+ * When `match` is given, pick the first matching echo and leave non-matching
+ * ones unhandled so a later batch (or their own watcher) can still take them.
+ */
+function takeFreshEcho(handled, match) {
   const column = conversationColumn()
   if (column === null) return null
   const fresh = []
@@ -206,6 +210,15 @@ function takeFreshEcho(handled) {
     if (!handled.has(echo)) fresh.push(echo)
   }
   if (fresh.length === 0) return null
+  if (typeof match === 'function') {
+    let chosen = null
+    for (const echo of fresh) {
+      if (echo instanceof HTMLElement && match(echo)) { chosen = echo; break }
+    }
+    if (chosen === null) return null
+    handled.add(chosen)
+    return chosen
+  }
   for (const echo of fresh) handled.add(echo)
   const latest = fresh[fresh.length - 1]
   return latest instanceof HTMLElement ? latest : null

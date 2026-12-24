@@ -12,15 +12,23 @@ export type CopyPair = Readonly<Record<string, string>>
 export type CopyEntries = Readonly<Record<string, CopyPair>>
 export const COPY_FALLBACK_LOCALE = 'en'
 
-/** The active host locale, or the bundled fallback before the service answers. */
+/** The active host locale, or the document's language when no ctx is passed, or the bundled fallback. */
 export function activeLocale(ctx?: HostContext | null): string {
-  if (ctx === null || ctx === undefined) return COPY_FALLBACK_LOCALE
-  try {
-    const active = hostLocale(ctx)?.getSnapshot?.()?.active
-    return typeof active === 'string' && active ? active : COPY_FALLBACK_LOCALE
-  } catch {
-    return COPY_FALLBACK_LOCALE
+  if (ctx !== null && ctx !== undefined) {
+    try {
+      const active = hostLocale(ctx)?.getSnapshot?.()?.active
+      if (typeof active === 'string' && active) return active
+    } catch {
+      // Fall through to the document's language below.
+    }
   }
+  try {
+    const lang = typeof document !== 'undefined' ? document.documentElement?.lang : undefined
+    if (typeof lang === 'string' && lang) return lang
+  } catch {
+    // Fall through to the bundled fallback below.
+  }
+  return COPY_FALLBACK_LOCALE
 }
 
 /**
@@ -65,14 +73,14 @@ export function localized(pair: Record<string, unknown> | null | undefined, ctx?
 }
 
 /** Resolve one copy key; an unknown key stays visible as a diagnostic. */
-export function featureCopy(entries: CopyEntries, key: string, params?: CopyParams) {
+export function featureCopy(entries: CopyEntries, key: string, params?: CopyParams, ctx?: HostContext | null) {
   const pair = entries[key]
-  return fillTemplate(pair === undefined ? key : localized(pair), params)
+  return fillTemplate(pair === undefined ? key : localized(pair, ctx), params)
 }
 
 /** Bind a feature's bundled copy table. */
-export function createCopy<C extends CopyEntries>(entries: C) {
-  return (key: keyof C & string, params?: CopyParams) => featureCopy(entries, key, params)
+export function createCopy<C extends CopyEntries>(entries: C, ctx?: HostContext | null) {
+  return (key: keyof C & string, params?: CopyParams) => featureCopy(entries, key, params, ctx)
 }
 
 /** Copy in an explicit locale (used by account-independent lines). */

@@ -42,15 +42,16 @@ export const MOTION = {
   '--dsh-claude-duration-exit': '120ms',
   '--dsh-claude-duration-open': '250ms',
   '--dsh-claude-duration-pop': '500ms',
-  // The loader's four lanes and the handover between them.
-  '--dsh-claude-period-dot-orbit': '2400ms',
-  '--dsh-claude-period-dot-cross': '1200ms',
-  '--dsh-claude-period-dot-bounce': '1200ms',
-  '--dsh-claude-period-dot-line': '1250ms',
-  '--dsh-claude-duration-dot-handover-gap': '2500ms',
-  '--dsh-claude-duration-dot-morph': '680ms',
-  '--dsh-claude-duration-dot-settle': '80ms',
-  '--dsh-claude-scale-dot-mid': '0.55',
+  // The six corner-dots loader loops, one per activity state.
+  '--dsh-claude-period-dot-default': '1333.3ms',
+  '--dsh-claude-period-dot-search': '666.7ms',
+  '--dsh-claude-period-dot-write': '2000ms',
+  '--dsh-claude-period-dot-read': '2000ms',
+  '--dsh-claude-period-dot-code': '2500ms',
+  '--dsh-claude-period-dot-think': '3666.7ms',
+  // The hub hand-over out of one loop and in to the next.
+  '--dsh-claude-duration-dot-hub-out': '180ms',
+  '--dsh-claude-duration-dot-hub-in': '220ms',
   // The preview card the wait line's own sheet animates (chat-wait.css).
   '--dsh-claude-period-preview-swap': '4000ms',
 
@@ -68,8 +69,9 @@ export const MOTION = {
   '--dsh-claude-ease-settle': 'cubic-bezier(0.22, 1, 0.36, 1)',
   // The cubic that follows (1 − cos πt) / 2.
   '--dsh-claude-ease-harmonic': 'cubic-bezier(0.37, 0, 0.63, 1)',
-  '--dsh-claude-ease-dot-wave': 'cubic-bezier(0.45, 0, 0.55, 1)',
-  '--dsh-claude-ease-dot-swirl': 'cubic-bezier(0.28, 0, 0.2, 1)',
+  // The corner-dots hub's collapse and bloom curves.
+  '--dsh-claude-ease-dot-hub-out': 'cubic-bezier(0.645, 0.045, 0.355, 1)',
+  '--dsh-claude-ease-dot-hub-in': 'cubic-bezier(0.215, 0.61, 0.355, 1)',
 
   // ---- distances and blur the waiting line travels ----
   '--dsh-claude-distance-travel': '8px',
