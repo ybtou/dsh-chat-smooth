@@ -89,6 +89,14 @@ const STYLES = `
   --dsh-claude-ease-host-sweep: steps(48, end);
 }
 
+/* ---------- folding row height ---------- */
+/* Suspend native scroll anchoring on the conversation scroller while a
+   disclosure's height animation runs; Chrome would otherwise move scrollTop
+   against the rolling edge on every frame. */
+body[data-dsh-motion-smooth] [data-conversation-scroll][data-dsh-motion-fold-rolling] {
+  overflow-anchor: none;
+}
+
 /* ---------- the message flight ---------- */
 
 /* The destination keeps its box and its layout, so the stand-in measures the
@@ -151,52 +159,30 @@ body[data-dsh-motion-smooth][data-dsh-motion="reduced"] [data-dsh-motion-message
 }
 
 /* ---------- long-conversation render saving (content-visibility) ---------- */
-/* Each row and each chunk carries the content-box height this bundle measured
-   for it, written inline as a literal (a var() is re-resolved for every
-   skipped box on every style pass). The rules below only supply the fallback
-   for the one frame before that measurement lands. Off-screen rows skip
-   layout and paint; ResizeObserver corrects a pin while the row is rendered.
-   Rows and chunks use two separate marks; a reasoning block and a code-block
-   pre share the chunk mark, but neither can inherit a row's placeholder. */
-body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-dsh-motion-row] {
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto 200px;
-}
-body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-dsh-motion-chunk] {
+/* Pure CSS, no JS measuring: top-level flow rows skip layout and paint while
+   off-screen, with browser-remembered heights (auto <fallback>). Rows inside a
+   process body never nest a second skip inside their own process group, and rows
+   the host is currently folding/revealing are never skipped. */
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-chat-flow] [data-chat-flow-key]:not([hidden]) {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 120px;
 }
-/* A streaming reasoning body is never pinned block by block: every token
-   would invalidate every placeholder. It only gets layout containment, so
-   the reflow stays inside the body until the turn settles and the first
-   post-settle scan pins its blocks. */
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-step-process-body] [data-chat-flow-key],
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-chat-motion="collapse"][data-chat-flow-key],
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-chat-motion="reveal"][data-chat-flow-key] {
+  content-visibility: visible;
+}
+/* A streaming reasoning body is never skipped or pinned by block: every token
+   would invalidate its placeholder. It only gets layout containment while the
+   container streams. */
 body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-variant="think"][data-state="running"] [data-markdown-variant="compact"],
 body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-streaming] [data-markdown-variant="compact"] {
   contain: layout;
 }
-/* The trajectory table rebuilds its rows every frame; a static rule is the
-   only mark that survives. It is enabled on <body> only while a non-virtualized
-   trajectory port is present (rc.3 uses [data-virtual-spacer] when it
-   virtualizes), and it skips only the content cell so the event cell's
-   intentionally overflowing rails are never clipped. */
-body[data-dsh-motion-smooth][data-dsh-motion-traj-static] [data-trajectory-scroll] tbody tr[data-record-index]:not([data-turn-start]):not([data-terminal-request-boundary]):not([data-request-only]):not([data-collapsed-summary]) > td:last-child {
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto 30px;
-}
 /* Composer reflows stay local. contain:style only — layout/paint containment
    would turn the card into the containing block for its fixed popovers. */
-body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-composer-card] {
+body[data-dsh-motion-smooth] [data-composer-card] {
   contain: style;
-}
-/* ---------- background parking (hidden page) ---------- */
-/* While the page is hidden no one can see these animations; parking them keeps
-   the browser from advancing motion the reader is not watching. The mark is on
-   <html> and is removed the moment the page is visible again. */
-html[data-dsh-motion-parked] body[data-dsh-motion-smooth] *,
-html[data-dsh-motion-parked] body[data-dsh-motion-smooth] *::before,
-html[data-dsh-motion-parked] body[data-dsh-motion-smooth] *::after {
-  animation-play-state: paused !important;
-  transition-duration: 0s !important;
 }
 `
 

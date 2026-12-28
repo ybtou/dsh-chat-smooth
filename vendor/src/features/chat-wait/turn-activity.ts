@@ -3,11 +3,12 @@ import { BRAND_DEEPSEEK } from '../../constants'
 import { activityPhrase } from './activity-phrase'
 import { callArgsOf, callString } from '../../shared/call-args'
 import { fileToolCall } from '../../shared/file-tool'
+import type { DotState } from './corner-dots'
 import type { CopyParams } from '../../core/i18n'
 import type { FileToolOperation } from '../../shared/file-tool'
 import type { HostAssistantStep, HostChatBlock, HostChatSnapshot, HostRunningCall, HostTurn } from '@dsh-smooth-chat/contracts/services'
 
-/** `precise` adds file names, command descriptions (or the command when rc.4 omits the description) and reasoning clauses; simple mode uses copy keys alone (D74).
+/** `precise` adds file names, command descriptions (or the command when rc.4+ omits the description) and reasoning clauses; simple mode uses copy keys alone (D74).
  * Model-authored text has `key: null`; tool details survive the waiting line's standing lock.
  */
 
@@ -40,6 +41,27 @@ export const ACTIVITY_TOOL_CALL: ActivityWords = { key: 'chatWaitToolCall', abou
 /** The turn's tool calls are running, and the running call says nothing of its own. */
 export const ACTIVITY_TOOLS: ActivityWords = { key: 'chatWaitTools', aboutCall: 'generic' }
 
+export interface ActivityChoice {
+  words: ActivityWords | null
+  state: DotState
+}
+
+const SEARCH_TOOLS = new Set(['search', 'web_search', 'grep', 'glob', 'ops_grep', 'ops_glob', 'find', 'find_files'])
+const READ_TOOLS = new Set(['read', 'read_image', 'read_file', 'ops_read_files', 'ops_stat', 'job_output', 'bsk_inspect', 'bsk_page', 'web_fetch', 'fetch'])
+const WRITE_TOOLS = new Set(['write', 'write_file', 'ops_write_file', 'todo_write'])
+const CODE_TOOLS = new Set(['edit', 'edit_file', 'ops_edit_file', 'apply_patch', 'run_code', 'desktop_eval', 'bash', 'pwsh', 'powershell', 'ops_bash', 'python'])
+
+function toolState(call: HostRunningCall): DotState {
+  const file = fileToolCall(call)
+  if (file !== null) return file.operation === 'read' ? 'read' : file.operation === 'write' ? 'write' : 'code'
+  const name = (call.name ?? '').toLowerCase()
+  if (SEARCH_TOOLS.has(name)) return 'search'
+  if (READ_TOOLS.has(name)) return 'read'
+  if (WRITE_TOOLS.has(name)) return 'write'
+  if (CODE_TOOLS.has(name)) return 'code'
+  return 'default'
+}
+
 /** Keep one waiting word per brand to avoid swapping between equivalent labels. */
 export function waitingWord(brand: string, hostWord: string, skinWord: string) {
   return brand === BRAND_DEEPSEEK ? hostWord : skinWord
@@ -52,21 +74,31 @@ const ACTIVITY_FILE: Record<FileToolOperation, ActivityWords> = {
   write: { key: 'chatWaitWritingFile', aboutCall: 'detail' },
 }
 
-/** Null means no newest output or running tool; other block kinds read as writing. */
-export function activityWords(snapshot: HostChatSnapshot | null, turn: HostTurn | undefined, precise: boolean): ActivityWords | null {
-  if (snapshot === null || turn === undefined) return null
+/** The wording and loader motion read off the same host activity. */
+export function activityChoice(snapshot: HostChatSnapshot | null, turn: HostTurn | undefined, precise: boolean): ActivityChoice {
+  if (snapshot === null || turn === undefined) return { words: null, state: 'default' }
   const activity = readTurnActivity(snapshot, turn)
-  if (activity === null) return null
-  if (activity.kind === 'tools') return precise ? toolWords(activity.call) : ACTIVITY_TOOLS
+  if (activity === null) return { words: null, state: 'think' }
+  if (activity.kind === 'tools') {
+    return {
+      words: precise ? toolWords(activity.call) : ACTIVITY_TOOLS,
+      state: toolState(activity.call),
+    }
+  }
   const newest = activity.newest
   if (newest === 'reasoning') {
-    if (!precise) return ACTIVITY_THINKING
+    if (!precise) return { words: ACTIVITY_THINKING, state: 'think' }
     const phrase = reasoningPhrase(activity.assistant)
-    return phrase === null ? ACTIVITY_THINKING : { key: null, text: phrase }
+    return { words: phrase === null ? ACTIVITY_THINKING : { key: null, text: phrase }, state: 'think' }
   }
-  if (newest === 'tool-call') return ACTIVITY_TOOL_CALL
-  if (newest === null) return null
-  return ACTIVITY_WRITING
+  if (newest === 'tool-call') return { words: ACTIVITY_TOOL_CALL, state: 'think' }
+  if (newest === null) return { words: null, state: 'think' }
+  return { words: ACTIVITY_WRITING, state: 'write' }
+}
+
+/** The wording alone; `activityChoice` carries both answers from one host read. */
+export function activityWords(snapshot: HostChatSnapshot | null, turn: HostTurn | undefined, precise: boolean): ActivityWords | null {
+  return activityChoice(snapshot, turn, precise).words
 }
 
 /** The first line of a model-authored field, with its whitespace collapsed. */
@@ -77,12 +109,13 @@ function firstActivityLine(value: string): string {
 /**
  * The words a call in flight declares for itself: a shell call's `description`
  * — what the command does, in the model's own words — or, when DSH
- * 0.3.0-rc.4's bash call omits it, the command's first line. The host's own
- * tool row shows the description beside the tool's title, and that title is
- * the command. The waiting line carries the same words the way it carries a
- * reasoning clause (shared/activity-phrase): the first line as written, whole,
- * so the row's own width decides how much of it shows. Only a started call is
- * read: a preparing one's argument JSON is cut off mid-stream (shared/file-tool).
+ * 0.3.0-rc.4+ lets a bash/pwsh call omit it, the command's first line. The
+ * host's own tool row shows the description beside the tool's title, and that
+ * title is the command. The waiting line carries the same words the way it
+ * carries a reasoning clause (shared/activity-phrase): the first line as
+ * written, whole, so the row's own width decides how much of it shows. Only a
+ * started call is read: a preparing one's argument JSON is cut off mid-stream
+ * (shared/file-tool).
  */
 export function callDescription(block: HostChatBlock): string | null {
   if (block.phase !== 'start') return null
@@ -93,9 +126,9 @@ export function callDescription(block: HostChatBlock): string | null {
     const line = firstActivityLine(description)
     if (line !== '') return line.charAt(0).toUpperCase() + line.slice(1)
   }
-  // rc.3 requires a description; rc.4 lets a bash call omit it. The command is
-  // then the only thing the call says about itself. Keep its casing: it is a
-  // literal command, not prose to capitalise.
+  // rc.3 requires a description; rc.4 lets a bash call omit it and rc.5 does
+  // the same for pwsh. The command is then the only thing the call says about
+  // itself. Keep its casing: it is a literal command, not prose to capitalise.
   if (block.name !== 'bash' && block.name !== 'pwsh') return null
   const command = callString(args, ['command'])
   if (command === undefined) return null

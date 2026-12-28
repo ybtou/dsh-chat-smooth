@@ -12,9 +12,10 @@ import { observeMatches, subscribeMutations } from './bus'
 import { currentSessionId } from './host-services'
 import { closestFrom } from './dom'
 
-/** Whether `element` is still the document's first match: connected, matching itself, and with no earlier sibling subtree holding one. The walk is short for seats the host mounts once and replaces whole. */
+/** Whether `element` is still the document's first match: connected, matching itself, and the root's own first match. */
 function stillFirstMatch(element: Element, selector: string) {
   if (!element.isConnected || !element.matches(selector)) return false
+  if (typeof element.getRootNode === 'function' && element.getRootNode() === document) return document.querySelector(selector) === element
   for (let node: Element | null = element; node !== null; node = node.parentElement) {
     for (let earlier = node.previousElementSibling; earlier !== null; earlier = earlier.previousElementSibling) {
       if (earlier.matches(selector) || earlier.querySelector(selector) !== null) return false

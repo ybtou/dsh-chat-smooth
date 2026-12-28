@@ -26,6 +26,7 @@ class FakeElement {
     this.id = ''
     this.textContent = ''
   }
+  get childElementCount() { return this.childNodes.length }
   appendChild(node) { this.childNodes.push(node); node.parentElement = this; return node }
   replaceChildren(...nodes) { this.childNodes = []; for (const node of nodes) this.appendChild(node) }
   setAttribute(k, v) { this.attributes.set(k, String(v)) }
@@ -160,37 +161,68 @@ document.querySelector = (selector) => {
   return null
 }
 
-const stop = globalThis.__TAIL__.createTailRestore()
-active = newScrollport
-const mutation = [{ type: 'childList', target: document.body, addedNodes: [], removedNodes: [oldScrollport] }]
-observations.at(-1)(mutation)
-check('a swapped tail starts one check frame', frames.size === 1, frames.size + ' pending')
+function mountIsolatedPair(initialScrollTop) {
+  const flowEl = new FakeElement('div'); flowEl.setAttribute('data-chat-flow', ''); flowEl.setAttribute('data-conversation-session', 'session-tail')
+  const oldEl = new FakeElement('div'); oldEl.scrollHeight = 1000; oldEl.clientHeight = 500; oldEl.scrollTop = initialScrollTop
+  const newEl = new FakeElement('div'); newEl.scrollHeight = 2000; newEl.clientHeight = 500
+  let curScroll = oldEl
+  let curFlow = flowEl
+  document.querySelector = (selector) => {
+    if (selector === '[data-conversation-scroll]') return curScroll
+    if (selector === '[data-chat-flow]') return curFlow
+    return null
+  }
+  return { oldEl, newEl, setNext(next) { curScroll = next }, swapFlow(nextF) { curFlow = nextF } }
+}
 
-for (let frame = 0; frame < 3; frame += 1) drawFrame(performance.now())
-check('stable height waits without animation-frame polling', frames.size === 0 && newScrollport.scrollTop === 0,
-  frames.size + ' pending, scrollTop=' + newScrollport.scrollTop)
+// Scenario 1: host writes its own restore on the new container, then our tail restore lands.
+{
+  const s = mountIsolatedPair(500)
+  const stop = globalThis.__TAIL__.createTailRestore()
+  s.setNext(s.newEl)
+  s.oldEl.isConnected = false
+  observations.at(-1)([{ type: 'childList', target: document.body, addedNodes: [s.newEl], removedNodes: [s.oldEl] }])
+  check('a swapped tail starts one check frame', frames.size === 1, frames.size + ' pending')
+  for (let frame = 0; frame < 3; frame += 1) drawFrame(performance.now())
+  check('stable height waits without animation-frame polling', frames.size === 0 && s.newEl.scrollTop === 0, frames.size + ' pending, scrollTop=' + s.newEl.scrollTop)
+  s.newEl.dispatch('scroll')
+  check('the host scroll wakes one check frame', frames.size === 1 && s.newEl.scrollTop === 0, frames.size + ' pending, scrollTop=' + s.newEl.scrollTop)
+  drawFrame(performance.now())
+  drawFrame(performance.now())
+  drawFrame(performance.now())
+  check('the host-written container is put back at its tail even with old container disconnected', s.newEl.scrollTop === 1500, 'scrollTop=' + s.newEl.scrollTop)
+  const names = (s.newEl.listeners.get('scroll') ?? []).map((fn) => fn.name)
+  check('the settle listener is removed after the write (only the passive tracker remains)', names.length === 1 && names[0] === 'onSeenScroll', names.join(','))
+  stop()
+  check('teardown removes the passive tracker listener too', (s.newEl.listeners.get('scroll') ?? []).length === 0)
+}
 
-newScrollport.dispatch('scroll')
-check('the host scroll wakes one check frame', frames.size === 1 && newScrollport.scrollTop === 0,
-  frames.size + ' pending, scrollTop=' + newScrollport.scrollTop)
-drawFrame(performance.now())
-check('the host-written container is put back at its tail', newScrollport.scrollTop === 1500,
-  'scrollTop=' + newScrollport.scrollTop)
-check('the settle listener is removed after the write', (newScrollport.listeners.get('scroll') ?? []).length === 0)
-stop()
+// Scenario 2: reader had been at tail, then scrolled up before the old container disconnected -> no pull-down.
+{
+  const s = mountIsolatedPair(500)
+  const stop = globalThis.__TAIL__.createTailRestore()
+  s.oldEl.scrollTop = 120
+  s.oldEl.dispatch('scroll')
+  s.setNext(s.newEl)
+  s.oldEl.isConnected = false
+  observations.at(-1)([{ type: 'childList', target: document.body, addedNodes: [s.newEl], removedNodes: [s.oldEl] }])
+  s.newEl.scrollTop = 40
+  s.newEl.dispatch('scroll')
+  for (let f = 0; f < 8; f += 1) drawFrame(performance.now())
+  check('a reader away from tail before a real swap is not yanked to the tail', s.newEl.scrollTop === 40, 'nextEl.scrollTop=' + s.newEl.scrollTop)
+  stop()
+}
 
-newScrollport.scrollTop = 1500
-active = newScrollport
-const stopPending = globalThis.__TAIL__.createTailRestore()
-const thirdScrollport = new FakeElement('div')
-thirdScrollport.scrollHeight = 3000
-thirdScrollport.clientHeight = 500
-active = thirdScrollport
-observations.at(-1)(mutation)
-check('a second swap queues its first check', frames.size === 1, frames.size + ' pending')
-stopPending()
-check('teardown cancels a pending restore frame', frames.size === 0 && (thirdScrollport.listeners.get('scroll') ?? []).length === 0,
-  frames.size + ' pending')
+// Scenario 3: pending restore cancelled on teardown leaves no frame or listener.
+{
+  const s = mountIsolatedPair(500)
+  const stop = globalThis.__TAIL__.createTailRestore()
+  s.setNext(s.newEl)
+  observations.at(-1)([{ type: 'childList', target: document.body, addedNodes: [s.newEl], removedNodes: [s.oldEl] }])
+  check('a pending restore queues its first frame', frames.size === 1, frames.size + ' pending')
+  stop()
+  check('teardown cancels a pending restore frame and listeners', frames.size === 0 && (s.newEl.listeners.get('scroll') ?? []).length === 0, frames.size + ' pending')
+}
 
 console.log(failures === 0 ? 'tail restore checks passed' : failures + ' tail restore check(s) failed')
 process.exit(failures === 0 ? 0 : 1)

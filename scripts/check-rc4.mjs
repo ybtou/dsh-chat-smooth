@@ -152,7 +152,7 @@ function snapshotFor(call) {
 // --- manifest ----------------------------------------------------------------
 const range = pkg.engines?.dsh ?? ''
 check('the engines range admits both 0.3.0-rc.3 and 0.3.0-rc.4',
-  /^>=0\.3\.0-alpha\.1 <0\.4\.0-0$/.test(range), range)
+  /^>=0\.3\.0-alpha\.1 <0\.5\.0$/.test(range), range)
 check('the client still declares the rc.3/rc.4 inject packages',
   Array.isArray(pkg.dsh?.client?.inject) && pkg.dsh.client.inject.includes('@deepseek-ai/dsh-api-session-controller') && pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-conversation'), JSON.stringify(pkg.dsh?.client?.inject))
 

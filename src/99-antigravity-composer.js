@@ -515,14 +515,11 @@ body[data-dsh-motion-smooth][data-dsh-motion-ag-composer] ${AG_MODEL_MENU} {
    narrower panes to the left of the dialog. Only padding and row geometry are
    skinned here. */
 
-/* Every pane (root, model list, effort list) shares the trigger's left edge, so
-   drilling between panes never jumps horizontally; the host still controls the
-   width and vertical placement. */
-body[data-dsh-motion-smooth][data-dsh-motion-ag-composer] ${AG_MODEL_MENU} {
-  left: max(12px, anchor(left));
-  right: 12px;
-  justify-self: safe start;
-}
+/* Menu placement stays entirely with the host: rc.5 anchors the card with
+   anchor(right)/anchor(top), while 0.4.0-alpha.1 uses position-area and
+   position-try-fallbacks. Rewriting left/right here breaks the newer anchor
+   placement and offsets the menu from its trigger. */
+
 
 body[data-dsh-motion-smooth][data-dsh-motion-ag-composer] ${AG_MODEL_CELL},
 body[data-dsh-motion-smooth][data-dsh-motion-ag-composer] ${AG_MODEL_ROW} {

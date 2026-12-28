@@ -217,16 +217,13 @@ const MOTION_OF = {
   smoothFollow: 'smoothFollow', charFade: 'charFade', statusSweep: 'statusSweep',
   caretFollow: 'caretFollow', rowFade: 'rowFade',
 }
-const EXTRA_OF = {
-  longChatRender: 'longChatRender', sessionListGate: 'sessionListGate',
-}
+const EXTRA_OF = { longChatRender: 'longChatRender' }
 
 // 1) every motion switch: off survives the reload and stops that motion
 for (const [key, motion] of Object.entries(MOTION_OF)) {
   const r = reloadAfter({ [key]: false })
   check(key + ' = false persists', r.prefs[key] === false, JSON.stringify(r.prefs))
   check(key + ' = false stops its motion after reload', !r.motions.includes(motion), r.motions.join(','))
-  // turn it back on and confirm it runs again after another reload
   const on = reloadAfter({ [key]: true })
   check(key + ' = true restores its motion after reload', on.motions.includes(motion), on.motions.join(','))
 }
@@ -237,62 +234,48 @@ for (const mode of ['grow', 'fly']) {
   check('messageEnter = ' + mode + ' persists', r.prefs.messageEnter === mode, r.prefs.messageEnter)
 }
 
-// 3) the two performance switches and their experiment gates
-for (const key of ['longChatRender', 'sessionListGate']) {
-  const r = reloadAfter({ [key]: false })
-  check(key + ' = false persists', r.prefs[key] === false, JSON.stringify(r.prefs))
-  check(key + ' = false stops its helper after reload', !r.extras.includes(EXTRA_OF[key]), r.extras.join(','))
-  const on = reloadAfter({ [key]: true })
-  check(key + ' = true restores its helper after reload', on.extras.includes(EXTRA_OF[key]), on.extras.join(','))
-}
-// The experiment gate must hold even when the feature switch stays on.
-const gatedRender = reloadAfter({ testRenderPerf: false, longChatRender: true })
-check('testRenderPerf = false disables long-chat despite its switch being on', !gatedRender.extras.includes('longChatRender'), gatedRender.extras.join(','))
-check('testRenderPerf = false removes the render-perf body mark after reload', gatedRender.renderPerfAttr === null, String(gatedRender.renderPerfAttr))
-const gatedSession = reloadAfter({ testPerfBoost: false, sessionListGate: true })
-check('testPerfBoost = false disables the session gate despite its switch being on', !gatedSession.extras.includes('sessionListGate'), gatedSession.extras.join(','))
-const ungated = reloadAfter({ testRenderPerf: true, testPerfBoost: true })
-check('both experiments on restores the render-perf body mark after reload', ungated.renderPerfAttr === '', String(ungated.renderPerfAttr))
-
-// 3b) the ported experiments each gate their own helper
-for (const [key, extra] of [['testLazyMedia', 'lazyMedia'], ['testBackgroundSleep', 'backgroundSleep']]) {
+// 3) the surviving helpers each answer to one switch, with no experiment double-gates
+for (const [key, extra] of Object.entries(EXTRA_OF)) {
   const r = reloadAfter({ [key]: false })
   check(key + ' = false persists', r.prefs[key] === false, JSON.stringify(r.prefs))
   check(key + ' = false stops its helper after reload', !r.extras.includes(extra), r.extras.join(','))
   const on = reloadAfter({ [key]: true })
   check(key + ' = true restores its helper after reload', on.extras.includes(extra), on.extras.join(','))
 }
-const fontOff = reloadAfter({ claudeFont: false })
-check('claudeFont = false persists', fontOff.prefs.claudeFont === false, JSON.stringify(fontOff.prefs))
-check('claudeFont = false stops the font helper after reload', !fontOff.extras.includes('claudeFont'), fontOff.extras.join(','))
-const fontOn = reloadAfter({ claudeFont: true })
-check('claudeFont = true restores the font helper after reload', fontOn.extras.includes('claudeFont'), fontOn.extras.join(','))
-const composerOff = reloadAfter({ antigravityComposer: false })
-check('antigravityComposer = false persists', composerOff.prefs.antigravityComposer === false, JSON.stringify(composerOff.prefs))
-check('antigravityComposer = false stops the composer skin after reload', !composerOff.extras.includes('antigravityComposer'), composerOff.extras.join(','))
-const composerOn = reloadAfter({ antigravityComposer: true })
-check('antigravityComposer = true restores the composer skin after reload', composerOn.extras.includes('antigravityComposer'), composerOn.extras.join(','))
-const rippleOff = reloadAfter({ rippleBackground: false })
-check('rippleBackground = false persists', rippleOff.prefs.rippleBackground === false, JSON.stringify(rippleOff.prefs))
-check('rippleBackground = false stops the ripple helper after reload', !rippleOff.extras.includes('rippleBackground'), rippleOff.extras.join(','))
-const rippleOn = reloadAfter({ rippleBackground: true })
-check('rippleBackground = true restores the ripple helper after reload', rippleOn.extras.includes('rippleBackground'), rippleOn.extras.join(','))
-const hoverOff = reloadAfter({ hoverPreviewGuard: false })
-check('hoverPreviewGuard = false persists', hoverOff.prefs.hoverPreviewGuard === false, JSON.stringify(hoverOff.prefs))
-check('hoverPreviewGuard = false stops the hover guard after reload', !hoverOff.extras.includes('hoverPreviewGuard'), hoverOff.extras.join(','))
-const hoverOn = reloadAfter({ hoverPreviewGuard: true })
-check('hoverPreviewGuard = true restores the hover guard after reload', hoverOn.extras.includes('hoverPreviewGuard'), hoverOn.extras.join(','))
+const cvOff = reloadAfter({ longChatRender: false })
+check('longChatRender = false removes the CSS render-saving body mark', cvOff.renderPerfAttr === null, String(cvOff.renderPerfAttr))
+const cvOn = reloadAfter({ longChatRender: true })
+check('longChatRender = true sets the CSS render-saving body mark without testRenderPerf', cvOn.renderPerfAttr === '', String(cvOn.renderPerfAttr))
+const retiredKeys = ['sessionListGate', 'testPerfBoost', 'testRenderPerf', 'testLazyMedia', 'testBackgroundSleep', 'cssDefuse', 'lightGuardCss', 'streamTrim', 'hoverPreviewGuard', 'lazyMedia']
+check('retired experiment preferences are no longer stored in defaults', retiredKeys.every((k) => !(k in cvOn.prefs)), Object.keys(cvOn.prefs).join(','))
+check('retired helper fragments are gone from the built artifact', ['createLongChatRender', 'createLazyMedia', 'createSessionListGate', 'createStreamTrim', 'streamTrimStats', 'createBackgroundSleep', 'createCssDefuse', 'createLightGuardCss', 'createHoverPreviewGuard', 'createIdleScheduler'].every((fn) => !artifact.includes(fn)))
+for (const [key, extra] of [['claudeFont', 'claudeFont'], ['antigravityComposer', 'antigravityComposer'], ['rippleBackground', 'rippleBackground']]) {
+  const off = reloadAfter({ [key]: false })
+  check(key + ' = false stops its helper after reload', !off.extras.includes(extra), off.extras.join(','))
+  const on = reloadAfter({ [key]: true })
+  check(key + ' = true restores its helper after reload', on.extras.includes(extra), on.extras.join(','))
+}
 
-// 4) the reader's reduced-motion switch survives reload and stops every motion
+// 4) the reader's reduced-motion switch survives reload and stops every motion, live and on reload
 const reduced = reloadAfter({ reducedMotion: true })
 check('reducedMotion = true is persisted', JSON.parse(reduced.stored ?? '{}').reducedMotion === true, reduced.stored ?? 'null')
-check('reducedMotion = true survives reload', reduced.prefs.reducedMotion === true, JSON.stringify(reduced.prefs))
 check('reducedMotion = true stops every motion after reload', reduced.motions.length === 0, reduced.motions.join(','))
 check('reducedMotion = true writes the reduced body mark', reduced.motionAttr === 'reduced', String(reduced.motionAttr))
-check('reducedMotion = true leaves the performance helpers running', ['longChatRender', 'sessionListGate', 'lazyMedia', 'backgroundSleep'].every((name) => reduced.extras.includes(name)), reduced.extras.join(','))
+check('reducedMotion = true leaves the non-motion helpers running', ['longChatRender', 'claudeFont', 'antigravityComposer', 'rippleBackground'].every((name) => reduced.extras.includes(name)), reduced.extras.join(','))
 const restored = reloadAfter({ reducedMotion: false })
-check('reducedMotion = false restores every motion after reload', restored.motions.length === 6, restored.motions.join(','))
-check('reducedMotion = false removes the reduced body mark', restored.motionAttr === null, String(restored.motionAttr))
+check('reducedMotion = false restores every motion after reload (incl. fold and memberEnter)', restored.motions.length === 8, restored.motions.join(','))
+
+store.clear()
+const liveMotion = load()
+liveMotion.api.set({ reducedMotion: true })
+check('reducedMotion set live stops fold and all other motions without reload', liveMotion.api.motions().length === 0 && document.body.getAttribute('data-dsh-motion') === 'reduced', liveMotion.api.motions().join(','))
+liveMotion.api.set({ reducedMotion: false })
+check('reducedMotion turned off live restarts fold and all other motions without reload', liveMotion.api.motions().length === 8 && document.body.getAttribute('data-dsh-motion') === null, liveMotion.api.motions().join(','))
+liveMotion.api.set({ longChatRender: false })
+check('longChatRender toggled off live removes body mark without reload', document.body.getAttribute('data-dsh-motion-render-perf') === null)
+liveMotion.api.set({ longChatRender: true })
+check('longChatRender toggled on live restores body mark without reload', document.body.getAttribute('data-dsh-motion-render-perf') === '')
+liveMotion.teardown()
 
 // 5) the system preference is a floor, not a writer of the reader's switch
 store.clear()

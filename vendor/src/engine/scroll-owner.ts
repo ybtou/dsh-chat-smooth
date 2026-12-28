@@ -1,6 +1,6 @@
 import { subscribeMutations } from './bus'
 import { conversationScroller } from './chat-dom'
-import { conversationSession, observeSession } from './host'
+import { closeHostSeats, conversationSession, observeSession } from './host'
 import { SCROLL_EASE_LEAD_PX, stopAllScrollEases } from './scroll-ease'
 import { createScrollGestures } from './scroll/gestures'
 import { createFollowHandBack } from './scroll/handback'
@@ -135,6 +135,8 @@ export function joinScrollOwner() {
     stopSessionWatch = null
     releaseSession()
     sessionId = null
+    // Every seat and column-cache reader has left with this owner; drop the body watch and held nodes.
+    closeHostSeats()
   }
 }
 

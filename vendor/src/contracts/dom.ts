@@ -51,6 +51,8 @@ export const FOLLOW_THRESHOLD_PX = 25
 export const CHAT_RUNNING_SELECTOR = '[data-chat-running]'
 /** The composer area: a pointer or key inside it is the reader typing, not taking the scroll over. */
 export const COMPOSER_SELECTOR = '[data-composer-seat]'
+/** The full composer stack, including todo/goal/queue dock cards above the input card (rc.3 through rc.5). */
+export const COMPOSER_STACK_SELECTOR = COMPOSER_SELECTOR
 /** The card the input sits in; the send flight lifts a copy of the whole card. */
 export const COMPOSER_CARD_SELECTOR = '[data-composer-card]'
 /** The draft's own scroll area inside that card. */

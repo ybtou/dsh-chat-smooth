@@ -128,6 +128,7 @@ function installMessageSend(ui) {
   let cancelFlightFrame = null
   let stopRowWatch = null
   let stopEchoWatch = null
+  let originTimer = 0
 
   const column = conversationColumn()
   if (column !== null) {
@@ -180,10 +181,21 @@ function installMessageSend(ui) {
     stopEchoWatch = null
   }
 
+  /** Whether this flight's conversation/column was replaced while it was in the air. */
+  const flightSessionStale = (activeFlight) => {
+    const currentSession = conversationSessionId()
+    if (activeFlight.sessionId !== null && currentSession !== null && currentSession !== activeFlight.sessionId) return true
+    const currentColumn = conversationColumn()
+    return activeFlight.column !== null && currentColumn !== null && currentColumn !== activeFlight.column
+  }
+
   /** Handle row replacement before paint; touchesUserRow avoids walking unchanged subtrees. */
   const onRowRecords = (records) => {
     const activeFlight = flight
-    if (activeFlight === null || !touchesUserRow(records)) return
+    if (activeFlight === null) return
+    // A conversation switch must settle the old flight, never claim a row of the new one.
+    if (flightSessionStale(activeFlight)) { settle(); return }
+    if (!touchesUserRow(records)) return
     const row = currentRow(activeFlight.previous)
     if (row === null || row === activeFlight.hidden || row === activeFlight.landedRow) return
     // Landing, the real row is already showing under the fading stand-in: a row
@@ -329,6 +341,7 @@ function installMessageSend(ui) {
   const tick = () => {
     const activeFlight = flight
     if (activeFlight === null) return
+    if (flightSessionStale(activeFlight)) { settle(); return }
     // Every read this frame needed was taken in the read phase, before any motion
     // wrote: reading here would force a style recalculation each frame.
     const u = activeFlight.morph.progress()
@@ -368,6 +381,8 @@ function installMessageSend(ui) {
     hideRow(echo)
     flight = {
       morph,
+      sessionId: conversationSessionId(),
+      column: conversationColumn(),
       targetAt: { left: box.left, top: box.top },
       shiftedX: 0,
       shiftedY: 0,
@@ -394,21 +409,34 @@ function installMessageSend(ui) {
    * Wait for this submission's echo. Only hung up once an origin has been
    * captured, so there are no callbacks the rest of the time.
    */
+  const dropOrigin = () => {
+    origin = null
+    if (originTimer !== 0) { window.clearTimeout(originTimer); originTimer = 0 }
+    unwatchEcho()
+  }
+
+  const normDraftText = (value) => String(value ?? '').replace(/\s+/g, ' ').trim()
+
   const onEchoRecords = () => {
     const draft = origin
     if (draft === null) {
-      unwatchEcho()
+      dropOrigin()
       return
     }
-    if (performance.now() - draft.capturedAt > CHAT_ORIGIN_TTL_MS) {
-      origin = null
-      unwatchEcho()
+    const currentSession = conversationSessionId()
+    if (performance.now() - draft.capturedAt > CHAT_ORIGIN_TTL_MS
+      || (draft.sessionId !== null && currentSession !== null && currentSession !== draft.sessionId)) {
+      dropOrigin()
       return
     }
-    const echo = takeFreshEcho(handled)
+    const wanted = normDraftText(draft.text)
+    const echo = takeFreshEcho(handled, wanted === '' ? undefined : (candidate) => {
+      const t = normDraftText(candidate.textContent)
+      return t === wanted || (t !== '' && wanted.includes(t)) || (t !== '' && t.includes(wanted))
+    })
+    // Not this origin's echo: leave origin alive until its TTL timer or its own echo arrives.
     if (echo === null) return
-    origin = null
-    unwatchEcho()
+    dropOrigin()
     startFlight(echo, draft)
   }
 
@@ -424,18 +452,28 @@ function installMessageSend(ui) {
     if (input === null) return
     const card = input.closest(DOM.COMPOSER_CARD)
     if (!(card instanceof HTMLElement)) return
+    const draftText = (input.textContent ?? '').trim()
     // An empty draft submits no message, and measuring it would only waste a clone.
-    if ((input.textContent ?? '').trim() === '') return
+    if (draftText === '') return
     const snapshot = snapshotComposer(input, card)
     if (snapshot === null) return
-    origin = { capturedAt: performance.now(), snapshot }
+    dropOrigin()
+    origin = { capturedAt: performance.now(), sessionId: conversationSessionId(), text: draftText, snapshot }
+    // Expire on a timer too, not only on a later mutation: on an idle page no
+    // mutation ever arrives, so a draft-less snapshot and its body observer
+    // would otherwise stay alive indefinitely.
+    originTimer = window.setTimeout(() => {
+      originTimer = 0
+      if (origin !== null && performance.now() - origin.capturedAt >= CHAT_ORIGIN_TTL_MS - 50) dropOrigin()
+    }, CHAT_ORIGIN_TTL_MS)
     if (stopEchoWatch === null) stopEchoWatch = subscribeMutations(document.body, { childList: true, subtree: true, skipQuiet: true }, onEchoRecords)
   }
 
   /**
-   * The two manual submission paths: Enter, and pressing a button inside the
-   * composer card. Both run before React clears the draft, so the origin can be
-   * measured. Pressing without submitting costs nothing — no echo, no flight.
+   * The two manual submission paths: Enter, and pressing the composer's primary
+   * send button. Both run before React clears the draft, so the origin can be
+   * measured. Clicking model, attachment, permission or voice controls never
+   * snapshots the composer at all.
    */
   const onKeyDown = (event) => {
     if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
@@ -445,7 +483,9 @@ function installMessageSend(ui) {
 
   const onClick = (event) => {
     if (!(event.target instanceof Element)) return
-    if (event.target.closest(DOM.COMPOSER_CARD) === null) return
+    const button = event.target.closest('button[class*="_primary"]')
+    if (button === null || button.closest(DOM.COMPOSER_CARD) === null) return
+    if (button.hasAttribute('disabled') || button.disabled === true) return
     captureOrigin()
   }
 
@@ -465,9 +505,8 @@ function installMessageSend(ui) {
     document.removeEventListener('keydown', onKeyDown, true)
     document.removeEventListener('click', onClick, true)
     grow.stop()
-    unwatchEcho()
+    dropOrigin()
     unwatchRows()
-    origin = null
     settle()
   }
 }
@@ -486,6 +525,7 @@ function watchGrowEnter() {
   }
   let hidden = null
   let marked = null
+  let onAnimationEnd = null
   let previous = null
   let rescue = 0
   let growRescue = 0
@@ -495,8 +535,12 @@ function watchGrowEnter() {
   const unmark = () => {
     window.clearTimeout(growRescue)
     growRescue = 0
-    if (marked !== null) marked.removeAttribute(ENTER_ATTR)
+    if (marked !== null) {
+      if (onAnimationEnd !== null) marked.removeEventListener('animationend', onAnimationEnd)
+      marked.removeAttribute(ENTER_ATTR)
+    }
     marked = null
+    onAnimationEnd = null
   }
   const unwind = () => {
     if (stopRowWatch !== null) stopRowWatch()
@@ -516,9 +560,10 @@ function watchGrowEnter() {
     unwind()
     marked = row
     row.setAttribute(ENTER_ATTR, '')
-    row.addEventListener('animationend', (event) => {
-      if (event.target === row) unmark()
-    }, { once: true })
+    // Removed explicitly in unmark(), not { once: true }: a child's animationend
+    // bubbles here and would consume a once listener without unmarking the row.
+    onAnimationEnd = (event) => { if (event.target === marked) unmark() }
+    row.addEventListener('animationend', onAnimationEnd)
     growRescue = window.setTimeout(unmark, motionMs('--dsh-claude-duration-enter') * 4)
   }
 

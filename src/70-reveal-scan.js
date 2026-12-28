@@ -702,8 +702,14 @@ function createRevealScanner(state, hooks) {
       // queued became 4 and 91, the rest arriving at full strength. The text itself
       // barely moved, so the prefix and suffix are found in the text instead.
       const recut = !isAppend && previous !== undefined && Math.abs(previous.entries.length - entries.length) > CHAT_REVEAL_RECUT_NODES
-      const prefix = isAppend ? beforeLength : recut ? commonHead(revealSnapshotText(previous), revealSnapshotText(snapshot)) : (previous === undefined ? 0 : commonPrefixOf(previous, entries))
-      const suffix = isAppend || recut ? 0 : (previous === undefined ? 0 : commonSuffixOf(previous, entries, prefix))
+      // Compare the joined text on every non-append, not only on a large recut: a paragraph
+      // split by inline code or bold adds just a few nodes, and if the trailing node also
+      // grew new text, entry-wise prefix/suffix miss the shared tail and collapse to 0,
+      // dropping every queued run inside the middle so a whole backlog flashes solid.
+      const __prevText = isAppend || previous === undefined ? '' : revealSnapshotText(previous)
+      const __nextText = isAppend || previous === undefined ? '' : revealSnapshotText(snapshot)
+      const prefix = isAppend ? beforeLength : (previous === undefined ? 0 : commonHead(__prevText, __nextText))
+      const suffix = isAppend || previous === undefined || recut ? 0 : Math.min(commonTail(__prevText, __nextText), Math.max(0, beforeLength - prefix), Math.max(0, length - prefix))
       const stableFrom = beforeLength - suffix
       const shift = length - beforeLength
       if (!isAppend && previous !== undefined) {

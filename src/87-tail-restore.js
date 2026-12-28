@@ -73,6 +73,19 @@ function createTailRestore() {
   let seenFlow
   /** The conversation the last seen container belonged to. */
   let seenSession = null
+  /** Whether the last seen container was at its tail, kept across disconnection. */
+  let seenAtTail = false
+  const onSeenScroll = () => {
+    if (seen !== null && seen.isConnected) seenAtTail = distanceFromTail(seen) <= TAIL_SLACK_PX
+  }
+  const watchSeen = (next) => {
+    if (seen !== null) seen.removeEventListener('scroll', onSeenScroll)
+    seen = next
+    if (seen !== null) {
+      if (seen.isConnected) seenAtTail = distanceFromTail(seen) <= TAIL_SLACK_PX
+      seen.addEventListener('scroll', onSeenScroll, { passive: true })
+    }
+  }
   /** The container waiting to be put back at its tail. */
   let settling = null
   let cancelFrame = null
@@ -184,14 +197,18 @@ function createTailRestore() {
     const next = currentScrollport()
     if (next === seen) return
     const previous = seen
-    seen = next
+    // By the time the swap is observed the old container is usually already
+    // disconnected: read its live position if still connected, otherwise use
+    // the at-tail state recorded by its passive scroll listener before detach.
+    const wasAtTail = previous !== null && previous.isConnected ? distanceFromTail(previous) <= TAIL_SLACK_PX : seenAtTail
+    const previousSession = seenSession
+    watchSeen(next)
     const session = conversationSessionId()
-    const sameConversation = session !== null && session === seenSession
+    const sameConversation = session !== null && session === previousSession
     seenSession = session
     // A swapped container in a different conversation is a different place to read. The host owns
     // where that one opens, and this bundle moving it is how a reader lands at the top.
     if (!sameConversation) return
-    const wasAtTail = previous !== null && previous.isConnected && distanceFromTail(previous) <= TAIL_SLACK_PX
     if (previous === null || !wasAtTail) return
     // A reader who had scrolled up is reading; a new container is theirs to keep.
     if (next === null) return
@@ -240,6 +257,7 @@ function createTailRestore() {
   return () => {
     stopSettle()
     stopArrivals()
+    if (seen !== null) seen.removeEventListener('scroll', onSeenScroll)
     document.removeEventListener('wheel', cancelOnReader, { capture: true })
     document.removeEventListener('touchstart', cancelOnReader, { capture: true })
     document.removeEventListener('keydown', cancelOnReader, { capture: true })

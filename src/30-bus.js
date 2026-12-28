@@ -42,6 +42,15 @@ function batchWeight(records) {
  * turned one walk into five.
  */
 function isQuietRecord(record, cache) {
+  // childList records always name an Element as target; checking the target
+  // first made the added/removed quiet check below unreachable, so this
+  // bundle's own quiet nodes inserted into a normal container triggered every
+  // childList subscriber. Inspect the inserted/removed nodes first.
+  if (record.type === 'childList' && (record.addedNodes.length > 0 || record.removedNodes.length > 0)) {
+    for (const node of record.addedNodes) if (!isQuiet(node)) return false
+    for (const node of record.removedNodes) if (!isQuiet(node)) return false
+    return true
+  }
   const target = record.target
   if (target instanceof Element || (target !== null && target.parentElement !== null)) {
     const element = target instanceof Element ? target : target.parentElement
@@ -51,11 +60,7 @@ function isQuietRecord(record, cache) {
     cache.set(element, quiet)
     return quiet
   }
-  if (record.type !== 'childList') return false
-  if (record.addedNodes.length === 0 && record.removedNodes.length === 0) return false
-  for (const node of record.addedNodes) if (!isQuiet(node)) return false
-  for (const node of record.removedNodes) if (!isQuiet(node)) return false
-  return true
+  return false
 }
 
 /** Pre-lowercase a subscription's attribute filter once, not on every record of every batch. */
@@ -127,16 +132,24 @@ function drain(root) {
   state.timer = 0
   const started = performance.now()
   while (state.pending.length > 0) {
-    const batch = state.pending.shift()
-    const already = batchDeliveredSync.get(batch)
-    for (const subscription of state.subscriptions.slice()) {
+    const item = state.pending[0]
+    const already = batchDeliveredSync.get(item.records)
+    let next = item.index
+    for (; next < item.subs.length; next += 1) {
+      // A batch used to be shift()ed before its subscribers ran, so breaking on
+      // budget here dropped every remaining subscriber of that batch forever.
+      // Leave the batch at the head with its cursor when the budget runs out;
+      // always run at least one subscription so a slow batch cannot starve.
+      if (next > item.index && performance.now() - started > DISPATCH_BUDGET_MS) break
+      const subscription = item.subs[next]
       if (already !== undefined && already.has(subscription)) continue
-      dispatch(subscription, batch)
-      // Selecting from a large batch costs time even when nothing is selected,
-      // so the budget is read after every turn; what is left waits in order.
-      if (performance.now() - started > DISPATCH_BUDGET_MS) break
+      if (state.subscriptions.indexOf(subscription) !== -1) dispatch(subscription, item.records)
     }
-    if (performance.now() - started > DISPATCH_BUDGET_MS) break
+    if (next < item.subs.length) {
+      item.index = next
+      break
+    }
+    state.pending.shift()
   }
   if (state.pending.length === 0) return
   state.timer = window.setTimeout(() => drain(root), 0)
@@ -159,7 +172,7 @@ function deliver(root, records) {
     already.add(subscription)
   }
   if (already !== null) batchDeliveredSync.set(records, already)
-  state.pending.push(records)
+  state.pending.push({ records, subs: state.subscriptions.slice(), index: 0 })
   if (state.timer !== 0) return
   state.timer = window.setTimeout(() => drain(root), 0)
 }

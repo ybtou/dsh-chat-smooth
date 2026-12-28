@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Chat motion",
-    "description": "Message flight, smooth tail follow, character fade-in, the waiting line, row arrival and departure fades, and a following caret for the chat area; off-screen render saving and session-list throttling for long conversations.",
+    "description": "Message flight, smooth tail follow, character fade-in, the waiting line, row arrival and departure fades, and a following caret for the chat area; pure-CSS off-screen render saving and on-demand chat media loading.",
     "detail": "docs/DETAIL.md"
   }
 }
