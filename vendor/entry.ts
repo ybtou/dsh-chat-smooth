@@ -73,5 +73,8 @@ export { activityChoice, activityWords, callDescription } from './src/features/c
 
 /** Exported for the offline rc.5/corner-dots checks (scripts/check-rc5.mjs); not part of the client API. */
 export { CornerDotsPlayer } from './src/features/chat-wait/corner-dots-player'
+
+/** Exported for the offline upstream-sync check (scripts/check-upstream.mjs); not part of the client API. */
+export { foreignRunningLineOwns } from './src/features/chat-wait/running-owner'
 export { STATE_CONFIGS, evaluateState, nextSeamAfter } from './src/features/chat-wait/corner-dots'
 export { readFollowTail } from './src/features/chat-follow/follow-tail'

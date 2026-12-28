@@ -90,14 +90,17 @@ body[${BODY_ATTR}] ${DOM.CHAT_FLOW} table {
 /* The table frame: the host's half-pixel row separator, rounded like the code block.
    Reads the JS-maintained MD_TABLE_HEAD_ATTR marker unconditionally (it is marked
    on mount and on table mutations anyway), so no relational selector is needed and
-   turning off content-visibility does not change table borders or widths. */
+   turning off content-visibility does not change table borders or widths. rc.1
+   resets --dsh-chat-content-width on every child of the chat column, so the table
+   cannot read the column length there; 100% of the markdown box is that column
+   width on rc.1 and on the earlier hosts alike. */
 body[${BODY_ATTR}] ${DOM.CHAT_FLOW} table[${MD_TABLE_HEAD_ATTR}] {
   border: 0.5px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.2));
   border-radius: 16px;
   overflow: clip;
   background-clip: padding-box;
   width: 100% !important;
-  max-width: var(--dsh-chat-content-width, 100%) !important;
+  max-width: 100% !important;
 }
 /* Every first and last cell, whatever element the renderer used. */
 body[${BODY_ATTR}] ${DOM.CHAT_FLOW} tr > :first-child {

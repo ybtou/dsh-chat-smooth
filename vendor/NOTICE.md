@@ -86,3 +86,16 @@ repository, and the lobe-icons attribution that went with it is no longer owed.
 依据 GitHub `deepseek-ai/deepseek-harness` 标签 `dsh-v0.4.0-alpha.1`（`e018ed8`）核对宿主源码后，移除以下原移植模块：
 - `src/92-lazy-media.js`（原参考 TsubasaKotori/dsh-qingzhou 与 xiaobu573040026/dsh-perf-doctor）：宿主 `ui-primitives` 已原生设置 Markdown 图片与 `ImagePreview` 的 `loading="lazy"` / `decoding="async"`。
 - `lib/archiver.js` 与 `/archive/*` 路由（原参考 unifilitence/dsh-light-guard 的冷归档）：不释放磁盘且不与 alpha.1 的 `sessionQuery` 索引及 write-behind `session_projcache` 域缓存同步；仅保留 `lib/scanner.js` 的只读体检。
+
+## 2026-12-27 上游增量同步（master `252effb`）
+
+自 `092f0e6` 起评估并迁入 nwflower/dsh-claude-style 的 2026-12-25 修复；上游仍为 MIT，无新增第三方代码。
+
+- `features/chat-wait/chat-wait.ts`、`running-owner.ts`（`ba6d9210`）：每个运行行监听整个 flow 槽（`OwnershipWatch` / `watch.verdict`），内容调序与可见性变化时重判归属和吸附；`running-owner.ts` 要求替换文案 `textContent` 非空并在探测后同步恢复本插件标记。`chat-wait.ts` 以 `ba6d9210^` 为基线三方合并，保留本地 `markRunningParts`、`hostParts` 与内联 `release`；`running-owner.ts` 取上游新版，保留 CRLF。
+- `features/chat-wait/corner-dots-player.ts`、`chat-wait.css`、`turn-activity.ts`（`68b7182f`）：loader 统一为 20×20（`LOADER_SIZE = 20`，CSS 宽高 20px），准备工具调用（`newest === 'tool-call'`）使用 `default` 圆点状态。
+- `src/84-fold.js`（`8f1122da`，本地自定义折叠实现）：收起动画期间只把另一个折叠控件的点击排入 `queued` 并延后重放，链接、复制等点击不拦截、不重放；`foldControlAt` 与 rc.1 选区保护排在 `shutting` 判断之前。
+- `src/40-dom.js`、`src/83-send-flight.js`、`src/80-send-snapshot.js`（`422fcd58`，按本地实现适配）：`findComposerInput(scope)` 按按下的 composer 卡片取输入框；Enter 仅在 `[data-composer-input]` 内触发；点击仍按宿主 `button[class*="_primary"]`，但排除带 `:scope > svg > rect` 的停止键（rc.1 的独立停止按钮也带 `_primary`）；绘制面即卡片时复用 `box`。上游 `collect()`/`rectOf()` 重构未搬。
+- `engine/bus.ts`、`engine/match-plan.ts`、`engine/selector-features.ts`（`a4994172` + `3af9a5da` + `5a744f7c`）：取上游 master 版本（别名无需改写）。选择器依赖提取统一到 `selectorFeatures`，`indexableAttribute` 拒绝混合大小写与下划线开头的属性名而交给 `Element.matches`，`partTokens` 要求双引号词元，`recordMatch` 导出；`mutationSubscriptions` 改为单个插入有序 Set，观察选项按 target 原地 `observe`，`takePendingMutations` 保留未送达记录，合并选择器注册与批次分发。本地精简的 `engine/host-seats.ts` 不使用这些内部符号，未改。
+- `vendor/entry.ts` 新增仅离线测试用的 `foreignRunningLineOwns` 导出；新增 `scripts/check-upstream.mjs` 覆盖上述静态契约与归属判定行为。
+
+未迁入：`35cdb911`（揭示容量统一）——本地自研揭示引擎保留 `CHAT_REVEAL_BURST_LIMIT = 10000`、`CHAT_REVEAL_ACTIVE_LIMIT = 12000` 与 `pendingRuns` 队列，故意把超大到达切到队列容量而非整批放弃，方向相反；`5c4e2021`（scroll-owner 重构）——本地已拆为 `engine/scroll/*` 模块化实现，功能等价，纯重构；`fb235e85`（stylesheet/sheet-rewrite）本插件未 vendor 这两个文件；`fd5e8012`（插件扩展 API）、`565a62c6`（删 `corner-dots.ts` 未用导出）、`dc536c9a`（清理导出）、`7e036d44`（page-scale，依赖未 vendor 的 scaled-layer）、`537b8992`（scheduler，本地已裁剪）、`04787bf5`（host-services，本地精简无相关绑定）不适用。

@@ -247,7 +247,7 @@ function isRowNode(node) {
   return node instanceof HTMLElement && (node.matches(DOM.USER_ROW) || node.querySelector(DOM.USER_ROW) !== null)
 }
 
-/** The editable input holding the draft. */
-function findComposerInput() {
-  return document.querySelector(DOM.COMPOSER_INPUT)
+/** The editable input holding the draft, inside `scope` when one composer of several is meant. */
+function findComposerInput(scope = document) {
+  return scope.querySelector(DOM.COMPOSER_INPUT)
 }
