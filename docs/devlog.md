@@ -1,5 +1,14 @@
 # devlog
 
+## 2026-12-28 · 发布 `0.4.0` 正式版（`main`，合入 `dev` 1ae2f2e）
+
+- 适配 DSH 0.4.0-alpha.1：`runningCallsFromNodes()` 替代被移除的 `ChatSnapshot.legacy.runningCalls`，公式缓存 `BODY_RE` 兼容 `katex.default.renderToString`，`longChatRender` 只作用顶层行；`engines.dsh` 为 `>=0.3.0-alpha.1 <0.5.0`，保持 rc.3~rc.5 兼容。
+- 等待行改为六态 corner-dots；折叠时长按可见位移平方根计算（120ms 下限），跟随按钮避让输入区栈。
+- 移除无收益或负收益的优化模块（long-chat、session-gate、hover-guard、css-defuse、light-guard-css、stream-trim、background-sleep、lazyMedia 与冷归档）；保留公式缓存、字体、底栏外观、水波纹与只读体检。
+- 逐字符淡入回退到 0.3.8 原版并修复 Markdown 行内闭合导致的整段全亮；宿主端与 vendor 侧修复一并合入。
+- 版本由 `0.4.0-dev.1` 去掉预发布后缀得到 `0.4.0`，lockfile 与 README 徽章同步，产物 `API_VERSION` 为 `0.4.0`。
+- 校验：check / build / verify / smoke 全绿；真机表现以用户实测为准。
+
 ## 2026-12-24 · 合并 `ci` 进 `dev`：DSH 0.4.0-alpha.1 适配与优化模块收益审查（`0.4.0-dev.1`）
 
 **合并**：`ci` 的 5 个提交（`29ce8b2` → `5b63115`）合入 `dev`，基数 `d1dda6a`，`--no-ff`，无冲突（`dev` 是 `ci` 的祖先）。各提交自身记录见下面 `ci` 的条目；本条只记合并本身。
