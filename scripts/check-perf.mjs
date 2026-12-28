@@ -539,7 +539,7 @@ check('a DSH settings section is registered for this plugin', artifact.includes(
   }
   control.click = toggle
   const clickControl = (target) => {
-    const event = { target, defaultPrevented: false, stopped: false, preventDefault() { this.defaultPrevented = true }, stopPropagation() { this.stopped = true } }
+    const event = { target, detail: 1, defaultPrevented: false, stopped: false, preventDefault() { this.defaultPrevented = true }, stopPropagation() { this.stopped = true } }
     for (const listener of Array.from(documentListeners.get('click') ?? [])) listener(event)
     if (!event.defaultPrevented) target.click()
     return event
@@ -606,6 +606,78 @@ check('a DSH settings section is registered for this plugin', artifact.includes(
   const beforeGroup = animations.length
   clickControl(groupControl)
   check('a process group inside the host column scope is left to the host batch', animations.length === beforeGroup && groupOpen === true && !groupBody.hasAttribute('hidden'), 'anims=' + animations.length)
+
+  // rc.1 DisclosureRow ignores a click that ends a drag selection inside the row; the host
+  // handler below mirrors that, and the capture handler must leave the press to it.
+  const rowLabel = new FakeElement('span')
+  control.appendChild(rowLabel)
+  const selection = { isCollapsed: false, anchorNode: rowLabel }
+  document.getSelection = () => selection
+  const hostClick = control.click
+  control.click = () => {
+    if (!selection.isCollapsed && selection.anchorNode !== null && control.contains(selection.anchorNode)) return
+    hostClick()
+  }
+  const beforeSelected = animations.length
+  const selectedClick = clickControl(control)
+  check('a click that ends a text selection inside the row is left to the host disclosure',
+    open === false && animations.length === beforeSelected && selectedClick.defaultPrevented === false && selectedClick.stopped === false,
+    'open=' + open + ' anims=' + animations.length + ' prevented=' + selectedClick.defaultPrevented)
+  selection.isCollapsed = true
+  clickControl(control)
+  check('a collapsed selection still opens the fold glide', open === true && animations.length === beforeSelected + 1, 'open=' + open + ' anims=' + animations.length)
+  finishAnimation(animations[beforeSelected])
+  clickControl(control)
+  check('the selection fixture then closes with the selection collapsed', animations.length === beforeSelected + 2 && animations[beforeSelected + 1].playState === 'running', 'anims=' + animations.length)
+  finishAnimation(animations[beforeSelected + 1])
+  check('the selection fixture returns to the closed state', open === false && bodyEl === null)
+  delete document.getSelection
+  control.click = hostClick
+  rowLabel.remove()
+
+  // Upstream 8f1122da: while a collapse rolls, only another fold waits for replay;
+  // links and copy buttons inside the flow keep their original click.
+  const link = new FakeElement('a')
+  const copy = new FakeElement('button')
+  let linkClicks = 0
+  let copyClicks = 0
+  link.click = () => { linkClicks += 1 }
+  copy.click = () => { copyClicks += 1 }
+  flow.appendChild(link)
+  flow.appendChild(copy)
+  const beforePassThrough = animations.length
+  clickControl(control)
+  finishAnimation(animations[beforePassThrough])
+  clickControl(control)
+  const closing = animations[beforePassThrough + 1]
+  const linkEvent = clickControl(link)
+  const copyEvent = clickControl(copy)
+  check('during a closing roll, links and copy buttons keep their click unprevented',
+    closing.playState === 'running' && linkEvent.defaultPrevented === false && copyEvent.defaultPrevented === false
+      && linkEvent.stopped === false && copyEvent.stopped === false && linkClicks === 1 && copyClicks === 1,
+    'link=' + linkClicks + ' copy=' + copyClicks + ' prevented=' + linkEvent.defaultPrevented + '/' + copyEvent.defaultPrevented)
+  finishAnimation(closing)
+  check('the closing roll still completes and does not replay passed-through clicks',
+    open === false && bodyEl === null && linkClicks === 1 && copyClicks === 1, 'open=' + open + ' link=' + linkClicks + ' copy=' + copyClicks)
+  // A second fold press during the roll is still deferred and replayed once.
+  clickControl(control)
+  finishAnimation(animations[animations.length - 1])
+  clickControl(control)
+  const closingAgain = animations[animations.length - 1]
+  const queuedPress = clickControl(control)
+  check('a second fold press during a closing roll is held for replay',
+    closingAgain.playState === 'running' && queuedPress.defaultPrevented === true && queuedPress.stopped === true && open === true,
+    'open=' + open + ' prevented=' + queuedPress.defaultPrevented)
+  finishAnimation(closingAgain)
+  // The fake host toggle is not a DOM click, so no fresh opening roll starts here; the state flip is the assertion.
+  check('the queued fold press replays after the roll and opens again',
+    open === true && bodyEl !== null && animations.length === beforePassThrough + 4, 'open=' + open + ' anims=' + animations.length)
+  finishAnimation(animations[animations.length - 1])
+  clickControl(control)
+  finishAnimation(animations[animations.length - 1])
+  check('the fold pass-through fixture returns to closed', open === false && bodyEl === null, 'open=' + open)
+  link.remove()
+  copy.remove()
   stopFold()
 }
 

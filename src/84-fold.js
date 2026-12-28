@@ -414,16 +414,26 @@ function createFoldGlide(ui) {
     // column's empty scope mark is only where the host's own rows animate, not one row:
     // treating it as motion here would disable every fold in the column for a whole turn.
     if (target.closest(FOLD_HOST_MOTION) !== null) return
+    const control = foldControlAt(target)
+    if (control === null) return
+    // rc.1 leaves a DisclosureRow alone when a drag ends a text selection inside it.
+    // This capture handler runs first, so mirror that guard: rolling a body the host
+    // will not collapse would hold the height open for a collapse that never comes.
+    if (event.detail > 0 && typeof document.getSelection === 'function') {
+      const selection = document.getSelection()
+      if (selection !== null && selection.isCollapsed === false
+        && selection.anchorNode !== null && control.contains(selection.anchorNode)) return
+    }
+    if (control.closest(DOM.STREAMING) !== null) return
+    // A collapse is rolling: only another fold waits for it. Links and actions keep the
+    // original click, with its modifiers and user activation, instead of being replayed.
     if (shutting) {
-      queued = target
+      queued = control
       event.stopPropagation()
       event.preventDefault()
       return
     }
     intent = null
-    const control = foldControlAt(target)
-    if (control === null) return
-    if (control.closest(DOM.STREAMING) !== null) return
     const groupBody = foldProcessBody(control)
     const groupParent = groupBody === null ? null : groupBody.parentElement
     const groupRoot = groupParent === null ? null : groupParent.closest(DOM.PROCESS_GROUP)

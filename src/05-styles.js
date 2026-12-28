@@ -162,8 +162,10 @@ body[data-dsh-motion-smooth][data-dsh-motion="reduced"] [data-dsh-motion-message
 /* Pure CSS, no JS measuring: top-level flow rows skip layout and paint while
    off-screen, with browser-remembered heights (auto <fallback>). Rows inside a
    process body never nest a second skip inside their own process group, and rows
-   the host is currently folding/revealing are never skipped. */
-body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-chat-flow] [data-chat-flow-key]:not([hidden]) {
+   the host is currently folding/revealing are never skipped. rc.1 marks a
+   turn-process row whose Turn has not closed with data-chat-empty and pins it at
+   height 0; those placeholders hold nothing to skip, so they are left to the host. */
+body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-chat-flow] [data-chat-flow-key]:not([hidden]):not([data-chat-empty]) {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 120px;
 }

@@ -155,7 +155,8 @@ function snapshotComposer(input, card) {
 
   const surface = chatSendSurface(card, cardStyle)
   const surfaceClone = chatSendElementAt(clone, surface.path)
-  const surfaceBox = inPageBox(surface.element.getBoundingClientRect())
+  // The common case paints the card itself: reuse its box instead of measuring the same element twice.
+  const surfaceBox = surface.element === card ? box : inPageBox(surface.element.getBoundingClientRect())
   const context = []
   for (const name of CHAT_INHERITED_PROPERTIES) context.push([name, cardStyle.getPropertyValue(name)])
 

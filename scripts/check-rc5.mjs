@@ -233,7 +233,7 @@ function snapshotFor(call) {
   })
   const root = container.children[0]
   const dots = root.children
-  check('the player mounts one positioned dot per primitive', root.className === 'dsh-claude-chat-wait-dots' && dots.length === 4 && dots.every(dot => dot.style.width === '0.75px' && dot.style.height === '0.75px'))
+  check('the player mounts one positioned dot per primitive', root.className === 'dsh-claude-chat-wait-dots' && dots.length === 4 && dots.every(dot => dot.style.width === '0.8333333333333334px' && dot.style.height === '0.8333333333333334px'))
   const loopAnims = dots.map(dot => dot.animations.at(-1))
   check('the default loop is precomputed as compositor keyframes',
     loopAnims.slice(0, 3).every(a => a !== undefined && Array.isArray(a.keyframes) && a.keyframes.length > 24 && a.options.iterations === Infinity && a.options.easing === 'linear' && Math.abs(a.options.duration - 1333.3) < 0.01),

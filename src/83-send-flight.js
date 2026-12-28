@@ -440,18 +440,18 @@ function installMessageSend(ui) {
     startFlight(echo, draft)
   }
 
-  /** Capture an origin once. Not capturing it counts as "this was not a submission", and doing nothing is always safe. */
-  const captureOrigin = () => {
+  /** Capture an origin once, from the composer the press belongs to. Not capturing it counts as "this was not a submission", and doing nothing is always safe. */
+  const captureOrigin = (target) => {
     // The reader's animation choice is resolved and read here rather than once at
     // install: a still page is a decision the reader can change without a reload.
     if (motionReduced()) return
     // Growing into place needs no origin: the echo alone says a message was sent,
     // and snapshotting the card would only cost a clone.
     if (readPrefs().messageEnter === ENTER_MODES.GROW) return
-    const input = findComposerInput()
-    if (input === null) return
-    const card = input.closest(DOM.COMPOSER_CARD)
+    const card = target.closest(DOM.COMPOSER_CARD)
     if (!(card instanceof HTMLElement)) return
+    const input = findComposerInput(card)
+    if (input === null) return
     const draftText = (input.textContent ?? '').trim()
     // An empty draft submits no message, and measuring it would only waste a clone.
     if (draftText === '') return
@@ -477,8 +477,10 @@ function installMessageSend(ui) {
    */
   const onKeyDown = (event) => {
     if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
-    if (event.isComposing) return
-    captureOrigin()
+    if (event.isComposing || !(event.target instanceof Element)) return
+    // Enter outside a composer (menus, search, a dialog) submits nothing here.
+    const input = event.target.closest(DOM.COMPOSER_INPUT)
+    if (input !== null) captureOrigin(input)
   }
 
   const onClick = (event) => {
@@ -486,7 +488,11 @@ function installMessageSend(ui) {
     const button = event.target.closest('button[class*="_primary"]')
     if (button === null || button.closest(DOM.COMPOSER_CARD) === null) return
     if (button.hasAttribute('disabled') || button.disabled === true) return
-    captureOrigin()
+    // rc.1 gives the separate stop button the same `_primary` class as send. Its square
+    // glyph is the structural tell (the skin keys on the same one); a stop press never
+    // submits the draft, so it must not clone the composer.
+    if (button.querySelector(':scope > svg > rect') !== null) return
+    captureOrigin(button)
   }
 
   document.addEventListener('keydown', onKeyDown, true)
