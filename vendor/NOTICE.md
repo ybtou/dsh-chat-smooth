@@ -64,7 +64,7 @@ repository, and the lobe-icons attribution that went with it is no longer owed.
 本轮性能实现参考了以下三个 MIT 项目（仅参考思路并针对本插件重写，未整包拷贝其运行时代码）：
 
 - [TWFU-wcy/dsh-scroll-boost](https://github.com/TWFU-wcy/dsh-scroll-boost) 0.8.8（MIT）：逐行真实内容盒高度与宽度桶缓存、ResizeObserver 校正、批量读写与空闲分片、长思考正文按块跳过、PTC 过程组按 step 跳过、流式正文仅 contain: layout、未虚拟化轨迹表的静态规则。对应 `src/86-long-chat.js`。未搬其第三方插件白名单、设置面板、will-change 合成提示与通用容器盲猜。
-- [jipika/dsh-plugin-polish](https://github.com/jipika/dsh-plugin-polish) 0.7.0（MIT）：parentState 的 :has() 消除思路与 composer 的 contain: style。对应 `src/85-md-theme.js` 的 `table[data-dsh-motion-has-thead]` 标记与 `src/05-styles.js` 的 composer 规则。未搬其主题、拖拽与 motionScale。
+- [jipika/dsh-plugin-polish](https://github.com/jipika/dsh-plugin-polish) 0.7.0（MIT）：parentState 的 :has() 消除思路与 composer 的 contain: style。曾对应 `src/85-md-theme.js` 的 `table[data-dsh-motion-has-thead]` 标记与 `src/05-styles.js` 的 composer 规则；两项均已在 2026-12-29 的 0.4.1-alpha.1 收益复审中移除（见文末）。未搬其主题、拖拽与 motionScale。
 - [awa-123-cw/dsh-webui-perf](https://github.com/awa-123-cw/dsh-webui-perf) 0.1.0（package.json 声明 MIT）：仅作代码块渲染优化的对照，未直接复制运行时代码。其补丁中的未闭合围栏增量解析、流式增量高亮与视口门控在 DSH 0.3.0-rc.2 已由宿主实现；其「大代码块 content-visibility / 延迟高亮」思路体现在 `src/86-long-chat.js` 对代码块 `pre` 的分块跳过。highlight / KaTeX / settled-Markdown 的私有结果缓存与源码补丁无法从客户端插件安全触达，未迁移。
 
 ## 全局 Claude 字体（2026-12-17）
@@ -99,3 +99,11 @@ repository, and the lobe-icons attribution that went with it is no longer owed.
 - `vendor/entry.ts` 新增仅离线测试用的 `foreignRunningLineOwns` 导出；新增 `scripts/check-upstream.mjs` 覆盖上述静态契约与归属判定行为。
 
 未迁入：`35cdb911`（揭示容量统一）——本地自研揭示引擎保留 `CHAT_REVEAL_BURST_LIMIT = 10000`、`CHAT_REVEAL_ACTIVE_LIMIT = 12000` 与 `pendingRuns` 队列，故意把超大到达切到队列容量而非整批放弃，方向相反；`5c4e2021`（scroll-owner 重构）——本地已拆为 `engine/scroll/*` 模块化实现，功能等价，纯重构；`fb235e85`（stylesheet/sheet-rewrite）本插件未 vendor 这两个文件；`fd5e8012`（插件扩展 API）、`565a62c6`（删 `corner-dots.ts` 未用导出）、`dc536c9a`（清理导出）、`7e036d44`（page-scale，依赖未 vendor 的 scaled-layer）、`537b8992`（scheduler，本地已裁剪）、`04787bf5`（host-services，本地精简无相关绑定）不适用。
+
+## 0.4.0-rc.2 与 0.4.1-alpha.1 收益复审（2026-12-29）
+
+- 核对基线：`deepseek-ai/deepseek-harness` 标签 `dsh-v0.4.0-rc.2`（`29eacede0b60be1d4943f53ab40854d55a207ffd`）与 `dsh-v0.4.1-alpha.1`（`c66d0951286d8351e85186dc50d660ae2703ba4c`）。两版都保留本插件读取的全部 DOM 标记、槽位锚点、类名前缀与服务方法；无需改选择器。
+- 移除原本地特性 `rippleBackground`：删除 `vendor/src/features/home-ripple/` 的 6 个文件（上游 `nwflower/dsh-claude-style` v0.23.4 的 `home-ripple`，MIT）、`vendor/entry.ts` 的 `installRipple` 导入/导出、`scripts/build-vendor.mjs` 的目录读取、`src/00-scope.js` 的默认值、`src/90-install.js` 的安装器与 `src/91-settings.js` 的开关及文案。原因是全屏 WebGL2 画布、半秒字符重排、持续 rAF 与整面 `backdrop-filter: blur(3px)` 遮罩的合成成本，与 0.4.1-alpha.1 收窄 restyle 范围的宿主方向相反。
+- 移除两项样式优化：`src/85-md-theme.js` 的 `table[data-dsh-motion-has-thead]` 标记与 document 级 MutationObserver（回到原生 `table:has(thead)`；`:has()` 只在 table 上求值，宿主 0.4.1-alpha.1 的 Markdown 样式本就大量使用 `:has()`）；`src/05-styles.js` 的 composer `contain: style`（不隔离布局回流，无实际收益）。
+- 复审保留：纯 CSS `longChatRender`（宿主仍无会话行虚拟化/离屏跳过）、流式 compact Markdown 的 `contain: layout`、公式渲染缓存（rc.2 与 0.4.1-alpha.1 的 `katex.tsx`、`renderTexToReact` 与 `/plugins/.../client.js` 路由未变）、滚动容器替换后的尾部恢复、只读体检、全局 Claude 字体与 Antigravity 底栏外观。
+- 新增 `scripts/check-rc2.mjs`（20 项）并接入 `npm run verify`；`scripts/check-prefs.mjs`、`scripts/check-perf.mjs`、`scripts/check-rc1.mjs` 同步更新已移除项与仍保留的契约。
