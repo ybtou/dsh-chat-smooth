@@ -181,11 +181,6 @@ body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-variant="think"][data-st
 body[data-dsh-motion-smooth][${RENDER_PERF_ATTR}] [data-streaming] [data-markdown-variant="compact"] {
   contain: layout;
 }
-/* Composer reflows stay local. contain:style only — layout/paint containment
-   would turn the card into the containing block for its fixed popovers. */
-body[data-dsh-motion-smooth] [data-composer-card] {
-  contain: style;
-}
 `
 
 /** Mount the stylesheet; the answer unmounts it. */

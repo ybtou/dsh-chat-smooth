@@ -324,7 +324,7 @@ const requireStub = (name) => {
   throw new Error('check-perf: unexpected require ' + name)
 }
 const marker = "    return {\n      inject: ['slots'],"
-const expose = artifact.replace(marker, "    globalThis.__PERF__ = { mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules, createAntigravityComposer, AG_COMPOSER_CSS, createFoldGlide, takeFreshEcho, DOM };\n" + marker)
+const expose = artifact.replace(marker, "    globalThis.__PERF__ = { mountMarkdownTheme, STYLES, MD_THEME, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules, createAntigravityComposer, AG_COMPOSER_CSS, createFoldGlide, takeFreshEcho, DOM };\n" + marker)
 if (!expose.includes('__PERF__')) throw new Error('check-perf: the artifact shape changed')
 new Function('window', 'document', 'localStorage', 'matchMedia', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'ResizeObserver', 'MutationObserver', 'Element', 'HTMLElement', 'Text', 'Node', 'CSSAnimation', 'getComputedStyle', expose)(
   globalThis.window, document, localStorage, globalThis.matchMedia, globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame, globalThis.requestIdleCallback, globalThis.cancelIdleCallback, globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.Element, globalThis.HTMLElement, globalThis.Text, globalThis.Node, globalThis.CSSAnimation, globalThis.getComputedStyle,
@@ -352,19 +352,9 @@ check('long-chat CSS uses browser-remembered auto intrinsic size',
   perf.STYLES.includes('contain-intrinsic-block-size: auto 120px'))
 check('long-chat CSS leaves no JS row/chunk pin selectors', !perf.STYLES.includes('[data-dsh-motion-row]') && !perf.STYLES.includes('[data-dsh-motion-chunk]'))
 check('background-parking rules and dead trajectory rule are removed', !perf.STYLES.includes('data-dsh-motion-parked') && !perf.STYLES.includes('data-dsh-motion-traj-static'))
-check('the table theme never uses :has()', !perf.MD_THEME.includes(':has('))
-check('the table theme uses the JS-maintained thead marker unconditionally', perf.MD_THEME.includes('table[data-dsh-motion-has-thead]') && !perf.MD_THEME.includes('data-dsh-motion-render-perf'))
-{
-  clearBody()
-  const col = new FakeElement('div'); col.setAttribute('data-chat-flow', '')
-  const table = new FakeElement('table'); const thead = new FakeElement('thead'); table.appendChild(thead)
-  const bare = new FakeElement('table')
-  col.appendChild(table); col.appendChild(bare); body.appendChild(col)
-  perf.markMarkdownTables()
-  check('a table with thead gets the marker', table.hasAttribute('data-dsh-motion-has-thead'))
-  check('a table without thead does not', !bare.hasAttribute('data-dsh-motion-has-thead'))
-}
-check('the composer uses contain: style only', perf.STYLES.includes('[data-composer-card]') && perf.STYLES.includes('contain: style'))
+check('the table theme scopes its frame to tables with a thead through native :has()', perf.MD_THEME.includes('table:has(thead)') && !perf.MD_THEME.includes('data-dsh-motion-has-thead') && !perf.MD_THEME.includes('data-dsh-motion-render-perf'))
+check('the markdown theme carries no JS table marker or observer', !artifact.includes('markMarkdownTables') && !artifact.includes('markdownMutationRelevant') && !artifact.includes('data-dsh-motion-has-thead'))
+check('the base stylesheet leaves the composer uncontained (contain: style isolates no layout)', !perf.STYLES.includes('contain: style') && !perf.STYLES.includes('data-composer-card'))
 check('the stylesheet has no :has() left', !perf.STYLES.includes(':has('))
 check('a DSH settings section is registered for this plugin', artifact.includes("id: 'dsh-chat-smooth'") && artifact.includes('label: () => label'))
 
@@ -444,28 +434,6 @@ check('a DSH settings section is registered for this plugin', artifact.includes(
   stopComposer()
   check('Antigravity composer helper removes its stylesheet and body mark on teardown',
     document.getElementById('dsh-chat-smooth-ag-composer') === null && !document.body.hasAttribute('data-dsh-motion-ag-composer'))
-}
-
-// ---------------------------------------------------------------------------
-// Ripple glyph background: vendored field, theme tokens and frosted veil
-// ---------------------------------------------------------------------------
-{
-  const vendorBundle = await readFile(resolve(here, '..', 'vendor', 'bundle.js'), 'utf8')
-  check('Ripple stylesheet maps ink, wave and code face onto host theme tokens',
-    vendorBundle.includes('--dsh-motion-ripple-ink: var(--dsw-alias-label-secondary)')
-      && vendorBundle.includes('--dsh-motion-ripple-wave: var(--dsw-alias-link')
-      && vendorBundle.includes('--dsh-motion-ripple-font: var(--dsh-claude-font-code'),
-    'theme token mapping')
-  check('Ripple stylesheet keeps the frosted veil between glyphs and content',
-    vendorBundle.includes('backdrop-filter: blur(3px)') && vendorBundle.includes('-webkit-backdrop-filter: blur(3px)')
-      && vendorBundle.includes('color-mix(in srgb, var(--dsw-alias-bg-base) 20%, transparent)')
-      && vendorBundle.includes('z-index: -2') && vendorBundle.includes('z-index: -1')
-      && vendorBundle.includes('pointer-events: none'),
-    'blur layer layering')
-  check('Ripple surface is scoped to the plugin body mark and the vendor exports its installer',
-    vendorBundle.includes('body[data-dsh-motion-smooth] [data-dsh-motion-ripple]')
-      && vendorBundle.includes('installRipple'),
-    'scope and export')
 }
 
 // ---------------------------------------------------------------------------

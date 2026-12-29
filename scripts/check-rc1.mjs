@@ -68,7 +68,7 @@ check('the content-visibility rule still applies only to top-level flow rows',
     && stylesSource.includes('[data-step-process-body] [data-chat-flow-key]'), 'top-level scope')
 
 // --- 3. width variables reset below the chat column ---
-const tableRule = /table\[\$\{MD_TABLE_HEAD_ATTR\}\]\s*\{([^}]*)\}/.exec(mdThemeSource)?.[1] ?? ''
+const tableRule = /table:has\(thead\)\s*\{([^}]*)\}/.exec(mdThemeSource)?.[1] ?? ''
 check('themed tables cap at 100% of the markdown box instead of reading the column width variable rc.1 resets',
   /max-width:\s*100%\s*!important/.test(tableRule) && !mdThemeSource.includes('var(--dsh-chat-content-width'),
   tableRule.replace(/\s+/g, ' ').trim())

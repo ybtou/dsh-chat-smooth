@@ -163,13 +163,11 @@ function installMotion(ctx) {
     },
     claudeFont: () => createClaudeFonts(),
     antigravityComposer: () => createAntigravityComposer(),
-    rippleBackground: () => __DSH_CHAT_SMOOTH_VENDOR__.installRipple(),
   }
   const extraWants = {
     longChatRender: () => readPrefs().longChatRender,
     claudeFont: () => readPrefs().claudeFont,
     antigravityComposer: () => readPrefs().antigravityComposer,
-    rippleBackground: () => readPrefs().rippleBackground,
   }
   const reconcileExtras = () => {
     for (const [name, stop] of Array.from(extras)) {
