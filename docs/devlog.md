@@ -2,7 +2,7 @@
 
 ## 2026-12-29 · 适配 DSH 0.4.0-rc.2 / 0.4.1-alpha.1 并复审优化收益（移除水波纹、表格 JS 标记与 composer containment）
 
-**源码核对基线。** 从 GitHub 拉取 `deepseek-ai/deepseek-harness` 标签 `dsh-v0.4.0-rc.2`（`29eacede0b60be1d4943f53ab40854d55a207ffd`，相对 rc.1 27 个提交）与 `dsh-v0.4.1-alpha.1`（`c66d0951286d8351e85186dc50d660ae2703ba4c`，相对 rc.2 约 329 个提交、客户端 579 个文件变化），与 `ci` 当前基线逐包比对。两版都没有破坏本插件读取的 DOM 标记、槽位锚点、类名前缀、`settings.section`、`sessions.binding`、`sessionStats` 投影、`clientModules.fetchBundle`（仍为 `/plugins/.../client.js`）与 `connection.fetch.register`；`engines.dsh` 仍为 `>=0.3.0-alpha.1 <0.5.0`，已覆盖到 `0.4.1-alpha.1`，版本号保持 `0.4.0-ci`。本机实机仍为 DSH Desktop Beta 0.4.0-alpha.1，rc.2 与 0.4.1-alpha.1 均为源码对照 + 离线契约检查，未做实机验证。
+**源码核对基线。** 从 GitHub 拉取 `deepseek-ai/deepseek-harness` 标签 `dsh-v0.4.0-rc.2`（`29eacede0b60be1d4943f53ab40854d55a207ffd`，相对 rc.1 27 个提交）与 `dsh-v0.4.1-alpha.1`（`c66d0951286d8351e85186dc50d660ae2703ba4c`，相对 rc.2 约 329 个提交、客户端 579 个文件变化），与 `ci` 当前基线逐包比对。两版都没有破坏本插件读取的 DOM 标记、槽位锚点、类名前缀、`settings.section`、`sessions.binding`、`sessionStats` 投影、`clientModules.fetchBundle`（仍为 `/plugins/.../client.js`）与 `connection.fetch.register`；`engines.dsh` 仍为 `>=0.3.0-alpha.1 <0.5.0`，已覆盖到 `0.4.1-alpha.1`，版本号提升为 `0.4.2`。本机实机仍为 DSH Desktop Beta 0.4.0-alpha.1，rc.2 与 0.4.1-alpha.1 均为源码对照 + 离线契约检查，未做实机验证。
 
 **rc.2 核心变化。** rc.2 只改 14 个客户端核心源文件：① `--dsh-frame-leading-clearance` 在 `.frame` 上建立、只由标题行使用，`.sidebarCol` / `.rightbarCol` / `.bottomRow` / `.overlayLayer` / `.leadingSeat` / `.handle` 及 `ConversationRoot` 的 `.body` 等重置；② Windows 标题栏样式从 `html[data-windows-titlebar]` 选择器改为 `SidebarRoot` 的 `windowsTitlebar` 模块类，`html[data-windows-sidebar-collapsed] [data-windows-menu]` 只给独立菜单宿主 `--dsh-windows-menu-start: 84px`；③ `ui-sidebar-right` 新增 `data-sidebar-right-split`，单栏面板的 `--dsh-sidebar-width` 固定为 `100%`；④ `turn-tail` 的分支可用性改为「有最终文本答复且不是 `interrupted`」，`turn-max-tokens` / `MessageIconActions` 只改注释；⑤ `ChatView.module.css` 为 `[data-inbox-admitting]` 等增加相邻间距规则；⑥ 新增 `docs/core-guidelines/frontend.md` F.2「Limit style recalculation to what the interaction changes」。本插件不读取任何被移动的变量、Windows 属性或右侧栏标记，无需改代码；在 `scripts/check-rc2.mjs` 中固定这些不复用旧选择器的事实。
 
@@ -12,7 +12,7 @@
 
 **测试与文档。** 新增 `scripts/check-rc2.mjs`（20 项契约，覆盖引擎范围、rc.2 迁移的宿主钩子不再被读取、0.4.1 的 flow/回声/披露行/数据流让位与 Antigravity 锚点、原生 `table:has(thead)`、composer 不再 containment、水波纹彻底移除、公式缓存锚点）并接入 `package.json` 的 `verify`；`scripts/check-perf.mjs` 删除水波纹样式断言、更新表格/底栏断言与 `__PERF__` 暴露面；`scripts/check-prefs.mjs` 从助手开关循环与 reduced-motion 清单中删去 `rippleBackground`，把 `rippleBackground` / `installRipple` / `markMarkdownTables` 列入退役项，并断言默认助手只剩 `longChatRender` / `claudeFont` / `antigravityComposer`；`scripts/check-rc1.mjs` 的表头表格正则改为匹配 `table:has(thead)`。同步更新 `README.md`、`docs/DETAIL.md`、`vendor/NOTICE.md` 与本节记录；删除 `vendor/src/features/home-ripple/` 后 `vendor/bundle.js` 与 `client.js` 重新构建。
 
-**验证。** `npm run build`（vendor `232270` 字节、21 片段、`client.js` `546032` 字节、`API_VERSION 0.4.0-ci`）、`npm run check`、`npm run verify`（**352 ok / 0 FAIL**，含 `check-rc2` 20 项与 `check-upstream` 19 项）、`npm run smoke`、`git diff --check` 全绿。未提交、未推送；本机仍为 0.4.0-alpha.1 实机。
+**验证。** `npm run build`（vendor `232270` 字节、21 片段、`client.js` `546029` 字节、`API_VERSION 0.4.2`）、`npm run check`、`npm run verify`（**352 ok / 0 FAIL**，含 `check-rc2` 20 项与 `check-upstream` 19 项）、`npm run smoke`、`git diff --check` 全绿。已提交到 `ci`（功能提交 `efe7fe1`，随后版本号提升到 `0.4.2`），未推送；本机仍为 0.4.0-alpha.1 实机。
 
 ## 2026-12-27 · 迁入上游 dsh-claude-style 12-25 修复（等待行归属、折叠点击、发送捕获、引擎总线）
 
