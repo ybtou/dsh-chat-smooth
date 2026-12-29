@@ -324,7 +324,7 @@ const requireStub = (name) => {
   throw new Error('check-perf: unexpected require ' + name)
 }
 const marker = "    return {\n      inject: ['slots'],"
-const expose = artifact.replace(marker, "    globalThis.__PERF__ = { mountMarkdownTheme, markMarkdownTables, STYLES, MD_THEME, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules, createAntigravityComposer, AG_COMPOSER_CSS, createFoldGlide, takeFreshEcho, DOM };\n" + marker)
+const expose = artifact.replace(marker, "    globalThis.__PERF__ = { mountMarkdownTheme, STYLES, MD_THEME, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules, createAntigravityComposer, AG_COMPOSER_CSS, createFoldGlide, takeFreshEcho, DOM };\n" + marker)
 if (!expose.includes('__PERF__')) throw new Error('check-perf: the artifact shape changed')
 new Function('window', 'document', 'localStorage', 'matchMedia', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'ResizeObserver', 'MutationObserver', 'Element', 'HTMLElement', 'Text', 'Node', 'CSSAnimation', 'getComputedStyle', expose)(
   globalThis.window, document, localStorage, globalThis.matchMedia, globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame, globalThis.requestIdleCallback, globalThis.cancelIdleCallback, globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.Element, globalThis.HTMLElement, globalThis.Text, globalThis.Node, globalThis.CSSAnimation, globalThis.getComputedStyle,
@@ -352,19 +352,9 @@ check('long-chat CSS uses browser-remembered auto intrinsic size',
   perf.STYLES.includes('contain-intrinsic-block-size: auto 120px'))
 check('long-chat CSS leaves no JS row/chunk pin selectors', !perf.STYLES.includes('[data-dsh-motion-row]') && !perf.STYLES.includes('[data-dsh-motion-chunk]'))
 check('background-parking rules and dead trajectory rule are removed', !perf.STYLES.includes('data-dsh-motion-parked') && !perf.STYLES.includes('data-dsh-motion-traj-static'))
-check('the table theme never uses :has()', !perf.MD_THEME.includes(':has('))
-check('the table theme uses the JS-maintained thead marker unconditionally', perf.MD_THEME.includes('table[data-dsh-motion-has-thead]') && !perf.MD_THEME.includes('data-dsh-motion-render-perf'))
-{
-  clearBody()
-  const col = new FakeElement('div'); col.setAttribute('data-chat-flow', '')
-  const table = new FakeElement('table'); const thead = new FakeElement('thead'); table.appendChild(thead)
-  const bare = new FakeElement('table')
-  col.appendChild(table); col.appendChild(bare); body.appendChild(col)
-  perf.markMarkdownTables()
-  check('a table with thead gets the marker', table.hasAttribute('data-dsh-motion-has-thead'))
-  check('a table without thead does not', !bare.hasAttribute('data-dsh-motion-has-thead'))
-}
-check('the composer uses contain: style only', perf.STYLES.includes('[data-composer-card]') && perf.STYLES.includes('contain: style'))
+check('the table theme scopes its frame to tables with a thead through native :has()', perf.MD_THEME.includes('table:has(thead)') && !perf.MD_THEME.includes('data-dsh-motion-has-thead') && !perf.MD_THEME.includes('data-dsh-motion-render-perf'))
+check('the markdown theme carries no JS table marker or observer', !artifact.includes('markMarkdownTables') && !artifact.includes('markdownMutationRelevant') && !artifact.includes('data-dsh-motion-has-thead'))
+check('the base stylesheet leaves the composer uncontained (contain: style isolates no layout)', !perf.STYLES.includes('contain: style') && !perf.STYLES.includes('data-composer-card'))
 check('the stylesheet has no :has() left', !perf.STYLES.includes(':has('))
 check('a DSH settings section is registered for this plugin', artifact.includes("id: 'dsh-chat-smooth'") && artifact.includes('label: () => label'))
 
@@ -447,28 +437,6 @@ check('a DSH settings section is registered for this plugin', artifact.includes(
 }
 
 // ---------------------------------------------------------------------------
-// Ripple glyph background: vendored field, theme tokens and frosted veil
-// ---------------------------------------------------------------------------
-{
-  const vendorBundle = await readFile(resolve(here, '..', 'vendor', 'bundle.js'), 'utf8')
-  check('Ripple stylesheet maps ink, wave and code face onto host theme tokens',
-    vendorBundle.includes('--dsh-motion-ripple-ink: var(--dsw-alias-label-secondary)')
-      && vendorBundle.includes('--dsh-motion-ripple-wave: var(--dsw-alias-link')
-      && vendorBundle.includes('--dsh-motion-ripple-font: var(--dsh-claude-font-code'),
-    'theme token mapping')
-  check('Ripple stylesheet keeps the frosted veil between glyphs and content',
-    vendorBundle.includes('backdrop-filter: blur(3px)') && vendorBundle.includes('-webkit-backdrop-filter: blur(3px)')
-      && vendorBundle.includes('color-mix(in srgb, var(--dsw-alias-bg-base) 20%, transparent)')
-      && vendorBundle.includes('z-index: -2') && vendorBundle.includes('z-index: -1')
-      && vendorBundle.includes('pointer-events: none'),
-    'blur layer layering')
-  check('Ripple surface is scoped to the plugin body mark and the vendor exports its installer',
-    vendorBundle.includes('body[data-dsh-motion-smooth] [data-dsh-motion-ripple]')
-      && vendorBundle.includes('installRipple'),
-    'scope and export')
-}
-
-// ---------------------------------------------------------------------------
 // Fold glide: host column scope vs row-level motion, easing, reverse during opening
 // ---------------------------------------------------------------------------
 {
@@ -539,7 +507,7 @@ check('a DSH settings section is registered for this plugin', artifact.includes(
   }
   control.click = toggle
   const clickControl = (target) => {
-    const event = { target, defaultPrevented: false, stopped: false, preventDefault() { this.defaultPrevented = true }, stopPropagation() { this.stopped = true } }
+    const event = { target, detail: 1, defaultPrevented: false, stopped: false, preventDefault() { this.defaultPrevented = true }, stopPropagation() { this.stopped = true } }
     for (const listener of Array.from(documentListeners.get('click') ?? [])) listener(event)
     if (!event.defaultPrevented) target.click()
     return event
@@ -606,6 +574,78 @@ check('a DSH settings section is registered for this plugin', artifact.includes(
   const beforeGroup = animations.length
   clickControl(groupControl)
   check('a process group inside the host column scope is left to the host batch', animations.length === beforeGroup && groupOpen === true && !groupBody.hasAttribute('hidden'), 'anims=' + animations.length)
+
+  // rc.1 DisclosureRow ignores a click that ends a drag selection inside the row; the host
+  // handler below mirrors that, and the capture handler must leave the press to it.
+  const rowLabel = new FakeElement('span')
+  control.appendChild(rowLabel)
+  const selection = { isCollapsed: false, anchorNode: rowLabel }
+  document.getSelection = () => selection
+  const hostClick = control.click
+  control.click = () => {
+    if (!selection.isCollapsed && selection.anchorNode !== null && control.contains(selection.anchorNode)) return
+    hostClick()
+  }
+  const beforeSelected = animations.length
+  const selectedClick = clickControl(control)
+  check('a click that ends a text selection inside the row is left to the host disclosure',
+    open === false && animations.length === beforeSelected && selectedClick.defaultPrevented === false && selectedClick.stopped === false,
+    'open=' + open + ' anims=' + animations.length + ' prevented=' + selectedClick.defaultPrevented)
+  selection.isCollapsed = true
+  clickControl(control)
+  check('a collapsed selection still opens the fold glide', open === true && animations.length === beforeSelected + 1, 'open=' + open + ' anims=' + animations.length)
+  finishAnimation(animations[beforeSelected])
+  clickControl(control)
+  check('the selection fixture then closes with the selection collapsed', animations.length === beforeSelected + 2 && animations[beforeSelected + 1].playState === 'running', 'anims=' + animations.length)
+  finishAnimation(animations[beforeSelected + 1])
+  check('the selection fixture returns to the closed state', open === false && bodyEl === null)
+  delete document.getSelection
+  control.click = hostClick
+  rowLabel.remove()
+
+  // Upstream 8f1122da: while a collapse rolls, only another fold waits for replay;
+  // links and copy buttons inside the flow keep their original click.
+  const link = new FakeElement('a')
+  const copy = new FakeElement('button')
+  let linkClicks = 0
+  let copyClicks = 0
+  link.click = () => { linkClicks += 1 }
+  copy.click = () => { copyClicks += 1 }
+  flow.appendChild(link)
+  flow.appendChild(copy)
+  const beforePassThrough = animations.length
+  clickControl(control)
+  finishAnimation(animations[beforePassThrough])
+  clickControl(control)
+  const closing = animations[beforePassThrough + 1]
+  const linkEvent = clickControl(link)
+  const copyEvent = clickControl(copy)
+  check('during a closing roll, links and copy buttons keep their click unprevented',
+    closing.playState === 'running' && linkEvent.defaultPrevented === false && copyEvent.defaultPrevented === false
+      && linkEvent.stopped === false && copyEvent.stopped === false && linkClicks === 1 && copyClicks === 1,
+    'link=' + linkClicks + ' copy=' + copyClicks + ' prevented=' + linkEvent.defaultPrevented + '/' + copyEvent.defaultPrevented)
+  finishAnimation(closing)
+  check('the closing roll still completes and does not replay passed-through clicks',
+    open === false && bodyEl === null && linkClicks === 1 && copyClicks === 1, 'open=' + open + ' link=' + linkClicks + ' copy=' + copyClicks)
+  // A second fold press during the roll is still deferred and replayed once.
+  clickControl(control)
+  finishAnimation(animations[animations.length - 1])
+  clickControl(control)
+  const closingAgain = animations[animations.length - 1]
+  const queuedPress = clickControl(control)
+  check('a second fold press during a closing roll is held for replay',
+    closingAgain.playState === 'running' && queuedPress.defaultPrevented === true && queuedPress.stopped === true && open === true,
+    'open=' + open + ' prevented=' + queuedPress.defaultPrevented)
+  finishAnimation(closingAgain)
+  // The fake host toggle is not a DOM click, so no fresh opening roll starts here; the state flip is the assertion.
+  check('the queued fold press replays after the roll and opens again',
+    open === true && bodyEl !== null && animations.length === beforePassThrough + 4, 'open=' + open + ' anims=' + animations.length)
+  finishAnimation(animations[animations.length - 1])
+  clickControl(control)
+  finishAnimation(animations[animations.length - 1])
+  check('the fold pass-through fixture returns to closed', open === false && bodyEl === null, 'open=' + open)
+  link.remove()
+  copy.remove()
   stopFold()
 }
 

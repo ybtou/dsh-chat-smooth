@@ -51,9 +51,11 @@ function satisfiesRange(version, range) {
   if (!v || !String(range).includes('<0.5.0') || !String(range).includes('>=0.3.0-alpha.1')) return false
   return cmpSemver(v, parseSemver('0.3.0-alpha.1')) >= 0 && cmpSemver(v, parseSemver('0.5.0')) < 0
 }
-check('engines.dsh range admits 0.4.0-alpha.1 and still covers rc.3-rc.5, excluding <0.3 and >=0.5',
+// Under includePrerelease a 0.5.0 prerelease sorts below 0.5.0 and is admitted by '<0.5.0';
+// the stable 0.5.0 is the first version the range excludes.
+check('engines.dsh range admits 0.4.0-alpha.1 and still covers rc.3-rc.5, excluding <0.3 and >=0.5.0',
   satisfiesRange('0.4.0-alpha.1', pkg.engines.dsh) && satisfiesRange('0.3.0-rc.3', pkg.engines.dsh) && satisfiesRange('0.3.0-rc.5', pkg.engines.dsh)
-  && !satisfiesRange('0.2.3', pkg.engines.dsh) && !satisfiesRange('0.5.0-alpha.1', pkg.engines.dsh), pkg.engines.dsh)
+  && !satisfiesRange('0.2.3', pkg.engines.dsh) && !satisfiesRange('0.5.0', pkg.engines.dsh), pkg.engines.dsh)
 check('dsh.client manifest keeps the four host package edges present in alpha.1',
   JSON.stringify(pkg.dsh.client.inject) === JSON.stringify([
     '@deepseek-ai/dsh-client-ui-conversation',
@@ -116,14 +118,17 @@ function alpha1Snapshot(nodesList) {
 const directShape = 'function renderTexToReact(value,displayMode){let html;try{html=katex.renderToString(value,{displayMode,throwOnError:!0})}catch(error){try{html=katex.renderToString(value,{displayMode,strict:"ignore",throwOnError:!1})}catch{return jsx("span",{className:"katex-error",style:{color:"#cc0000"},title:String(error),children:value})}}return[...new DOMParser().parseFromString(html,"text/html").body.childNodes].map(domToReact)}'
 for (const [label, src] of [
   ['alpha.1 host-like minified shape', directShape],
-  ['CJS .default interop shape', directShape.replaceAll('katex.renderToString', 'k.default.renderToString')],
+  ['CJS .default interop shape', directShape.replaceAll('katex.renderToString', 'katex.default.renderToString')],
 ]) {
   const patched = patchMathRenderer(src)
   let calls = 0
   const sandbox = {}
+  const katexStub = label.includes('CJS')
+    ? { default: { renderToString: (v) => { calls += 1; return '<span>' + v + '</span>' } } }
+    : { renderToString: (v) => { calls += 1; return '<span>' + v + '</span>' } }
   const fn = patched.applied
     ? new Function('katex', 'DOMParser', 'domToReact', 'jsx', 'globalThis', patched.code + '\nreturn renderTexToReact;')(
-        katex.renderToString ? { renderToString: (v) => { calls += 1; return '<span>' + v + '</span>' } } : { default: { renderToString: (v) => { calls += 1; return '<span>' + v + '</span>' } } },
+        katexStub,
         class P { constructor() { this.body = { childNodes: [1] } } parseFromString() { return this } },
         (x) => ({ x }), (t, p) => ({ t, p }), sandbox,
       )
@@ -131,7 +136,12 @@ for (const [label, src] of [
   if (fn) { fn('a+b', false); fn('a+b', false) }
   check('formula cache patches and caches ' + label, patched.applied && patched.code.includes(MATH_CACHE_MARKER) && calls === 1, patched.reason + ' calls=' + calls)
 }
-check('esbuild alpha.1 katex.tsx source compiles cleanly in test harness', hostLikeCode.includes('renderToString'))
+// esbuild-style minified shape: one-letter identifiers and the nested catch fallback.
+const hostLikeCode = 'function R(e,t){let n;try{n=k.renderToString(e,{displayMode:t,throwOnError:!0})}catch(r){try{n=k.renderToString(e,{displayMode:t,strict:"ignore",throwOnError:!1})}catch{return jsx("span",{className:"katex-error",style:{color:"#cc0000"},title:String(r),children:e})}}return[...new DOMParser().parseFromString(n,"text/html").body.childNodes].map(O)}'
+{
+  const patched = patchMathRenderer(hostLikeCode)
+  check('esbuild-style alpha.1 katex.tsx bundle shape patches cleanly', patched.applied && patched.code.includes(MATH_CACHE_MARKER), patched.reason)
+}
 
 // --- 4. audited-out modules are gone; read-only scan and fonts remain ---
 check('lazyMedia and cold archiver source files are deleted',

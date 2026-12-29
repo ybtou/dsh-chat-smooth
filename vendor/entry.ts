@@ -21,7 +21,6 @@ import { install as installCaret } from './src/features/caret/caret'
 import { install as installFollow } from './src/features/chat-follow/chat-follow'
 import { install as installRise } from './src/features/chat-rise/chat-rise'
 import { install as installWait } from './src/features/chat-wait/chat-wait'
-import { installRipple } from './src/features/home-ripple/home-ripple'
 import { STYLESHEET } from 'virtual:dsh-smooth-chat/generated'
 
 adoptSkin({
@@ -60,7 +59,7 @@ function mountSheet(): () => void {
   }
 }
 
-export { PREFS_BRIDGE_KEY, installCaret, installFollow, installRise, installWait, installRipple, mountSheet }
+export { PREFS_BRIDGE_KEY, installCaret, installFollow, installRise, installWait, mountSheet }
 
 /** Exported for the offline dense-stream check (scripts/check-dense-stream.mjs); not part of the client API. */
 export { createStreamSlide } from './src/features/chat-follow/stream-slide'
@@ -73,5 +72,8 @@ export { activityChoice, activityWords, callDescription } from './src/features/c
 
 /** Exported for the offline rc.5/corner-dots checks (scripts/check-rc5.mjs); not part of the client API. */
 export { CornerDotsPlayer } from './src/features/chat-wait/corner-dots-player'
+
+/** Exported for the offline upstream-sync check (scripts/check-upstream.mjs); not part of the client API. */
+export { foreignRunningLineOwns } from './src/features/chat-wait/running-owner'
 export { STATE_CONFIGS, evaluateState, nextSeamAfter } from './src/features/chat-wait/corner-dots'
 export { readFollowTail } from './src/features/chat-follow/follow-tail'
