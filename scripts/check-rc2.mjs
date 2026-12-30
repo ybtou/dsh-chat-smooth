@@ -28,6 +28,9 @@ const settingsSource = await src('91-settings.js')
 const antigravitySource = await src('99-antigravity-composer.js')
 const scopeSource = await src('00-scope.js')
 const installSource = await src('90-install.js')
+const chatWaitCss = await readFile(resolve(root, 'vendor', 'src', 'features', 'chat-wait', 'chat-wait.css'), 'utf8')
+const vendorDomSource = await readFile(resolve(root, 'vendor', 'src', 'contracts', 'dom.ts'), 'utf8')
+const vendorChatDomSource = await readFile(resolve(root, 'vendor', 'src', 'engine', 'chat-dom.ts'), 'utf8')
 
 let failures = 0
 const check = (label, ok, detail = '') => {
@@ -85,8 +88,11 @@ check('streaming compaction still gets layout containment without taking over ho
 // --- 0.4.1-alpha.1 inbox admitting rows keep the local echo contract ---
 check('send flight still keys on the local submission echo and the settled user row',
   domSource.includes("SUBMISSION_ECHO: '[data-submission-echo]'") && domSource.includes("USER_ROW: '[data-chat-flow-kind=\"user\"]'"))
-check('the plugin does not mistake the new admitting marker for a local echo',
-  !allSources.includes('data-inbox-admitting') && clientArtifact.includes('data-submission-echo'), 'echoes stay local')
+check('the admitting marker is known to the vendored row selector without becoming a local echo',
+  vendorDomSource.includes("INBOX_ADMITTING_SELECTOR = '[data-inbox-admitting]'")
+    && vendorChatDomSource.includes('CHAT_INBOX_ADMITTING_SELECTOR')
+    && vendorChatDomSource.includes('${CHAT_INBOX_ADMITTING_SELECTOR}, ${SUBMISSION_ECHO_SELECTOR}')
+    && domSource.includes("SUBMISSION_ECHO: '[data-submission-echo]'"), 'admitting row selector')
 check('fold and member-enter still yield rows the host animates under data-chat-motion',
   foldSource.includes('[data-chat-motion="collapse"], [data-chat-motion="reveal"]')
     && memberEnterSource.includes("MEMBER_HOST_MOTION = '[data-chat-motion]'"), 'host motion respected')
@@ -121,6 +127,19 @@ const renderPerfSource = await readFile(resolve(root, 'lib', 'render-perf.js'), 
 check('the formula cache wrapper still targets the ui-primitives client bundle and keeps its renderer anchor',
   renderPerfSource.includes('@deepseek-ai/dsh-client-ui-primitives') && renderPerfSource.includes('wrapClientModules')
     && renderPerfSource.includes('renderToString') && renderPerfSource.includes('__dshMotionMathCache'), 'host-side cache kept')
+
+// --- upstream a9743d02: 0.4.1-alpha.1 corner-shape, fold hidden body and inline-code padding ---
+check('chat-wait dots opt out of the 0.4.1-alpha.1 global corner-shape into true circles',
+  /border-radius: 50%;\r?\n\s*corner-shape: round;/.test(chatWaitCss), 'chat-wait dot round')
+check('the plugin settings switch and knob stay round under the host corner-shape rule',
+  /border-radius: 999px;\r?\n\s*corner-shape: round;/.test(settingsSource)
+    && /border-radius: 50%;\r?\n\s*corner-shape: round;/.test(settingsSource), 'settings round controls')
+check('Antigravity primary send/stop controls stay circular under the host corner-shape rule',
+  /border-radius: 999px;\r?\n\s*corner-shape: round;\r?\n\s*background: var\(--ag-send-bg\);/.test(antigravitySource), 'send/stop round')
+check('fold closing accepts a still-connected disclosure body marked hidden',
+  foldSource.includes("!body.isConnected || body.hasAttribute('hidden')"), 'fold collapsed predicate')
+check('inline code keeps the upstream 1px 4px padding under 0.4.1-alpha.1 markdown',
+  mdThemeSource.includes('padding: 1px 4px;') && mdThemeSource.includes('code:not(pre code)'), 'inline code padding')
 
 console.log(failures === 0 ? 'rc.2 / 0.4.1-alpha.1 contract checks passed' : failures + ' check(s) failed')
 process.exit(failures === 0 ? 0 : 1)

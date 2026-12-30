@@ -9,7 +9,7 @@
 源自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的会话区动效，
 并借鉴 [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) 的揭示与跟随引擎。详见 [鸣谢](#鸣谢)。
 
-[![version](https://img.shields.io/badge/version-0.4.2-D97757?style=flat&label=version)](package.json)
+[![version](https://img.shields.io/badge/version-0.4.3-D97757?style=flat&label=version)](package.json)
 [![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1%20%3C0.5.0-08C?style=flat&label=dsh)](package.json)
 [![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
 [![license](https://img.shields.io/badge/license-MIT-green?style=flat&label=license)](LICENSE)
@@ -126,7 +126,7 @@ fonts/                 随包分发的 OFL 字体与许可
 
 ```bash
 npm run check     # 解析两个产物，不落盘
-npm run verify    # 揭示（含混合 Markdown/代码块长文本场景与折叠静默）、尾部恢复（含旧容器断连换容器）、流式到达、密集流、保留助手与 CSS 离屏规则、折叠卸载清理与收起期间点击通过性、底栏外观、公式缓存 LRU/报错缓存/304、偏好重载与实时 reducedMotion、rc.3/rc.4/rc.5 契约（含 corner-dots 与 chat-follow 栈测量）、0.4.0-alpha.1 与 0.4.0-rc.1 契约（等待行 nodes 恢复、公式锚点两种打包形态、data-chat-empty 排除、表格宽度、折叠选区保护、输入栏包装层下的底栏选择器与指针焦点环）、上游 12-25 同步契约（等待行归属与吸附、20×20 圆点与 tool-call 默认态、发送捕获收窄与停用按钮排除、bus/match-plan 重构）、0.4.0-rc.2 / 0.4.1-alpha.1 契约（引擎范围、宿主迁移的变量与 Windows 属性不被读取、流动锚点、回声与 data-chat-motion 让位、原生 table:has(thead)、已移除的水波纹与无收益 containment、公式缓存仍有效）、宿主只读体检/配置保护与字体路由检查
+npm run verify    # 揭示（含混合 Markdown/代码块长文本场景与折叠静默）、尾部恢复（含旧容器断连换容器）、流式到达、密集流、保留助手与 CSS 离屏规则、折叠卸载清理与收起期间点击通过性、底栏外观、公式缓存 LRU/报错缓存/304、偏好重载与实时 reducedMotion、rc.3/rc.4/rc.5 契约（含 corner-dots 与 chat-follow 栈测量）、0.4.0-alpha.1 与 0.4.0-rc.1 契约（等待行 nodes 恢复、公式锚点两种打包形态、data-chat-empty 排除、表格宽度、折叠选区保护、输入栏包装层下的底栏选择器与指针焦点环）、上游 12-25 同步契约（等待行归属与吸附、20×20 圆点与 tool-call 默认态、发送捕获收窄与停用按钮排除、bus/match-plan 重构）、0.4.0-rc.2 / 0.4.1-alpha.1 契约（引擎范围、宿主迁移的变量与 Windows 属性不被读取、流动锚点、回声与 data-chat-motion 让位、原生 table:has(thead)、已移除的水波纹与无收益 containment、公式缓存仍有效、上游 a9743d02 的 corner-shape 满圆适配、折叠 hidden 判定、行内代码内边距）、宿主只读体检/配置保护与字体路由检查
 npm run smoke     # 客户端装配、设置页注册与卸载冒烟
 npm run bench     # 文本索引重建 vs 复用的耗时对比
 ```
@@ -189,6 +189,19 @@ DeepSeekRuntime 的 Claude Code 风格主题插件（MIT；其中钠渲染引擎
 - 引擎（`a4994172` + `3af9a5da` + `5a744f7c`）：`bus.ts`、`match-plan.ts` 取上游 master 版本，新增 `engine/selector-features.ts`（选择器依赖提取、`indexableAttribute`、`partTokens`、`recordMatch`）；订阅改为单个插入有序 Set，观察选项按 target 原地更新并保留未送达批次。本地精简的 `host-seats.ts` 只用 `observeMatches` / `subscribeMutations`，无需改动。
 
 未迁入：`35cdb911`（揭示容量统一）——本地揭示引擎是自研的队列式实现，`CHAT_REVEAL_ACTIVE_LIMIT = 12000` 且故意把超大到达切到队列容量而非整批放弃，与上游方向相反；`5c4e2021`（scroll-owner 重构）——本地已拆成 `engine/scroll/*` 模块化实现，功能等价且无 rc.1 兼容问题，属纯重构；`fb235e85`（stylesheet）本插件未 vendor；`fd5e8012`（插件扩展 API）与主题/品牌/模型/吉祥物/通知/数据刷新类提交不在本插件范围。
+
+
+### 同一上游 2026-12-28/29 兼容修复同步（master `972d02a4`）
+
+`nwflower/dsh-claude-style` 在 12-28 至 12-29 的提交按已移植特性筛选，可迁入的来自 `a9743d02`（适配 0.4.0-rc.2 与 0.4.1-alpha.1）：
+
+- 等待圆点（`chat-wait`）：`.dsh-claude-chat-wait-dot` 在 `border-radius: 50%` 旁补 `corner-shape: round`；0.4.1-alpha.1 宿主在 `@supports` 下对 `*`、`::before`、`::after` 启用 `superellipse(1.5)`，圆点不再被拉成超椭圆。
+- 折叠（`fold`，本插件 `src/84-fold.js` 自定义实现）：`rollShut` 的关闭确认除 `!body.isConnected` 外也接受 `body.hasAttribute('hidden')`，与上游 `fold-glide.ts` 的改动同义，避免宿主保留已隐藏 body 时确认循环等到超时。
+- 行内代码（`85-md-theme.js`）：跟随上游 `typography.css` 把 `padding: 1px` 改为 `padding: 1px 4px`，适配 0.4.1-alpha.1 宿主的 inline code 排版。
+- 行读取契约：`vendor/src/contracts/dom.ts` 新增 `INBOX_ADMITTING_SELECTOR`（`[data-inbox-admitting]`），`engine/chat-dom.ts` 的 `CHAT_READER_MESSAGE_ROW_SELECTOR` 把它与 pending steering、submission echo 一并纳入（本插件的消息淡入/发送路径仍按本地回声与 flow 行工作）。
+- 本插件自己的满圆控件同步补 `corner-shape: round`：设置页开关轨道与圆钮、Antigravity 发送/停止键（对应上游的 primary button 与 scrollbar thumb）。
+
+未迁入：`225272b7`（composer-markdown 提交期间保持草稿显示）——本插件未移植 composer-markdown 特性；`479f0fbe`（header-band 标题与控件簇）、`04028867`（effort Max 档位色）、`972d02a4`（session-panel 智能体文件输出追踪）同样是本插件未移植的上游功能；`a9743d02` 的其余部分（品牌 hero、权限确认、消息操作、sodium、进程列、主题其它选择器）不在本插件范围；数据刷新、发布版本号与 CI 调整不迁。
 ### [wendou-chen/dsh-render-perf](https://github.com/wendou-chen/dsh-render-perf) —— 公式渲染缓存
 
 MIT，参考版本 v0.1.0（Copyright (c) 2026 wendou-chen）。上游把缓存注入旧版 `assets/index-*.js` 的 KaTeX 渲染函数；rc.3 / rc.4 / rc.5 与 0.4.0-alpha.1 / 0.4.0-rc.1 / 0.4.0-rc.2 / 0.4.1-alpha.1 的 `renderTexToReact` 已位于 `@deepseek-ai/dsh-client-ui-primitives/lib/client.js`（同一 `/plugins/` 响应路径），由 client-modules 以组合包响应交付。`lib/render-perf.js` 改为包装 `clientModules.fetchBundle`，只改写含该包的 JavaScript 响应：保持 `(displayMode, LaTeX) → React 元素数组` 缓存与 20000 条 LRU，并适配 rc.3 / rc.4 / rc.5 的 `renderTexToReact` 新函数形状与反引号字符串；不改磁盘、锚点不匹配时原样返回，卸载恢复方法。

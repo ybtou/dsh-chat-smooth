@@ -1,4 +1,4 @@
-import { CHAT_FLOW_SELECTOR, FLOW_KIND_ATTRIBUTE, MESSAGE_BUBBLE_SELECTOR, PENDING_STEERING_SELECTOR, STEERING_ROW_KIND, SUBMISSION_ECHO_SELECTOR, USER_ROW_KIND } from '@dsh-smooth-chat/contracts/dom'
+import { CHAT_FLOW_SELECTOR, FLOW_KIND_ATTRIBUTE, INBOX_ADMITTING_SELECTOR, MESSAGE_BUBBLE_SELECTOR, PENDING_STEERING_SELECTOR, STEERING_ROW_KIND, SUBMISSION_ECHO_SELECTOR, USER_ROW_KIND } from '@dsh-smooth-chat/contracts/dom'
 import { colorAlpha } from './colour'
 export { colorAlpha }
 export { colorParts } from './colour'
@@ -46,8 +46,10 @@ export const USER_ROW_SELECTOR = flowKind(USER_ROW_KIND)
 export const SUBMISSION_ROW_SELECTOR = `${USER_ROW_SELECTOR}, ${SUBMISSION_ECHO_SELECTOR}`
 /** Both faces inside the chat column, asked in one query: a settled reader row, or the echo standing in for it. */
 export const CHAT_ROW_SELECTOR = `${CHAT_FLOW_SELECTOR} ${SUBMISSION_ROW_SELECTOR}`
-/** Every row the message fold reads: settled user rows, steering messages in both shapes, and the submission echo. */
-export const CHAT_READER_MESSAGE_ROW_SELECTOR = `${CHAT_ROW_SELECTOR}, ${CHAT_FLOW_SELECTOR} [${FLOW_KIND_ATTRIBUTE}="${STEERING_ROW_KIND}"], ${CHAT_FLOW_SELECTOR} ${PENDING_STEERING_SELECTOR}`
+/** The bubble an admitting inbox message stands as while the turn takes it in (DSH 0.4.1-alpha.1). */
+const CHAT_INBOX_ADMITTING_SELECTOR = `${CHAT_FLOW_SELECTOR} ${INBOX_ADMITTING_SELECTOR}`
+/** Every row the message fold reads: settled user rows, steering messages in both shapes, admitting inbox messages, and the submission echo. */
+export const CHAT_READER_MESSAGE_ROW_SELECTOR = `${CHAT_ROW_SELECTOR}, ${CHAT_FLOW_SELECTOR} [${FLOW_KIND_ATTRIBUTE}="${STEERING_ROW_KIND}"], ${CHAT_FLOW_SELECTOR} ${PENDING_STEERING_SELECTOR}, ${CHAT_INBOX_ADMITTING_SELECTOR}, ${SUBMISSION_ECHO_SELECTOR}`
 
 /**
  * The painted bubble of a reader's row.

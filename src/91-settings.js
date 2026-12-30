@@ -156,6 +156,7 @@ const SETTINGS_STYLE = `
   padding: 0;
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-bg-module-platform);
   cursor: pointer;
   transition: background-color 180ms ease, border-color 180ms ease;
@@ -172,6 +173,7 @@ const SETTINGS_STYLE = `
   width: 18px;
   height: 18px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--dsw-alias-label-primary);
   transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 180ms ease;
 }

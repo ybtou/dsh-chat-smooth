@@ -1,5 +1,25 @@
 # devlog
 
+## 2026-12-30 · 合并 `dev` 到 `main`，同步 `0.4.3-dev.1` 预览内容
+
+**合并**：将 `dev` 的 `507e282`（合并 `ci` `7a08d33` 的上游 12-28/29 兼容修复并发布 `0.4.3-dev.1` 预览版，附 `scripts/check-rc2.mjs` CRLF 行尾兼容修正）以 `--no-ff` 合入 `main`。版本保持 `dev` 的预览版本 `0.4.3-dev.1`，本次不打正式版标签。冲突仅在 `docs/devlog.md`、`package.json`、`package-lock.json` 的发布记录与版本行：devlog 保留 `0.4.2` 正式版发布记录与 `dev`/`ci` 新条目；版本文件取 `0.4.3-dev.1`，README 徽章随 `dev` 为 `0.4.3`；源码无冲突。验证：`npm run build`（vendor 233658 字节、21 片段、`client.js` 548820 字节）、`npm run check`、`npm run verify`（**357 项 ok**）、`npm run smoke` 全绿，产物 `API_VERSION` 为 `0.4.3-dev.1`。
+
+## 2026-12-30 · 合并 `ci` 到 `dev`，发布 `0.4.3-dev.1` 预览版
+
+**合并**：将 `ci` 的 `7a08d33`（迁入上游 `dsh-claude-style` 12-28/29 兼容修复：0.4.1-alpha.1 `corner-shape` 满圆、fold 关闭确认接受 `hidden`、行内代码内边距 `1px 4px`、`INBOX_ADMITTING_SELECTOR` 行读取契约；版本号 `0.4.3`）以 `--no-ff` 合入 `dev`。冲突仅在 `docs/devlog.md`、`package.json`、`package-lock.json` 的发布记录与版本行：devlog 保留双方条目，`package.json` 与 `package-lock.json` 改写为 `dev` 预览版本 `0.4.3-dev.1`，README 徽章随 `ci` 为 `0.4.3`；源码无冲突。另将 `scripts/check-rc2.mjs` 两条多行断言由硬编码 `\n` 改为 `\r?\n` 并允许行首空白，兼容 Windows `core.autocrlf=true` 下的 CRLF 检出（仅测试脚本，单行行为不变）。验证：`npm run build`（vendor 233440 字节、21 片段、`client.js` 548230 字节）、`npm run check`、`npm run verify`（**357 项 ok**）、`npm run smoke` 全绿，产物 `API_VERSION` 为 `0.4.3-dev.1`。
+
+## 2026-12-30 · 迁入上游 dsh-claude-style 12-28/29 兼容修复（0.4.1-alpha.1 corner-shape、fold hidden、inline code）
+
+**评估范围。** 上游 `Nwflower/dsh-claude-style` master `972d02a4`（2026-12-30 01:26 +0800），自上次基线 `252effb` 起共 15 个提交逐条评估：核心候选 `a9743d02`（适配 0.4.0-rc.2 / 0.4.1-alpha.1 并移除过时兼容层）、`972d02a4`（session-panel 智能体文件输出追踪）、`225272b7`（composer-markdown 提交期间保持草稿显示）、`479f0fbe`（header-band 标题/控件簇整组收放）、`04028867`（effort 非末位 Max 档位色），其余为测试、数据与 CI/发布提交。
+
+**已迁入（均出自 `a9743d02` 或据其适配）。** ① `chat-wait.css` 给 `.dsh-claude-chat-wait-dot` 的 `border-radius: 50%` 补 `corner-shape: round`：0.4.1-alpha.1 宿主 `corner-shape.css` 在 `@supports (corner-shape: superellipse(1.5))` 下对所有元素与伪元素声明 `corner-shape: var(--dsw-corner-shape)`，满圆会被拉成超椭圆；② `src/84-fold.js` 的 `rollShut` 关闭确认由 `() => !body.isConnected` 改为 `() => !body.isConnected || body.hasAttribute('hidden')`（上游 `fold-glide.ts` 同义改动），宿主保留已隐藏 body 时不再依赖兜底超时；③ `src/85-md-theme.js` 行内代码 `padding: 1px` → `1px 4px`（上游 `typography.css` 对 0.4.1-alpha.1 inline code 的适配；本插件不设 blockquote 自定义竖线，未搬其 `blockquote::before { display:none }`）；④ `vendor/src/contracts/dom.ts` 新增 `INBOX_ADMITTING_SELECTOR = '[data-inbox-admitting]'`，`vendor/src/engine/chat-dom.ts` 的 `CHAT_READER_MESSAGE_ROW_SELECTOR` 按上游加入 admitting 行（本地裁剪版该常量当前无调用方，仅作契约对齐）；⑤ 本插件自有满圆控件同步补 `corner-shape: round`：设置页开关轨道（`999px`）与 `::after` 圆钮（`50%`）、Antigravity 发送/停止按钮（`999px`），对应上游给 primary button 与 scrollbar thumb 补 `corner-shape: round`。上游 `chat-dom.ts` 的 `DISCLOSURE_HAS_ACCESSORY_ATTRIBUTE` / `DISCLOSURE_ACCESSORY_SELECTOR` 只供其自有 DisclosureRow 样式使用，本插件不消费，不迁；断言 `data-inbox-admitting` 的 `check-rc2` 项由「未读取」改为检查 vendored 契约包含 admitting 选择器且本地回声仍按 `data-submission-echo`。
+
+**未迁入及理由。** `225272b7` composer-markdown 草稿保持：本插件没有原位渲染草稿的 composer-markdown 特性；`479f0fbe` header-band：未移植的标题/预设控件簇；`04028867` effort：未移植的档位选择器；`972d02a4` session-panel 智能体模式文件输出追踪：本插件不含 session-panel 文件输出折叠功能；`a9743d02` 的账号/品牌 hero/权限确认/消息操作/sodium/进程列/首页布局/主题其余规则不在本插件范围；`c42d6f9f` CI、`742d5fae` 发布、数据刷新与测试提交不适用。
+
+**测试与文档。** `scripts/check-rc2.mjs` 增加 5 项断言（迭代到 25 项）：等待圆点 corner-shape、设置页开关/圆钮 corner-shape、Antigravity 发送/停止圆角、fold 关闭接受 hidden body、行内代码 1px 4px；同步更新 `README.md`、`docs/DETAIL.md`、`vendor/NOTICE.md`。版本号提升为 `0.4.3`。
+
+**验证。** `npm run build`（vendor `232506` 字节、21 片段、`client.js` `546371` 字节、`API_VERSION 0.4.3`）、`npm run check`、`npm run verify`（**357 ok / 0 FAIL**）、`npm run smoke`、`git diff --check` 全绿。已提交到 `ci`（0.4.3 版本提交），未推送；本机实机仍为 0.4.0-alpha.1，0.4.1-alpha.1 结论来自源码对照 + 离线契约检查。
+
 ## 2026-12-29 · 发布 `0.4.2` 正式版（`main`，合入 `dev` 2cd9cb8）
 
 - 合入 `dev` `2cd9cb8`（含 `ci` `7eed27e`）：适配 DSH 0.4.0-rc.1 / rc.2 与 0.4.1-alpha.1，新增 `check-rc1` / `check-rc2` / `check-upstream` 契约并接入 `verify`。

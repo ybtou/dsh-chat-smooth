@@ -186,6 +186,8 @@ export const FLOW_BLOCK_SELECTOR = '[data-chat-flow-key]'
 export const CHAT_STEERING_BATCH_SELECTOR = '[data-chat-steering-batch]'
 /** An opening input that is still waiting to be admitted. */
 export const PENDING_STEERING_SELECTOR = '[data-pending-steering]'
+/** The bubble the host mounts for an admitting inbox message (DSH 0.4.1-alpha.1). */
+export const INBOX_ADMITTING_SELECTOR = '[data-inbox-admitting]'
 /** The flow kind a turn's process group row carries. */
 export const TURN_PROCESS_ROW_KIND = 'turn-process'
 /** The group part an assistant step carries when it is the answer rather than reasoning. */

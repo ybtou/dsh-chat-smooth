@@ -420,6 +420,7 @@ body[data-dsh-motion-smooth][data-dsh-motion-ag-composer] [data-composer-card] b
   width: 30px;
   height: 30px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--ag-send-bg);
   color: var(--ag-send-fg);
   box-shadow: var(--dsw-elevation-soft);

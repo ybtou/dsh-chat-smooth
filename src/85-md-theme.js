@@ -70,7 +70,7 @@ body[${BODY_ATTR}] code:not(pre code) {
   color: var(--dsh-claude-inline-code-fg);
   border: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.28));
   border-radius: 4px;
-  padding: 1px;
+  padding: 1px 4px;
   font-size: calc(1em - 1px) !important;
   line-height: 1.2;
 }
