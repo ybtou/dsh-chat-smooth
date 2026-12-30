@@ -1,5 +1,13 @@
 # devlog
 
+## 2026-12-30 · 许可证切换为 MIT + NO CLAUDE（MITNC-1.0）
+
+**变更。** 根 `LICENSE` 从 MIT 全文替换为 [the-shop/mitnc](https://github.com/the-shop/mitnc) 冻结的 `MITNC-1.0`（`versions/MITNC-1.0/LICENSE`，SPDX `LicenseRef-MITNC-1.0`）原文，仅将版权行改为 `Copyright (c) 2026 ybtou`。`package.json` 与 `package-lock.json` 根包的 `license` 字段改为 npm 对自定义许可证使用的 `SEE LICENSE IN LICENSE`；第三方依赖与 `vendor/` 等上游代码的 MIT 许可及声明保持不变。
+
+**许可口径。** MITNC-1.0 对一般主体保留 MIT 风格的使用、修改、再分发与商用许可，但将 Anthropic, PBC 及其关联方、代表其行事的人员与相关自动化系统列为 Excluded Party，并保留针对这些主体的文本与数据挖掘权利。该许可证属于 source-available，不是 OSI 认可的开源许可证。README 的许可徽章与「许可」段同步更新。
+
+**范围与验证。** `ci`、`dev`、`main` 三个分支工作树同步更新；各分支版本号不变。改动只涉及许可证、包元数据与文档；三个工作树均通过 `git diff --check` 与 `npm run verify`。
+
 ## 2026-12-30 · 合并 `ci` 到 `dev`，发布 `0.4.3-dev.1` 预览版
 
 **合并**：将 `ci` 的 `7a08d33`（迁入上游 `dsh-claude-style` 12-28/29 兼容修复：0.4.1-alpha.1 `corner-shape` 满圆、fold 关闭确认接受 `hidden`、行内代码内边距 `1px 4px`、`INBOX_ADMITTING_SELECTOR` 行读取契约；版本号 `0.4.3`）以 `--no-ff` 合入 `dev`。冲突仅在 `docs/devlog.md`、`package.json`、`package-lock.json` 的发布记录与版本行：devlog 保留双方条目，`package.json` 与 `package-lock.json` 改写为 `dev` 预览版本 `0.4.3-dev.1`，README 徽章随 `ci` 为 `0.4.3`；源码无冲突。另将 `scripts/check-rc2.mjs` 两条多行断言由硬编码 `\n` 改为 `\r?\n` 并允许行首空白，兼容 Windows `core.autocrlf=true` 下的 CRLF 检出（仅测试脚本，单行行为不变）。验证：`npm run build`（vendor 233440 字节、21 片段、`client.js` 548230 字节）、`npm run check`、`npm run verify`（**357 项 ok**）、`npm run smoke` 全绿，产物 `API_VERSION` 为 `0.4.3-dev.1`。
