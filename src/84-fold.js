@@ -459,7 +459,7 @@ function createFoldGlide(ui) {
     shutting = true
     const collapsed = groupBody !== null
       ? () => groupBody.hasAttribute('hidden')
-      : () => !body.isConnected
+      : () => !body.isConnected || body.hasAttribute('hidden')
     rollShut(
       groupRoot !== null ? groupRoot : body,
       groupRoot === null
