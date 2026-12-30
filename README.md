@@ -12,7 +12,7 @@
 [![version](https://img.shields.io/badge/version-0.4.3-D97757?style=flat&label=version)](package.json)
 [![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1%20%3C0.5.0-08C?style=flat&label=dsh)](package.json)
 [![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
-[![license](https://img.shields.io/badge/license-MIT-green?style=flat&label=license)](LICENSE)
+[![license](https://img.shields.io/badge/license-MITNC--1.0-red?style=flat&label=license)](LICENSE)
 
 </div>
 
@@ -152,7 +152,9 @@ npm run bench     # 文本索引重建 vs 复用的耗时对比
 
 ## 许可
 
-本项目以 [MIT License](LICENSE) 授权，Copyright (c) 2026 ybtou。
+本项目以 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 授权，Copyright (c) 2026 ybtou。
+
+该许可证采用 MIT 风格的宽松条款，但排除 Anthropic, PBC 及其关联方、代表其行事的人员与相关自动化系统，并保留针对这些主体的文本与数据挖掘权利；其余主体仍可使用、修改、再分发与商用。它属于 source-available，不是 OSI 认可的开源许可证，SPDX 标识为 `LicenseRef-MITNC-1.0`。
 
 从 `dsh-claude-style`（MIT）移植的代码沿用其 MIT 许可，逐文件对照与上游声明见 [vendor/NOTICE.md](vendor/NOTICE.md) 与 [vendor/LICENSE](vendor/LICENSE)。
 
