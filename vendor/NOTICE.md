@@ -107,3 +107,15 @@ repository, and the lobe-icons attribution that went with it is no longer owed.
 - 移除两项样式优化：`src/85-md-theme.js` 的 `table[data-dsh-motion-has-thead]` 标记与 document 级 MutationObserver（回到原生 `table:has(thead)`；`:has()` 只在 table 上求值，宿主 0.4.1-alpha.1 的 Markdown 样式本就大量使用 `:has()`）；`src/05-styles.js` 的 composer `contain: style`（不隔离布局回流，无实际收益）。
 - 复审保留：纯 CSS `longChatRender`（宿主仍无会话行虚拟化/离屏跳过）、流式 compact Markdown 的 `contain: layout`、公式渲染缓存（rc.2 与 0.4.1-alpha.1 的 `katex.tsx`、`renderTexToReact` 与 `/plugins/.../client.js` 路由未变）、滚动容器替换后的尾部恢复、只读体检、全局 Claude 字体与 Antigravity 底栏外观。
 - 新增 `scripts/check-rc2.mjs`（20 项）并接入 `npm run verify`；`scripts/check-prefs.mjs`、`scripts/check-perf.mjs`、`scripts/check-rc1.mjs` 同步更新已移除项与仍保留的契约。
+
+## 2026-12-30 上游增量同步（master `972d02a4`）
+
+自 `252effb` 起评估 15 个上游提交；迁入来自 `a9743d02` 的 0.4.1-alpha.1 兼容细节：
+
+- `features/chat-wait/chat-wait.css`：圆点 `.dsh-claude-chat-wait-dot` 增加 `corner-shape: round`，对抗 0.4.1-alpha.1 宿主全局 `corner-shape: superellipse(1.5)` 对满圆的形变。
+- `src/84-fold.js`（本地折叠实现）：`rollShut` 的关闭确认接受 `body.hasAttribute('hidden')`，与上游 `fold-glide.ts` 同义。
+- `src/85-md-theme.js`：行内代码 `padding: 1px` → `1px 4px`，跟随上游 `typography.css`。
+- `vendor/src/contracts/dom.ts` 与 `engine/chat-dom.ts`：新增 `INBOX_ADMITTING_SELECTOR` 并纳入 `CHAT_READER_MESSAGE_ROW_SELECTOR`（本地裁剪版，当前无调用方）。
+- 本插件满圆控件同步补 `corner-shape: round`：设置页开关轨道/圆钮、Antigravity 发送/停止按钮。
+- 未迁入：`225272b7`（composer-markdown）、`479f0fbe`（header-band）、`04028867`（effort 档位色）、`972d02a4`（session-panel 文件输出追踪）以及 `a9743d02` 的品牌/权限/消息操作/sodium/进程列等未移植特性；数据刷新、发布与 CI 提交不适用。
+- 测试：`scripts/check-rc2.mjs` 增加 5 项断言（共 25 项）。

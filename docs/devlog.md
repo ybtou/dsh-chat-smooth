@@ -1,5 +1,17 @@
 # devlog
 
+## 2026-12-30 · 迁入上游 dsh-claude-style 12-28/29 兼容修复（0.4.1-alpha.1 corner-shape、fold hidden、inline code）
+
+**评估范围。** 上游 `Nwflower/dsh-claude-style` master `972d02a4`（2026-12-30 01:26 +0800），自上次基线 `252effb` 起共 15 个提交逐条评估：核心候选 `a9743d02`（适配 0.4.0-rc.2 / 0.4.1-alpha.1 并移除过时兼容层）、`972d02a4`（session-panel 智能体文件输出追踪）、`225272b7`（composer-markdown 提交期间保持草稿显示）、`479f0fbe`（header-band 标题/控件簇整组收放）、`04028867`（effort 非末位 Max 档位色），其余为测试、数据与 CI/发布提交。
+
+**已迁入（均出自 `a9743d02` 或据其适配）。** ① `chat-wait.css` 给 `.dsh-claude-chat-wait-dot` 的 `border-radius: 50%` 补 `corner-shape: round`：0.4.1-alpha.1 宿主 `corner-shape.css` 在 `@supports (corner-shape: superellipse(1.5))` 下对所有元素与伪元素声明 `corner-shape: var(--dsw-corner-shape)`，满圆会被拉成超椭圆；② `src/84-fold.js` 的 `rollShut` 关闭确认由 `() => !body.isConnected` 改为 `() => !body.isConnected || body.hasAttribute('hidden')`（上游 `fold-glide.ts` 同义改动），宿主保留已隐藏 body 时不再依赖兜底超时；③ `src/85-md-theme.js` 行内代码 `padding: 1px` → `1px 4px`（上游 `typography.css` 对 0.4.1-alpha.1 inline code 的适配；本插件不设 blockquote 自定义竖线，未搬其 `blockquote::before { display:none }`）；④ `vendor/src/contracts/dom.ts` 新增 `INBOX_ADMITTING_SELECTOR = '[data-inbox-admitting]'`，`vendor/src/engine/chat-dom.ts` 的 `CHAT_READER_MESSAGE_ROW_SELECTOR` 按上游加入 admitting 行（本地裁剪版该常量当前无调用方，仅作契约对齐）；⑤ 本插件自有满圆控件同步补 `corner-shape: round`：设置页开关轨道（`999px`）与 `::after` 圆钮（`50%`）、Antigravity 发送/停止按钮（`999px`），对应上游给 primary button 与 scrollbar thumb 补 `corner-shape: round`。上游 `chat-dom.ts` 的 `DISCLOSURE_HAS_ACCESSORY_ATTRIBUTE` / `DISCLOSURE_ACCESSORY_SELECTOR` 只供其自有 DisclosureRow 样式使用，本插件不消费，不迁；断言 `data-inbox-admitting` 的 `check-rc2` 项由「未读取」改为检查 vendored 契约包含 admitting 选择器且本地回声仍按 `data-submission-echo`。
+
+**未迁入及理由。** `225272b7` composer-markdown 草稿保持：本插件没有原位渲染草稿的 composer-markdown 特性；`479f0fbe` header-band：未移植的标题/预设控件簇；`04028867` effort：未移植的档位选择器；`972d02a4` session-panel 智能体模式文件输出追踪：本插件不含 session-panel 文件输出折叠功能；`a9743d02` 的账号/品牌 hero/权限确认/消息操作/sodium/进程列/首页布局/主题其余规则不在本插件范围；`c42d6f9f` CI、`742d5fae` 发布、数据刷新与测试提交不适用。
+
+**测试与文档。** `scripts/check-rc2.mjs` 增加 5 项断言（迭代到 25 项）：等待圆点 corner-shape、设置页开关/圆钮 corner-shape、Antigravity 发送/停止圆角、fold 关闭接受 hidden body、行内代码 1px 4px；同步更新 `README.md`、`docs/DETAIL.md`、`vendor/NOTICE.md`。版本号提升为 `0.4.3`。
+
+**验证。** `npm run build`（vendor `232506` 字节、21 片段、`client.js` `546371` 字节、`API_VERSION 0.4.3`）、`npm run check`、`npm run verify`（**357 ok / 0 FAIL**）、`npm run smoke`、`git diff --check` 全绿。已提交到 `ci`（0.4.3 版本提交），未推送；本机实机仍为 0.4.0-alpha.1，0.4.1-alpha.1 结论来自源码对照 + 离线契约检查。
+
 ## 2026-12-29 · 适配 DSH 0.4.0-rc.2 / 0.4.1-alpha.1 并复审优化收益（移除水波纹、表格 JS 标记与 composer containment）
 
 **源码核对基线。** 从 GitHub 拉取 `deepseek-ai/deepseek-harness` 标签 `dsh-v0.4.0-rc.2`（`29eacede0b60be1d4943f53ab40854d55a207ffd`，相对 rc.1 27 个提交）与 `dsh-v0.4.1-alpha.1`（`c66d0951286d8351e85186dc50d660ae2703ba4c`，相对 rc.2 约 329 个提交、客户端 579 个文件变化），与 `ci` 当前基线逐包比对。两版都没有破坏本插件读取的 DOM 标记、槽位锚点、类名前缀、`settings.section`、`sessions.binding`、`sessionStats` 投影、`clientModules.fetchBundle`（仍为 `/plugins/.../client.js`）与 `connection.fetch.register`；`engines.dsh` 仍为 `>=0.3.0-alpha.1 <0.5.0`，已覆盖到 `0.4.1-alpha.1`，版本号提升为 `0.4.2`。本机实机仍为 DSH Desktop Beta 0.4.0-alpha.1，rc.2 与 0.4.1-alpha.1 均为源码对照 + 离线契约检查，未做实机验证。
