@@ -101,8 +101,9 @@ function chatSendStepOpacity(from, until) {
  * to the parent's content width reports the settled width without outgrowing a
  * wrapped bubble's cap.
  */
-function maxContentWidthOf(bubble) {
+function maxContentWidthOf(bubble, paint = chatSendBubblePaint(bubble)) {
   const style = getComputedStyle(bubble)
+  const paintStyle = getComputedStyle(paint)
   const parent = bubble.parentElement
   let parentWidth = 0
   if (parent !== null) {
@@ -114,15 +115,15 @@ function maxContentWidthOf(bubble) {
   const probeHost = markQuiet(document.createElement('div'))
   probeHost.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;contain:layout style;pointer-events:none'
   if (parentWidth > 0) probeHost.style.width = parentWidth + 'px'
-  const probe = chatSendTextLayer(bubble, style)
+  const probe = chatSendTextLayer(paint, paintStyle)
   probe.style.position = 'static'
   probe.style.width = parentWidth > 0 ? 'fit-content' : 'max-content'
   probe.style.maxWidth = style.maxWidth
   probe.style.boxSizing = style.boxSizing
-  probe.style.paddingLeft = style.paddingLeft
-  probe.style.paddingRight = style.paddingRight
-  probe.style.borderLeft = style.borderLeftWidth + ' solid transparent'
-  probe.style.borderRight = style.borderRightWidth + ' solid transparent'
+  probe.style.paddingLeft = paintStyle.paddingLeft
+  probe.style.paddingRight = paintStyle.paddingRight
+  probe.style.borderLeft = paintStyle.borderLeftWidth + ' solid transparent'
+  probe.style.borderRight = paintStyle.borderRightWidth + ' solid transparent'
   probeHost.appendChild(probe)
   document.body.appendChild(probeHost)
   const width = inPagePixels(probe.getBoundingClientRect().width)
@@ -161,10 +162,10 @@ function chatSendSamples(from, to, W0, H0, W1, H1, R0, R1, dx) {
  * Group the samples into text steps by equal line breaks and one line-height
  * notch, so each step is one laid-out copy of the words.
  */
-function chatSendTextWindows(bubble, style, samples, finalLineHeight, bottomPadding, fromHeight, destinationHeight, held) {
+function chatSendTextWindows(bubble, paint, paintStyle, samples, finalLineHeight, bottomPadding, fromHeight, destinationHeight, held) {
   const probeHost = markQuiet(document.createElement('div'))
   probeHost.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;contain:layout style;pointer-events:none'
-  const probe = chatSendTextLayer(bubble, style)
+  const probe = chatSendTextLayer(paint, paintStyle)
   probe.style.position = 'static'
   probeHost.appendChild(probe)
   document.body.appendChild(probeHost)

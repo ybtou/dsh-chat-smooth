@@ -480,7 +480,11 @@ function installMessageSend(ui) {
     if (event.isComposing || !(event.target instanceof Element)) return
     // Enter outside a composer (menus, search, a dialog) submits nothing here.
     const input = event.target.closest(DOM.COMPOSER_INPUT)
-    if (input !== null) captureOrigin(input)
+    if (input === null) return
+    // 0.4.1-alpha.2: plain Enter in an expanded composer inserts a newline; only the Send button submits there.
+    const card = input.closest(DOM.COMPOSER_CARD)
+    if (card !== null && card.hasAttribute('data-composer-expanded')) return
+    captureOrigin(input)
   }
 
   const onClick = (event) => {
