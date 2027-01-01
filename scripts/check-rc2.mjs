@@ -112,10 +112,14 @@ check('Antigravity composer bar still requires the card plus dock siblings under
     && antigravitySource.includes('data-conversation-variant=\'main\''), 'composer bar anchor')
 
 // --- 0.4.1-alpha.1 review: removed negative helpers and the optimizations kept ---
-check('the JS table marker and its document observer are gone; native :has(thead) styles the header',
-  mdThemeSource.includes('table:has(thead)') && !mdThemeSource.includes('data-dsh-motion-has-thead')
+check('code and table Markdown themes are parked behind off switches; native rules remain and no JS marker comes back',
+  mdThemeSource.includes('const MARKDOWN_CODE_THEME_ENABLED = false')
+    && mdThemeSource.includes('const MARKDOWN_TABLE_THEME_ENABLED = false')
+    && mdThemeSource.includes('table:has(thead)') && !mdThemeSource.includes('data-dsh-motion-has-thead')
     && !mdThemeSource.includes('markMarkdownTables') && !mdThemeSource.includes('subscribeMutations')
-    && clientArtifact.includes('table:has(thead)') && !clientArtifact.includes('markMarkdownTables'), 'native selector')
+    && clientArtifact.includes('MARKDOWN_CODE_THEME_ENABLED = false')
+    && clientArtifact.includes('MARKDOWN_TABLE_THEME_ENABLED = false')
+    && clientArtifact.includes('table:has(thead)') && !clientArtifact.includes('markMarkdownTables'), 'native rules parked')
 check('the no-benefit composer containment is removed from styles and artifact',
   !stylesSource.includes('contain: style') && !clientArtifact.includes('contain: style'), 'no style containment')
 check('rippleBackground, its installer and its vendored code are fully removed',

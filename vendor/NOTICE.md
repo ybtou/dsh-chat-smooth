@@ -119,3 +119,9 @@ repository, and the lobe-icons attribution that went with it is no longer owed.
 - 本插件满圆控件同步补 `corner-shape: round`：设置页开关轨道/圆钮、Antigravity 发送/停止按钮。
 - 未迁入：`225272b7`（composer-markdown）、`479f0fbe`（header-band）、`04028867`（effort 档位色）、`972d02a4`（session-panel 文件输出追踪）以及 `a9743d02` 的品牌/权限/消息操作/sodium/进程列等未移植特性；数据刷新、发布与 CI 提交不适用。
 - 测试：`scripts/check-rc2.mjs` 增加 5 项断言（共 25 项）。
+
+## 0.4.1-alpha.2 宿主契约复核（2027-01-01）
+
+- 核对基线：`deepseek-ai/deepseek-harness` 标签 `dsh-v0.4.1-alpha.2`（`361c7c02f1cdfd9afb63042cbbdf7f909d127754`）。本轮没有修改 `vendor/src` 下的任何文件；宿主变化由插件自身的 `src/80-send-snapshot.js`、`81-send-shape.js`、`82-send-morph.js`、`83-send-flight.js` 与 `99-antigravity-composer.js` 适配（嵌套 `.draft` 滚动容器、`pathWithin` 索引路径与克隆草稿区高度钉住、fitted bubble 内层绘制面、展开态 Enter、可展开输入框/附件条右侧避让与卡片 `flex: 0 1 auto`）。
+- `vendor/src/contracts/dom.ts` 与 `engine/chat-dom.ts` 仍保留 alpha.1 的 `INBOX_ADMITTING_SELECTOR` 契约；`ui-tool` 新增的 `headerAccessory` 缩略图位于 `DisclosureRow` 折叠触发区之外，不影响本插件折叠逻辑。
+- 新增 `scripts/check-alpha2.mjs`（13 项）并接入 `npm run verify`；跟进上游 `bdc47849` / `093c14bb` 的 composer 适配。

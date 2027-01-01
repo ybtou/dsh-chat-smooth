@@ -9,7 +9,7 @@
 源自 [nwflower/dsh-claude-style](https://github.com/nwflower/dsh-claude-style) 的会话区动效，
 并借鉴 [Laplace-bit/dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) 的揭示与跟随引擎。详见 [鸣谢](#鸣谢)。
 
-[![version](https://img.shields.io/badge/version-0.4.3-D97757?style=flat&label=version)](package.json)
+[![version](https://img.shields.io/badge/version-0.4.4-D97757?style=flat&label=version)](package.json)
 [![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.3.0--alpha.1%20%3C0.5.0-08C?style=flat&label=dsh)](package.json)
 [![platform](https://img.shields.io/badge/platform-web-blue?style=flat&label=platform)](#安装)
 [![license](https://img.shields.io/badge/license-MITNC--1.0-red?style=flat&label=license)](LICENSE)
@@ -18,7 +18,7 @@
 
 ## 动效
 
-下面八项是动效，第九项是主题；另有全局 Claude 字体、Antigravity 底栏输入框外观、公式渲染缓存与一项性能助手见「设置」。动效只作用在宿主 DOM 上，不接管 React 树；已在 DSH 0.4.0-alpha.1 上完成核心契约核对与收益审查，并按 DSH 0.4.0-rc.1、0.4.0-rc.2 与 0.4.1-alpha.1 源码完成适配（本机实机验证仍为 alpha.1）。
+下面八项是动效，第九项是主题；另有全局 Claude 字体、Antigravity 底栏输入框外观、公式渲染缓存与一项性能助手见「设置」。动效只作用在宿主 DOM 上，不接管 React 树；已在 DSH 0.4.0-alpha.1 上完成核心契约核对与收益审查，并按 DSH 0.4.0-rc.1、0.4.0-rc.2、0.4.1-alpha.1 与 0.4.1-alpha.2 源码完成适配（0.4.1-alpha.2 为源码对照 + 离线契约检查）。
 
 | 动效 | 做什么 | 实现要点 |
 | --- | --- | --- |
@@ -30,7 +30,7 @@
 | 跟随光标 `caret` | 输入框里绘制一个跟随插入点的光标 | 由内容镜像测量位置，输入法组合期间不动 |
 | 行淡入 `chat-rise` | 过程组、调用里新到的行淡入 | 行被宿主卸载时补一段离场，避免下方的行跳一格 |
 | 成员行入场 `member-enter` | 运行命令／编辑／上下文注入／思考 出现时淡入 | 只动 `opacity`：运行中的状态行本身是跟随引擎写 `transform` 的那一行，两者不能抢同一属性 |
-| 代码块与表格主题 `md-theme` | 围栏与表格的圆角、边框、留白 | `overflow: clip` 让圆角真正裁掉表头底色；它是主题不是动效，减弱动效时仍然保留 |
+| Markdown 主题 `md-theme`（暂关） | 代码围栏、行内代码与表格的圆角、边框、留白 | 代码块/行内代码主题与表格主题当前分别由 `MARKDOWN_CODE_THEME_ENABLED = false`、`MARKDOWN_TABLE_THEME_ENABLED = false` 暂时停用，均不注入文档；规则保留在 `MD_CODE_THEME` 与 `MD_TABLE_THEME` 以便恢复。它是主题不是动效，减弱动效时仍然保留 |
 
 另有一处不属于动效的兜底：**尾部恢复**。宿主在回答结束时替换滚动容器，新容器从零开始，本插件等待宿主自己的滚动或后备定时器，并在高度稳定两帧后把读者放回原来的位置——只在「读者原本就在末尾」时动手。等待期间不逐帧轮询。
 
@@ -100,7 +100,7 @@ src/                   浏览器半边：本插件自己的动效
   71-reveal.js         揭示的帧循环与高亮注册
   80-83-send-*.js      消息飞入：快照、形变、飞行
   84-fold.js           折叠
-  85-md-theme.js       代码块与表格主题
+  85-md-theme.js       Markdown 主题（代码块/行内代码与表格均暂关，规则保留）
   87-tail-restore.js   滚动容器被替换后的尾部恢复
   88-member-enter.js   成员行入场
   90-install.js        装配与开关
@@ -126,7 +126,7 @@ fonts/                 随包分发的 OFL 字体与许可
 
 ```bash
 npm run check     # 解析两个产物，不落盘
-npm run verify    # 揭示（含混合 Markdown/代码块长文本场景与折叠静默）、尾部恢复（含旧容器断连换容器）、流式到达、密集流、保留助手与 CSS 离屏规则、折叠卸载清理与收起期间点击通过性、底栏外观、公式缓存 LRU/报错缓存/304、偏好重载与实时 reducedMotion、rc.3/rc.4/rc.5 契约（含 corner-dots 与 chat-follow 栈测量）、0.4.0-alpha.1 与 0.4.0-rc.1 契约（等待行 nodes 恢复、公式锚点两种打包形态、data-chat-empty 排除、表格宽度、折叠选区保护、输入栏包装层下的底栏选择器与指针焦点环）、上游 12-25 同步契约（等待行归属与吸附、20×20 圆点与 tool-call 默认态、发送捕获收窄与停用按钮排除、bus/match-plan 重构）、0.4.0-rc.2 / 0.4.1-alpha.1 契约（引擎范围、宿主迁移的变量与 Windows 属性不被读取、流动锚点、回声与 data-chat-motion 让位、原生 table:has(thead)、已移除的水波纹与无收益 containment、公式缓存仍有效、上游 a9743d02 的 corner-shape 满圆适配、折叠 hidden 判定、行内代码内边距）、宿主只读体检/配置保护与字体路由检查
+npm run verify    # 揭示（含混合 Markdown/代码块长文本场景与折叠静默）、尾部恢复（含旧容器断连换容器）、流式到达、密集流、保留助手与 CSS 离屏规则、折叠卸载清理与收起期间点击通过性、底栏外观、公式缓存 LRU/报错缓存/304、偏好重载与实时 reducedMotion、rc.3/rc.4/rc.5 契约（含 corner-dots 与 chat-follow 栈测量）、0.4.0-alpha.1 与 0.4.0-rc.1 契约（等待行 nodes 恢复、公式锚点两种打包形态、data-chat-empty 排除、表格宽度、折叠选区保护、输入栏包装层下的底栏选择器与指针焦点环）、上游 12-25 同步契约（等待行归属与吸附、20×20 圆点与 tool-call 默认态、发送捕获收窄与停用按钮排除、bus/match-plan 重构）、0.4.0-rc.2 / 0.4.1-alpha.1 契约（引擎范围、宿主迁移的变量与 Windows 属性不被读取、流动锚点、回声与 data-chat-motion 让位、原生 table:has(thead) 规则保留但代码块与表格主题均暂关、已移除的水波纹与无收益 containment、公式缓存仍有效、上游 a9743d02 的 corner-shape 满圆适配、折叠 hidden 判定、行内代码内边距）、0.4.1-alpha.2 契约（发送快照按索引路径解析嵌套滚动容器并钉住克隆草稿区高度、fitted bubble 内层绘制面、展开态 Enter 不捕获、Antigravity 可展开输入框与附件条避让及卡片收缩）、宿主只读体检/配置保护与字体路由检查
 npm run smoke     # 客户端装配、设置页注册与卸载冒烟
 npm run bench     # 文本索引重建 vs 复用的耗时对比
 ```
@@ -204,6 +204,18 @@ DeepSeekRuntime 的 Claude Code 风格主题插件（MIT；其中钠渲染引擎
 - 本插件自己的满圆控件同步补 `corner-shape: round`：设置页开关轨道与圆钮、Antigravity 发送/停止键（对应上游的 primary button 与 scrollbar thumb）。
 
 未迁入：`225272b7`（composer-markdown 提交期间保持草稿显示）——本插件未移植 composer-markdown 特性；`479f0fbe`（header-band 标题与控件簇）、`04028867`（effort Max 档位色）、`972d02a4`（session-panel 智能体文件输出追踪）同样是本插件未移植的上游功能；`a9743d02` 的其余部分（品牌 hero、权限确认、消息操作、sodium、进程列、主题其它选择器）不在本插件范围；数据刷新、发布版本号与 CI 调整不迁。
+
+### DSH 0.4.1-alpha.2 适配（2026-01-01，上游标签 `dsh-v0.4.1-alpha.2` `361c7c02f1`）
+
+对照 `alpha.1` 的客户端变化，保留本插件已移植特性的前提下完成以下适配（本机实机日志仍为 0.4.0-rc.2，alpha.2 为源码对照 + 离线契约检查）：
+
+- 发送快照：`InputBar` 新增 `.draft` 包裹层，`[data-input-scroll]` 不再是 `[data-composer-card]` 的直接子元素；`snapshotComposer` 按上游 `bdc47849` 改为 `pathWithin(card, scroll)` 索引路径解析，并用 `chatSendElementAt(clone, scrollPath)` 取克隆滚动容器；克隆草稿区钉住实测高度（`height` / `min-height:0` / `max-height:none`），避免 hero 状态 `.hero .input` 最小高度丢失导致工具栏上移。飞入时仍恢复长草稿的滚动位置。
+- 展开态输入：`InputBar` 给可展开卡片加 `data-composer-expandable` / `data-composer-expanded`，展开时普通 Enter 插入换行而不是提交；`chat-send` 的 Enter 捕获在 `data-composer-expanded` 卡片上跳过，发送按钮仍正常捕获。
+- fitted 用户气泡：`UserMessageBubble` 为多数纯文本消息使用 `fit` 布局，外层 `[data-message-bubble]` 只负责裁剪，背景与内边距移到内层 `.lines`（可能带 `translateX` 偏移）。发送形态新增 `chatSendBubblePaint` / `chatSendPaintX`：外层仍作为落点几何与 `data-message-bubble` 身份，背景、内边距、行高文本探针与克隆文字改取实际绘制面，保证飞入颜色、留白、换行与落点一致。
+- Antigravity 输入框：宿主新增展开/收起按钮；`src/99-antigravity-composer.js` 对 `[data-composer-card][data-composer-expandable]` 的输入与占位符保留 32px 右内边距，避免文字被新按钮压住；按上游 `093c14bb` 让附件条右侧避让 `--dsh-composer-attachment-clearance`，并按 `bdc47849` 给卡片加 `flex: 0 1 auto`，避免 alpha.2 的 `flex: 1 1 auto` 把卡片撑满 hero 列。
+- 未改动项：`ui-chat` 的 `UserMessageBubble.Group` 只提供 React context，不增加 DOM 层级；`flow-motion` 的 `held` 调整与 `use-chat-viewport` 的 `data-input-fold` 不改变本插件读取的 `[data-chat-motion]` / 滚动锚点；`ui-tool` 新缩略图位于 `DisclosureRow` 的折叠触发区之外；`ui-workspace` 的删除会话与导航调整不在本插件范围；`ui-primitives` 的 Markdown 改动仅涉及图片排版，代码块/表格规则未变，且本插件的 Markdown 主题仍由两个开关暂时关闭。
+- 测试：新增 `scripts/check-alpha2.mjs`（13 项）并接入 `npm run verify`，覆盖索引路径解析、克隆草稿区高度、fitted bubble 绘制面、展开态 Enter 与 Antigravity 右侧留白/附件条避让/卡片收缩。
+
 ### [wendou-chen/dsh-render-perf](https://github.com/wendou-chen/dsh-render-perf) —— 公式渲染缓存
 
 MIT，参考版本 v0.1.0（Copyright (c) 2026 wendou-chen）。上游把缓存注入旧版 `assets/index-*.js` 的 KaTeX 渲染函数；rc.3 / rc.4 / rc.5 与 0.4.0-alpha.1 / 0.4.0-rc.1 / 0.4.0-rc.2 / 0.4.1-alpha.1 的 `renderTexToReact` 已位于 `@deepseek-ai/dsh-client-ui-primitives/lib/client.js`（同一 `/plugins/` 响应路径），由 client-modules 以组合包响应交付。`lib/render-perf.js` 改为包装 `clientModules.fetchBundle`，只改写含该包的 JavaScript 响应：保持 `(displayMode, LaTeX) → React 元素数组` 缓存与 20000 条 LRU，并适配 rc.3 / rc.4 / rc.5 的 `renderTexToReact` 新函数形状与反引号字符串；不改磁盘、锚点不匹配时原样返回，卸载恢复方法。
@@ -218,7 +230,7 @@ MIT，参考版本 v1.0.10（`d345550`）。`src/99-antigravity-composer.js` 只
 
 ### [jipika/dsh-plugin-polish](https://github.com/jipika/dsh-plugin-polish) —— `:has()` 消除与样式隔离
 
-MIT，参考版本 0.7.0。早期曾参考它的 `parentState` 思路，把 `table:has(thead)` 改成 `table[data-dsh-motion-has-thead]`（由 `src/85-md-theme.js` 的 document MutationObserver 维护），并在 composer 上采用 `contain: style`。0.4.1-alpha.1 收益复审后两项均已移除：`:has()` 只在 table 元素上求值，宿主自带的 Markdown 样式本就大量使用 `:has()`，保留常驻观察器反而要为所有新增节点做 `querySelector` 扫描；`contain: style` 只隔离计数器与引号、不隔离布局回流，没有实际收益。现在 `85-md-theme.js` 只注入纯 CSS 的 `table:has(thead)` 主题、无常驻观察器；没有搬它的主题、拖拽、motionScale 等非性能特性。
+MIT，参考版本 0.7.0。早期曾参考它的 `parentState` 思路，把 `table:has(thead)` 改成 `table[data-dsh-motion-has-thead]`（由 `src/85-md-theme.js` 的 document MutationObserver 维护），并在 composer 上采用 `contain: style`。0.4.1-alpha.1 收益复审后两项均已移除：`:has()` 只在 table 元素上求值，宿主自带的 Markdown 样式本就大量使用 `:has()`，保留常驻观察器反而要为所有新增节点做 `querySelector` 扫描；`contain: style` 只隔离计数器与引号、不隔离布局回流，没有实际收益。现在 `85-md-theme.js` 保留纯 CSS 的 `table:has(thead)` 表格规则、无常驻观察器，但代码块/行内代码主题与表格主题当前分别由 `MARKDOWN_CODE_THEME_ENABLED = false` 与 `MARKDOWN_TABLE_THEME_ENABLED = false` 暂时停用、均不注入文档；没有搬它的主题、拖拽、motionScale 等非性能特性。
 
 ### [awa-123-cw/dsh-webui-perf](https://github.com/awa-123-cw/dsh-webui-perf) —— 代码块渲染的对照
 

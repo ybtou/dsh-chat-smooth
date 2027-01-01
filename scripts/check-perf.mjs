@@ -324,7 +324,7 @@ const requireStub = (name) => {
   throw new Error('check-perf: unexpected require ' + name)
 }
 const marker = "    return {\n      inject: ['slots'],"
-const expose = artifact.replace(marker, "    globalThis.__PERF__ = { mountMarkdownTheme, STYLES, MD_THEME, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules, createAntigravityComposer, AG_COMPOSER_CSS, createFoldGlide, takeFreshEcho, DOM };\n" + marker)
+const expose = artifact.replace(marker, "    globalThis.__PERF__ = { mountMarkdownTheme, STYLES, MD_THEME, MD_CODE_THEME, MD_TABLE_THEME, MARKDOWN_CODE_THEME_ENABLED, MARKDOWN_TABLE_THEME_ENABLED, createClaudeFonts, CLAUDE_FONT_CSS, claudeOptionalFontRules, createAntigravityComposer, AG_COMPOSER_CSS, createFoldGlide, takeFreshEcho, DOM };\n" + marker)
 if (!expose.includes('__PERF__')) throw new Error('check-perf: the artifact shape changed')
 new Function('window', 'document', 'localStorage', 'matchMedia', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'ResizeObserver', 'MutationObserver', 'Element', 'HTMLElement', 'Text', 'Node', 'CSSAnimation', 'getComputedStyle', expose)(
   globalThis.window, document, localStorage, globalThis.matchMedia, globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame, globalThis.requestIdleCallback, globalThis.cancelIdleCallback, globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.Element, globalThis.HTMLElement, globalThis.Text, globalThis.Node, globalThis.CSSAnimation, globalThis.getComputedStyle,
@@ -352,7 +352,23 @@ check('long-chat CSS uses browser-remembered auto intrinsic size',
   perf.STYLES.includes('contain-intrinsic-block-size: auto 120px'))
 check('long-chat CSS leaves no JS row/chunk pin selectors', !perf.STYLES.includes('[data-dsh-motion-row]') && !perf.STYLES.includes('[data-dsh-motion-chunk]'))
 check('background-parking rules and dead trajectory rule are removed', !perf.STYLES.includes('data-dsh-motion-parked') && !perf.STYLES.includes('data-dsh-motion-traj-static'))
-check('the table theme scopes its frame to tables with a thead through native :has()', perf.MD_THEME.includes('table:has(thead)') && !perf.MD_THEME.includes('data-dsh-motion-has-thead') && !perf.MD_THEME.includes('data-dsh-motion-render-perf'))
+check('both markdown theme parts are temporarily off; their rules remain parked behind separate switches',
+  perf.MARKDOWN_CODE_THEME_ENABLED === false
+    && perf.MARKDOWN_TABLE_THEME_ENABLED === false
+    && perf.MD_THEME === ''
+    && !perf.MD_THEME.includes('.md-code-block')
+    && !perf.MD_THEME.includes('--dsh-claude-inline-code-bg')
+    && !perf.MD_THEME.includes('table:has(thead)')
+    && !perf.MD_THEME.includes('--dsh-claude-table-head')
+    && perf.MD_CODE_THEME.includes('.md-code-block')
+    && perf.MD_CODE_THEME.includes('code:not(pre code)')
+    && perf.MD_CODE_THEME.includes('padding: 1px 4px')
+    && perf.MD_CODE_THEME.includes('--dsh-claude-inline-code-bg')
+    && !perf.MD_CODE_THEME.includes('table:has(thead)')
+    && perf.MD_TABLE_THEME.includes('table:has(thead)')
+    && perf.MD_TABLE_THEME.includes('--dsh-claude-table-head')
+    && !perf.MD_TABLE_THEME.includes('data-dsh-motion-has-thead')
+    && !perf.MD_TABLE_THEME.includes('data-dsh-motion-render-perf'))
 check('the markdown theme carries no JS table marker or observer', !artifact.includes('markMarkdownTables') && !artifact.includes('markdownMutationRelevant') && !artifact.includes('data-dsh-motion-has-thead'))
 check('the base stylesheet leaves the composer uncontained (contain: style isolates no layout)', !perf.STYLES.includes('contain: style') && !perf.STYLES.includes('data-composer-card'))
 check('the stylesheet has no :has() left', !perf.STYLES.includes(':has('))
