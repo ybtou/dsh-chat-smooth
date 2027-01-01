@@ -1,5 +1,29 @@
 # devlog
 
+## 2027-01-01 · 跟进上游 bdc47849 / 093c14bb 的 alpha.2 composer 修复
+
+**上游来源。** `bdc47849`（输入框高度布局与首页托盘比例）与 `093c14bb`（输入框展开与已归档删除过滤）中适用于本插件的部分：`send-snapshot.ts` 用 `pathWithin` 解析嵌套滚动容器并钉住克隆草稿区高度；`inline.css` 让附件条避让 `--dsh-composer-attachment-clearance`；卡片改为 `flex: 0 1 auto`，避免 alpha.2 宿主 `flex: 1 1 auto` 在 hero 布局中把卡片撑满。上游自有 composer 主题的高度/过渡规则、归档删除过滤、角色工坊与移动端页签等未移植。
+
+**本插件落地。** `src/80-send-snapshot.js` 新增 `pathWithin`，`chatSendSurface` 与 `snapshotComposer` 改用索引路径；克隆滚动区用 `chatSendElementAt(clone, scrollPath)` 取得并钉住 `height` / `min-height:0` / `max-height:none`；`82-send-morph.js` 继续通过 `snapshot.draftScroll` 恢复长草稿滚动位置。`src/99-antigravity-composer.js` 的卡片增加 `flex: 0 1 auto`，附件条 `margin-right` 改为 `calc(12px + var(--dsh-composer-attachment-clearance, 0px))`。
+
+**验证。** `scripts/check-alpha2.mjs` 增至 13 项；`npm run build` 产出 vendor `232506` 字节、`client.js` 21 片段 `550478` 字节；`npm run verify` 370 ok / 0 FAIL，`check`、`smoke`、`git diff --check` 全部通过。改动未提交未推送。
+
+## 2027-01-01 · 适配 DSH 0.4.1-alpha.2（InputBar .draft、fitted 用户气泡、展开态 Enter）
+
+**基线。** 上游标签 `dsh-v0.4.1-alpha.2`（`361c7c02f1cdfd9afb63042cbbdf7f909d127754`）相对 `alpha.1`（`c66d0951286d`）共 380 个提交、2033 个文件变动；其中 `packages/client` / `packages/contracts` 变动 459 个文件、133 个 `src` 文件。本机实机日志仍为 0.4.0-rc.2，本轮按源码对照 + 离线契约检查完成。
+
+**适配内容。** ① 发送快照：`ui-conversation` 的 `InputBar` 把 `[data-input-scroll]` 收进新的 `.draft` 包裹层，`snapshotComposer` 由 `scroll.parentElement !== card` 改为 `scroll.closest(DOM.COMPOSER_CARD) !== card`，并保存克隆后的 `draftScroll`，`startMorph` 飞入时恢复长草稿滚动位置。② 展开态输入：卡片新增 `data-composer-expandable` / `data-composer-expanded` 与展开/收起按钮，展开态普通 Enter 插入换行；`83-send-flight.js` 的 Enter 捕获在 `data-composer-expanded` 卡片上跳过，发送按钮路径不变。③ fitted 用户气泡：`UserMessageBubble` 对纯文本消息使用 `fit`，外层 `[data-message-bubble]` 只负责裁剪，背景/内边距移到内层 `.lines`，并可带 `translateX` 偏移；`ChatView` 的 `UserMessageBubble.Group` 仅提供 context、不增加 DOM。发送形态新增 `chatSendBubblePaint` / `chatSendPaintX`：外层继续作为落点几何与 `data-message-bubble` 身份，背景、内边距、文本探针与克隆文字改取实际绘制面；`maxContentWidthOf` 与 `chatSendTextWindows` 同步接收绘制面。④ Antigravity：对 `[data-composer-card][data-composer-expandable]` 的输入与占位符保留 32px 右侧留白，避免新按钮压字。
+
+**未改动与评估。** `flow-motion` 的 `held` 调整与 `use-chat-viewport` 的 `data-input-fold` 不改变本插件读取的 `[data-chat-motion]` / 滚动锚点；`ui-tool` 的 `headerAccessory` 缩略图在 `DisclosureRow` 折叠触发区之外；`ui-workspace` 的删除会话/导航、`ui-primitives` 的 Markdown 图片排版改动不在本插件范围，代码块/表格规则未变，且 Markdown 主题仍由两个开关暂时关闭。
+
+**测试与构建。** 新增 `scripts/check-alpha2.mjs`（10 项）并接入 `npm run verify`；`npm run build` 产出 vendor `232506` 字节、`client.js` 21 片段 `549712` 字节，`API_VERSION` 保持 `0.4.3`；`npm run verify` 367 ok / 0 FAIL，`npm run check`、`npm run smoke`、`git diff --check` 均通过。
+
+## 2026-12-31 · 暂时关闭 Markdown 主题（代码块、行内代码与表格）
+
+**改动。** `src/85-md-theme.js` 将样式模板拆为 `MD_CODE_THEME` 与 `MD_TABLE_THEME`，新增 `MARKDOWN_CODE_THEME_ENABLED = false` 与 `MARKDOWN_TABLE_THEME_ENABLED = false`；`MD_THEME` 按两个开关分别拼接，当前为空字符串，`mountMarkdownTheme()` 直接返回空清理函数，不向文档注入 `style#dsh-motion-md-theme`。代码围栏、行内代码 chip、表格边框/宽度、单元格左右留白、表头底色及 `--dsh-claude-inline-code-*` / `--dsh-claude-table-head` 变量均暂时不生效，两套规则原样保留。恢复时把对应开关改为 `true` 并重新构建即可。
+
+**测试与文档。** `scripts/check-perf.mjs` 暴露并断言两个开关均为 false、`MD_THEME` 为空、`MD_CODE_THEME` 与 `MD_TABLE_THEME` 规则仍完整保留；`scripts/check-rc2.mjs` 静态契约确认两个开关关闭且未重新引入 JS `:has()` 标记。README、docs/DETAIL.md 同步说明暂时停用状态。
+
 ## 2026-12-30 · 许可证切换为 MIT + NO CLAUDE（MITNC-1.0）
 
 **变更。** 根 `LICENSE` 从 MIT 全文替换为 [the-shop/mitnc](https://github.com/the-shop/mitnc) 冻结的 `MITNC-1.0`（`versions/MITNC-1.0/LICENSE`，SPDX `LicenseRef-MITNC-1.0`）原文，仅将版权行改为 `Copyright (c) 2026 ybtou`。`package.json` 与 `package-lock.json` 根包的 `license` 字段改为 npm 对自定义许可证使用的 `SEE LICENSE IN LICENSE`；第三方依赖与 `vendor/` 等上游代码的 MIT 许可及声明保持不变。

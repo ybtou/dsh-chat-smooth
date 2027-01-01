@@ -15,6 +15,15 @@
 const MD_THEME_STYLE_ID = 'dsh-motion-md-theme'
 
 /**
+ * Temporary switches for the Markdown theme. The rules stay in MD_CODE_THEME
+ * and MD_TABLE_THEME, but while a switch is off that part is not part of the
+ * mounted stylesheet. Set either to true to restore the code block and inline
+ * chip, or the table frame, width, padding and header wash.
+ */
+const MARKDOWN_CODE_THEME_ENABLED = false
+const MARKDOWN_TABLE_THEME_ENABLED = false
+
+/**
  * The tokens the two parts below read.
  *
  * Upstream derives them from its own palette (canvas ± a lightness step). This bundle
@@ -22,15 +31,11 @@ const MD_THEME_STYLE_ID = 'dsh-motion-md-theme'
  * fixed fallback for the one value upstream also hard-codes. `color-mix` is what
  * keeps a dark theme readable without a second set of literals.
  */
-const MD_THEME = `
+const MD_CODE_THEME = `
 body[${BODY_ATTR}] {
   --dsh-claude-font-code: var(--ds-font-family-code, 'JetBrains Mono', ui-monospace, 'SF Mono', 'Fira Code', Consolas, 'Liberation Mono', Menlo, Courier, monospace);
   --dsh-claude-inline-code-bg: color-mix(in srgb, var(--dsw-alias-label-primary, #1a1a1a) 5%, transparent);
   --dsh-claude-inline-code-fg: var(--dsw-alias-label-secondary, inherit);
-  --dsh-claude-table-head: color-mix(in srgb, var(--dsw-alias-label-primary, #1a1a1a) 4%, transparent);
-}
-body[${BODY_ATTR}][${DOM.DARK}] {
-  --dsh-claude-table-head: color-mix(in srgb, #fff 7%, transparent);
 }
 /* The frame lives on the wrapper, so the banner and the code share one rounded
    outline. The fill is the host's, and stays the host's.
@@ -74,6 +79,18 @@ body[${BODY_ATTR}] code:not(pre code) {
   font-size: calc(1em - 1px) !important;
   line-height: 1.2;
 }
+`
+
+/* The table theme is parked while MARKDOWN_TABLE_THEME_ENABLED is false. None of
+   these rules (table frame, width, cell padding, header wash) reach the document;
+   the code block and inline-code theme above remains active. */
+const MD_TABLE_THEME = `
+body[${BODY_ATTR}] {
+  --dsh-claude-table-head: color-mix(in srgb, var(--dsw-alias-label-primary, #1a1a1a) 4%, transparent);
+}
+body[${BODY_ATTR}][${DOM.DARK}] {
+  --dsh-claude-table-head: color-mix(in srgb, #fff 7%, transparent);
+}
 /* The table frame: the host's half-pixel row separator, rounded like the code block.
    border-box keeps the border inside the 100% width — a content-box frame stands a
    border wider than the row, and the right edge gets cropped. */
@@ -113,8 +130,12 @@ body[${BODY_ATTR}] ${DOM.CHAT_FLOW} thead td {
 }
 `
 
+/** Mounted theme text: each part joins only while its own switch is on. */
+const MD_THEME = (MARKDOWN_CODE_THEME_ENABLED ? MD_CODE_THEME : '') + (MARKDOWN_TABLE_THEME_ENABLED ? MD_TABLE_THEME : '')
+
 /** Mount the markdown theme; the plugin's teardown takes it off again. */
 function mountMarkdownTheme() {
+  if (MD_THEME === '') return () => {}
   const existing = document.getElementById(MD_THEME_STYLE_ID)
   if (existing !== null) return () => {}
   const style = document.createElement('style')

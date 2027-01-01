@@ -45,6 +45,19 @@ function chatSendOpaque(color, behind) {
   return 'rgba(' + mix(0) + ', ' + mix(1) + ', ' + mix(2) + ', ' + Math.round(total * 1000) / 1000 + ')'
 }
 
+/** Index path from an ancestor element down to a descendant, or null when unrelated. */
+function pathWithin(ancestor, descendant) {
+  const path = []
+  let walk = descendant
+  while (walk !== null && walk !== ancestor) {
+    const parent = walk.parentElement
+    if (parent === null) return null
+    path.unshift(Array.from(parent.children).indexOf(walk))
+    walk = parent
+  }
+  return walk === ancestor ? path : null
+}
+
 /** Find the painted surface: a card's rules may paint its scroll box instead of the card. */
 function chatSendSurface(card, cardStyle) {
   if (colorAlpha(cardStyle.backgroundColor) > 0) return { element: card, path: [] }
@@ -54,11 +67,8 @@ function chatSendSurface(card, cardStyle) {
     if (node === undefined) break
     if (!(node instanceof HTMLElement)) continue
     if (colorAlpha(getComputedStyle(node).backgroundColor) > 0) {
-      const path = []
-      for (let walk = node; walk !== card && walk.parentElement !== null; walk = walk.parentElement) {
-        path.unshift(Array.from(walk.parentElement.children).indexOf(walk))
-      }
-      return { element: node, path }
+      const path = pathWithin(card, node)
+      if (path !== null) return { element: node, path }
     }
     for (const child of node.children) queue.push(child)
   }
@@ -86,6 +96,32 @@ function chatSendElementAt(root, path) {
 /** Host and plugin `!important` rules still match retained hooks; inline `!important` keeps measured geometry. */
 function chatSendPin(element, declarations) {
   for (const [name, value] of declarations) element.style.setProperty(name, value, 'important')
+}
+
+/** The element that paints a bubble and carries its text inset; 0.4.1-alpha.2 moves a fitted bubble's fill and padding into an inner line block. */
+function chatSendBubblePaint(bubble) {
+  const style = getComputedStyle(bubble)
+  if (colorAlpha(style.backgroundColor) > 0) return bubble
+  const child = bubble.firstElementChild
+  if (child instanceof HTMLElement && colorAlpha(getComputedStyle(child).backgroundColor) > 0) return child
+  return bubble
+}
+
+/** The horizontal paint offset a fitted line block applies inside its clipping bubble. */
+function chatSendPaintX(element) {
+  const transform = getComputedStyle(element).transform
+  if (transform === '' || transform === 'none') return 0
+  const matrix = /^matrix\(([^)]+)\)$/.exec(transform)
+  if (matrix !== null) {
+    const parts = matrix[1].split(',').map(Number)
+    return Number.isFinite(parts[4]) ? parts[4] : 0
+  }
+  const matrix3d = /^matrix3d\(([^)]+)\)$/.exec(transform)
+  if (matrix3d !== null) {
+    const parts = matrix3d[1].split(',').map(Number)
+    return Number.isFinite(parts[12]) ? parts[12] : 0
+  }
+  return 0
 }
 
 /** Remove identity and focus hooks from a clone. */
@@ -129,12 +165,16 @@ function snapshotComposer(input, card) {
   const box = inPageBox(card.getBoundingClientRect())
   if (box.width === 0 || box.height === 0) return null
   const scroll = input.closest(DOM.COMPOSER_SCROLL)
-  if (scroll === null || scroll.parentElement !== card) return null
+  // 0.4.1-alpha.2 wraps the scrollport in .draft, so resolve it by an index path rather than a direct-child check.
+  const scrollPath = scroll === null ? null : pathWithin(card, scroll)
+  if (scroll === null || scrollPath === null) return null
   const cardStyle = getComputedStyle(card)
   const inputStyle = getComputedStyle(input)
 
   const clone = card.cloneNode(true)
   chatSendScrub(clone)
+  const draftScroll = chatSendElementAt(clone, scrollPath)
+  if (draftScroll === null) return null
   for (const name of CHAT_INHERITED_PROPERTIES) clone.style.setProperty(name, cardStyle.getPropertyValue(name))
   // The measured geometry is pinned inline so a class the clone lost cannot
   // reshape it before the first frame paints.
@@ -157,6 +197,13 @@ function snapshotComposer(input, card) {
   const surfaceClone = chatSendElementAt(clone, surface.path)
   // The common case paints the card itself: reuse its box instead of measuring the same element twice.
   const surfaceBox = surface.element === card ? box : inPageBox(surface.element.getBoundingClientRect())
+  // 0.4.1-alpha.2's hero draft height hangs off `.hero .input`; keep the cloned scrollport at its measured height.
+  const scrollBox = surface.element === scroll ? surfaceBox : inPageBox(scroll.getBoundingClientRect())
+  chatSendPin(draftScroll, [
+    ['height', scrollBox.height + 'px'],
+    ['min-height', '0px'],
+    ['max-height', 'none'],
+  ])
   const context = []
   for (const name of CHAT_INHERITED_PROPERTIES) context.push([name, cardStyle.getPropertyValue(name)])
 
@@ -185,6 +232,7 @@ function snapshotComposer(input, card) {
       lineHeight: chatSendPixel(inputStyle.lineHeight),
     },
     draft: clone,
+    draftScroll,
     draftScrollTop: scroll.scrollTop,
     chrome: [],
     inputStyle,

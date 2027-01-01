@@ -17,20 +17,23 @@ function startMorph(snapshot, bubble, end, capped) {
   if (end.width === 0 || end.height === 0) return null
   const start = snapshot.box
   const style = getComputedStyle(bubble)
+  const paint = chatSendBubblePaint(bubble)
+  const paintStyle = getComputedStyle(paint)
   const W0 = start.width
   const H0 = start.height
   // A self-sizing bubble flies to its settled border-box width so a growing row
   // does not break CJK words one character early; a folded bubble keeps its cap.
-  const settledWidth = capped ? end.width : maxContentWidthOf(bubble)
+  const settledWidth = capped ? end.width : maxContentWidthOf(bubble, paint)
   const W1 = settledWidth > 0 ? settledWidth : end.width
   // Reread the growing row so the stand-in covers its full final height.
   const H1 = Math.max(end.height, inPagePixels(bubble.getBoundingClientRect().height))
   const R0 = snapshot.radius
   const R1 = chatSendPixel(style.borderTopLeftRadius)
+  const paintX = paint === bubble ? 0 : chatSendPaintX(paint)
   const to = {
-    left: bubble.clientLeft + chatSendPixel(style.paddingLeft),
-    top: bubble.clientTop + chatSendPixel(style.paddingTop),
-    right: chatSendPixel(style.borderRightWidth) + chatSendPixel(style.paddingRight),
+    left: bubble.clientLeft + chatSendPixel(paintStyle.paddingLeft) + paintX,
+    top: bubble.clientTop + chatSendPixel(paintStyle.paddingTop),
+    right: chatSendPixel(style.borderRightWidth) + chatSendPixel(paintStyle.paddingRight),
     lineHeight: chatSendPixel(style.lineHeight),
   }
   // A message the fold holds carries its own words from the first frame, at the
@@ -68,7 +71,7 @@ function startMorph(snapshot, bubble, end, capped) {
   shell.style.height = boxHeight + 'px'
   // Keep an opaque destination fill on the visible shell from the first frame: a
   // translucent fill would composite twice during landing.
-  shell.style.backgroundColor = chatSendOpaque(style.backgroundColor, getComputedStyle(document.body).backgroundColor)
+  shell.style.backgroundColor = chatSendOpaque(paintStyle.backgroundColor, getComputedStyle(document.body).backgroundColor)
   // The shape carries the destination's own edge as well: a bubble the fold
   // holds softens its bottom with a mask, and the stand-in is that bubble until
   // it lands. A bubble nothing holds computes to `none`, which writes nothing.
@@ -106,11 +109,11 @@ function startMorph(snapshot, bubble, end, capped) {
   // The words: laid out at every width along the way first, then grouped into
   // steps by equal breaks and one line-height notch. The first step is the draft
   // inside the cloned card itself; every other is a layer of its own.
-  const bottomPadding = chatSendPixel(style.paddingBottom) + chatSendPixel(style.borderBottomWidth)
-  const windows = chatSendTextWindows(bubble, style, samples, to.lineHeight, bottomPadding, H0, H1, capped)
+  const bottomPadding = chatSendPixel(paintStyle.paddingBottom) + chatSendPixel(style.borderBottomWidth)
+  const windows = chatSendTextWindows(bubble, paint, paintStyle, samples, to.lineHeight, bottomPadding, H0, H1, capped)
   const draftWindow = windows[0]
   const layers = windows.slice(1).map((window) => {
-    const layer = chatSendTextLayer(bubble, style)
+    const layer = chatSendTextLayer(paint, paintStyle)
     layer.style.width = window.width + 'px'
     layer.style.lineHeight = window.lineHeight + 'px'
     scaler.appendChild(layer)
@@ -125,7 +128,7 @@ function startMorph(snapshot, bubble, end, capped) {
   // both ahead of it — keeps finding the real ones.
   document.body.appendChild(wrapper)
   // The clone can only be scrolled to its old place once it is in the document.
-  if (snapshot.draftScrollTop > 0) snapshot.draft.scrollTop = snapshot.draftScrollTop
+  if (snapshot.draftScrollTop > 0) (snapshot.draftScroll ?? snapshot.draft).scrollTop = snapshot.draftScrollTop
 
   const timing = { duration: CHAT_FLIGHT_MS, easing: 'linear', fill: 'forwards' }
   const animations = []

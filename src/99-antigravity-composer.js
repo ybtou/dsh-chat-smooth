@@ -169,6 +169,7 @@ body[data-dsh-motion-smooth][data-dsh-motion-ag-composer] [class*='_composerHero
 body[data-dsh-motion-smooth][data-dsh-motion-ag-composer] [data-composer-card] {
   position: relative;
   z-index: 1;
+  flex: 0 1 auto;
   border-radius: 18px;
   padding-top: 6px;
   gap: 4px;
@@ -211,9 +212,18 @@ body[data-dsh-motion-smooth][data-dsh-motion-ag-composer] [data-composer-card] [
   color: var(--dsw-alias-label-caption);
 }
 
+/* 0.4.1-alpha.2 adds a resize control inside .draft; keep text and placeholder clear of it. */
+body[data-dsh-motion-smooth][data-dsh-motion-ag-composer] [data-composer-card][data-composer-expandable] [data-composer-input] {
+  padding-inline-end: 32px;
+}
+
+body[data-dsh-motion-smooth][data-dsh-motion-ag-composer] [data-composer-card][data-composer-expandable] [data-composer-placeholder] {
+  inset-inline-end: 32px;
+}
+
 /* Compact Antigravity image attachment strip with subtle hairline separator & floating remove pill */
 body[data-dsh-motion-smooth][data-dsh-motion-ag-composer] [data-composer-card] [data-slot='conversation.input.attachments'] > [class*='_rail'] {
-  margin: 0 12px 2px;
+  margin: 0 calc(12px + var(--dsh-composer-attachment-clearance, 0px)) 2px 12px;
   padding: 0 0 7px;
   border-bottom: 1px solid var(--ag-hairline);
 }
